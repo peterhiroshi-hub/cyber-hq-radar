@@ -2744,3 +2744,436 @@ test('verifies hub-relay.mjs and panel.html contracts for Session Inspector endp
   assert.match(panelHtml, /openSessionInspector\(buildWorkerInspectInput\(wEl\), payload\)/)
   assert.match(panelHtml, /openSessionInspector\(buildBotInspectInput\(bEl\), null\)/)
 })
+
+test('deduplicates self-host Hub Relay children by local network IP, preserves mirrored botHome ownership, folds local workers/dispatches, and resolves aliases', async () => {
+  const makeDirectOrcaApi = (results: Record<string, unknown>) =>
+    ({
+      host: {
+        call: async (method: string) => results[method] ?? null
+      },
+      panels: { handle() {}, post() {} },
+      commands: { register() {} },
+      events: { on() {} },
+      log() {}
+    }) as unknown as Parameters<typeof main.collectHqSnapshot>[0]
+
+  const now = Date.now()
+  const mockCli: CliRunner = async (args) => {
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return {
+        environments: [
+          { id: 'env-hub', name: 'hub-mac', endpoints: [{ endpoint: 'ws://100.80.1.2:6768' }] }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'list' && !args.includes('--environment')) {
+      return {
+        bots: [
+          { id: 'b-pinned-local', name: 'Pinned Local Bot', agent: 'opencode', chats: { count: 1 } }
+        ]
+      }
+    }
+    if (args[0] === 'worktree' && args[1] === 'ps' && !args.includes('--environment')) {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'folder:pinned-local',
+            repo: 'Bots',
+            bot: 'Pinned Local Bot',
+            botHome: true,
+            status: 'idle',
+            lastActivityAt: now - 5_000
+          },
+          {
+            worktreeId: 'repo-a::/work/local/already-in-ps',
+            repo: 'repo-a',
+            displayName: 'already-in-ps',
+            path: '/work/local/already-in-ps',
+            status: 'active',
+            lastActivityAt: now - 8_000
+          }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list' && !args.includes('--environment')) {
+      return { workers: [] }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  const mockMetrics: MetricsRunner = async (hostId) => {
+    if (hostId !== 'local') return null
+    return { cpuPct: 18, ramPct: 44, ramUsedGb: 16, ramTotalGb: 36, diskPct: 48, diskFreeGb: 400, load1: 1.5, cores: 14, osName: 'macOS', gpu: null }
+  }
+
+  const mockHubHttp: HubRelayClient = {
+    async fetchSnapshot() {
+      return {
+        ok: true,
+        host: {
+          hostname: 'hub-mac',
+          metrics: { cpuPct: 22, ramPct: 51, ramUsedGb: 8.2, ramTotalGb: 16, diskPct: 60, diskFreeGb: 90, load1: 1.1, cores: 10, osName: 'macOS', gpu: null },
+          bots: [
+            { id: 'b-hub-del', name: 'Hub Delivery', agent: 'codex' },
+            { id: 'b-hub-qa', name: 'Hub QA', agent: 'antigravity' }
+          ],
+          worktrees: [
+            {
+              worktreeId: 'folder:hub-del',
+              repo: 'Bots',
+              bot: 'Hub Delivery',
+              botHome: true,
+              status: 'working',
+              lastActivityAt: now - 2_000
+            },
+            {
+              worktreeId: 'folder:hub-qa',
+              repo: 'Bots',
+              bot: 'Hub QA',
+              botHome: true,
+              status: 'idle',
+              lastActivityAt: now - 3_000
+            },
+            {
+              // Mirrored botHome on Hub pointing via runtime:env-m4-id to the viewing laptop
+              worktreeId: 'folder:local-helper',
+              hostId: 'runtime:env-m4-id',
+              repo: 'Bots',
+              bot: 'Local Helper Bot',
+              botHome: true,
+              status: 'working',
+              lastActivityAt: now
+            },
+            {
+              // Mirrored botHome row without hostId must NOT steal Pinned Local Bot from localBotHomes
+              worktreeId: 'folder:pinned-local',
+              repo: 'Bots',
+              bot: 'Pinned Local Bot',
+              botHome: true,
+              status: 'idle',
+              lastActivityAt: now + 10_000
+            },
+            {
+              // Mirrored worktree on Hub belonging to laptop-m4 must NOT appear on hub-mac
+              worktreeId: 'repo-b::/work/local/relayed-only',
+              hostId: 'runtime:env-m4-id',
+              repo: 'repo-b',
+              displayName: 'relayed-only',
+              path: '/work/local/relayed-only',
+              status: 'working',
+              lastActivityAt: now - 3_000
+            }
+          ],
+          dispatches: [
+            {
+              bot: 'Hub Delivery',
+              dispatchId: 'ctx_m4_dup',
+              server: 'laptop-m4',
+              title: 'Live dispatch to laptop',
+              state: 'running',
+              startedAt: now - 10_000
+            },
+            {
+              bot: 'Hub QA',
+              dispatchId: 'ctx_m4_done',
+              server: 'laptop-m4',
+              title: 'Recent QA check on laptop',
+              state: 'completed',
+              startedAt: now - 60_000
+            }
+          ]
+        },
+        children: [
+          {
+            env: {
+              id: 'env-m4-id',
+              runtimeId: 'rt-m4-99',
+              name: 'laptop-m4',
+              endpoints: [{ endpoint: 'ws://100.64.9.44:6768' }]
+            },
+            envName: 'laptop-m4',
+            ok: true,
+            workers: [
+              {
+                dispatchId: 'ctx_m4_dup',
+                state: 'working',
+                liveness: 'live',
+                agent: 'codex',
+                terminal: 'term_m4_dup',
+                workspace: 'repo-a::/work/local/already-in-ps'
+              },
+              {
+                dispatchId: 'ctx_m4_only',
+                state: 'working',
+                liveness: 'live',
+                agent: 'antigravity/gemini-4-neon',
+                terminal: 'term_m4_only',
+                workspace: 'repo-b::/work/local/relayed-only'
+              },
+              {
+                dispatchId: 'ctx_m4_done',
+                state: 'succeeded',
+                liveness: 'exited',
+                agent: 'codex',
+                workspace: 'repo-c::/work/local/relayed-done'
+              }
+            ],
+            remotePs: [],
+            bots: [
+              { id: 'b-local-helper', name: 'Local Helper Bot', agent: 'antigravity' }
+            ],
+            dispatches: [
+              {
+                bot: 'Local Helper Bot',
+                dispatchId: 'ctx_m4_only',
+                server: 'local',
+                title: 'Local relayed worker task',
+                state: 'running',
+                startedAt: now - 5_000
+              }
+            ],
+            needsYou: [
+              {
+                id: 'ny-self-1',
+                number: 512,
+                bot: 'Local Helper Bot',
+                status: 'needs_you',
+                title: 'Approve local build',
+                question: 'Proceed on laptop?',
+                updatedAt: now - 1_000
+              }
+            ],
+            metrics: null
+          },
+          {
+            env: {
+              id: 'env-gpu-id',
+              name: 'gpu-box',
+              endpoints: [{ endpoint: 'ws://100.64.9.99:6768' }]
+            },
+            envName: 'gpu-box',
+            ok: true,
+            workers: [],
+            remotePs: [],
+            metrics: {
+              cpuPct: 31, ramPct: 40, ramUsedGb: 12, ramTotalGb: 32, diskPct: 30, diskFreeGb: 200, load1: 1.8, cores: 16, osName: 'Linux',
+              gpu: { name: 'RTX 4070', utilPct: 20, vramUsedMiB: 1024, vramTotalMiB: 12282, tempC: 44, powerW: 38 }
+            }
+          }
+        ]
+      }
+    },
+    async activateWorktree() { return false }
+  }
+
+  const hostAliases = new Map<string, Set<string>>()
+  const orcaApi = makeDirectOrcaApi({
+    'settings.get': { settings: {} },
+    'workspace.list': { workspaces: [], truncated: false }
+  })
+
+  const snap = await main.collectHqSnapshot(
+    orcaApi,
+    mockCli,
+    mockMetrics,
+    [],
+    async () => null,
+    undefined,
+    mockHubHttp,
+    undefined,
+    hostAliases,
+    undefined,
+    new Set(['100.64.9.44'])
+  )
+
+  // 1. No duplicate laptop-m4 ghost host card (only local + hub-mac + real remote gpu-box)
+  assert.deepEqual(snap.hosts.map((h) => h.id).sort(), ['gpu-box', 'hub-mac', 'local'])
+  assert.equal(snap.hosts.some((h) => h.id === 'laptop-m4'), false)
+
+  // 2. Host aliases for 'local' include laptop-m4, env-m4-id, rt-m4-99, and 100.64.9.44
+  const localAliases = hostAliases.get('local')
+  assert.ok(localAliases?.has('laptop-m4'))
+  assert.ok(localAliases?.has('env-m4-id'))
+  assert.ok(localAliases?.has('rt-m4-99'))
+  assert.ok(localAliases?.has('100.64.9.44'))
+
+  // 3. Local Helper Bot & Pinned Local Bot both stay strictly owned by 'local'
+  const localHelper = snap.bots.find((b) => b.name === 'Local Helper Bot')
+  assert.equal(localHelper?.botHost, 'local')
+  const pinnedLocal = snap.bots.find((b) => b.name === 'Pinned Local Bot')
+  assert.equal(pinnedLocal?.botHost, 'local')
+
+  // 4. Relayed workers folded into 'local' without duplicating local worktree ps
+  const localWorkers = snap.workers.filter((w) => w.host === 'local')
+  assert.equal(localWorkers.length, 3)
+  assert.equal(snap.workers.filter((w) => w.workspaceId === 'repo-a::/work/local/already-in-ps').length, 1)
+  assert.equal(snap.workers.some((w) => w.host === 'laptop-m4'), false)
+  assert.equal(snap.workers.some((w) => w.host === 'hub-mac'), false)
+
+  const dupW = localWorkers.find((w) => w.workspaceId === 'repo-a::/work/local/already-in-ps')
+  assert.equal(dupW?.dispatchId, 'ctx_m4_dup')
+  assert.equal(dupW?.liveness, 'live')
+  assert.equal(dupW?.state, 'working')
+  assert.equal(dupW?.bot, 'Hub Delivery')
+  assert.equal(dupW?.terminalId, 'term_m4_dup')
+
+  const onlyW = localWorkers.find((w) => w.dispatchId === 'ctx_m4_only')
+  assert.equal(onlyW?.host, 'local')
+  assert.equal(onlyW?.state, 'working')
+  assert.equal(onlyW?.liveness, 'live')
+  assert.equal(onlyW?.bot, 'Local Helper Bot')
+  assert.equal(onlyW?.sessionTitle, 'Local relayed worker task')
+
+  const doneW = localWorkers.find((w) => w.dispatchId === 'ctx_m4_done')
+  assert.equal(doneW?.host, 'local')
+  assert.equal(doneW?.state, 'succeeded')
+  assert.equal(doneW?.liveness, 'exited')
+  assert.equal(doneW?.bot, 'Hub QA')
+
+  // 5. Hub dispatches targeting server='laptop-m4' resolve to 'local'
+  const hubDel = snap.bots.find((b) => b.name === 'Hub Delivery')
+  assert.equal(hubDel?.botHost, 'hub-mac')
+  assert.ok(hubDel?.activeHosts?.includes('local'))
+
+  const hubQa = snap.bots.find((b) => b.name === 'Hub QA')
+  assert.equal(hubQa?.botHost, 'hub-mac')
+  assert.ok(hubQa?.recentHosts?.includes('local'))
+
+  // 6. Self-relayed Needs You folded under host 'local'
+  assert.equal(snap.needsYou?.some((ny) => ny.number === 512 && ny.host === 'local'), true)
+
+  // 7. SSH Hub Relay path also deduplicates self-IP child without creating a ghost card
+  const sshAliases = new Map<string, Set<string>>()
+  const sshRelayCli: RelayCliRunner = async (_hubSsh, args) => {
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return {
+        environments: [
+          { id: 'env-m4-ssh', name: 'laptop-m4-ssh', endpoints: [{ endpoint: 'ws://100.64.9.44:6768' }] },
+          { id: 'env-qa-ssh', name: 'qa-box', endpoints: [{ endpoint: 'ws://100.64.9.88:6768' }] }
+        ]
+      }
+    }
+    return { workers: [], worktrees: [] }
+  }
+  const sshOrcaApi = makeDirectOrcaApi({
+    'settings.get': { settings: { sshTargets: 'hub-mac=hubuser@100.80.1.2' } },
+    'workspace.list': { workspaces: [], truncated: false }
+  })
+  const sshSnap = await main.collectHqSnapshot(
+    sshOrcaApi,
+    mockCli,
+    async () => ({ cpuPct: 10, ramPct: 30, ramUsedGb: 8, ramTotalGb: 32, diskPct: 40, diskFreeGb: 200, load1: 1.0, cores: 10, osName: 'macOS', gpu: null }),
+    [],
+    sshRelayCli,
+    undefined,
+    noopHubRelay,
+    undefined,
+    sshAliases,
+    undefined,
+    new Set(['100.64.9.44'])
+  )
+  assert.deepEqual(sshSnap.hosts.map((h) => h.id).sort(), ['hub-mac', 'local', 'qa-box'])
+  assert.equal(sshSnap.hosts.some((h) => h.id === 'laptop-m4-ssh'), false)
+  assert.ok(sshAliases.get('local')?.has('laptop-m4-ssh'))
+  assert.ok(sshAliases.get('local')?.has('env-m4-ssh'))
+})
+
+test('compactHostBadge and routeBadgeForBot produce crisp, distinguishable badges in panel.html', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url).href)
+  const panelHtml = await fs.readFile(panelPath, 'utf8')
+
+  const extractFn = (source: string, fnName: string): string => {
+    const start = source.indexOf(`function ${fnName}(`)
+    assert.ok(start >= 0, `Missing function ${fnName} in panel.html`)
+    let depth = 0
+    let bodyStarted = false
+    for (let i = start; i < source.length; i++) {
+      const ch = source[i]
+      if (ch === '{') {
+        depth += 1
+        bodyStarted = true
+      } else if (ch === '}') {
+        depth -= 1
+        if (bodyStarted && depth === 0) {
+          return source.slice(start, i + 1)
+        }
+      }
+    }
+    throw new Error(`Unterminated function ${fnName}`)
+  }
+
+  const hostShortSrc = extractFn(panelHtml, 'hostShort')
+  const compactSrc = extractFn(panelHtml, 'compactHostBadge')
+  const routeBadgeSrc = extractFn(panelHtml, 'routeBadgeForBot')
+
+  const buildHelpers = new Function(
+    'snap',
+    `${hostShortSrc}\n${compactSrc}\n${routeBadgeSrc}\nreturn { compactHostBadge, routeBadgeForBot };`
+  ) as (snap: unknown) => {
+    compactHostBadge: (label: string) => string
+    routeBadgeForBot: (b: Record<string, unknown>) => { text: string; cls: string }
+  }
+
+  const mockSnap = {
+    controlHostId: 'hub-mac',
+    controlHostLabel: 'MAC-MINI-HUB',
+    hosts: [
+      { id: 'local', label: 'DEV-MACBOOK', isControlPlane: false, metrics: null },
+      { id: 'hub-mac', label: 'MAC-MINI-HUB', isControlPlane: true, metrics: null },
+      { id: 'm1-node', label: 'MACBOOK-PRO-M1', isControlPlane: false, metrics: null },
+      { id: 'm4-node', label: 'MACBOOK-PRO-M4', isControlPlane: false, metrics: null },
+      { id: 'gpu-node', label: 'GPU-BOX', isControlPlane: false, metrics: { gpu: { name: 'RTX 4070' } } },
+      { id: 'qa-node', label: 'QA-BOX', isControlPlane: false, metrics: null }
+    ]
+  }
+
+  const { compactHostBadge, routeBadgeForBot } = buildHelpers(mockSnap)
+
+  assert.equal(compactHostBadge('MACBOOK-PRO-M1'), 'M1')
+  assert.equal(compactHostBadge('MACBOOK-PRO-M4'), 'M4')
+  assert.equal(compactHostBadge('WORKSTATION-M2'), 'M2')
+  assert.equal(compactHostBadge('NODE-GPU2'), 'GPU2')
+  assert.equal(compactHostBadge('MAC-MINI-HUB'), 'MINI')
+  assert.equal(compactHostBadge('MAC-STUDIO-1'), 'STUDIO')
+  assert.equal(compactHostBadge('DEV-MACBOOK'), 'MAC')
+  assert.ok(['GPU', 'GPUBOX'].includes(compactHostBadge('GPU-BOX')))
+
+  assert.deepEqual(
+    routeBadgeForBot({ needsYouCount: 1, state: 'idle', botHost: 'hub-mac', primaryHost: 'hub-mac' }),
+    { text: '! NEED ME', cls: 'need' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'working', activeDispatchCount: 2, botHost: 'hub-mac', primaryHost: 'm4-node' }),
+    { text: '2W LIVE', cls: 'live' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'idle', role: 'delivery', botHost: 'hub-mac', primaryHost: 'gpu-node' }),
+    { text: '→GPU', cls: 'gpu' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'idle', role: 'qa', botHost: 'hub-mac', primaryHost: 'qa-node' }),
+    { text: '→QA', cls: 'qa' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'idle', role: 'delivery', botHost: 'hub-mac', primaryHost: 'm1-node' }),
+    { text: '→M1', cls: 'qa' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'idle', role: 'delivery', botHost: 'hub-mac', primaryHost: 'm4-node' }),
+    { text: '→M4', cls: 'qa' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'idle', role: 'delivery', botHost: 'hub-mac', primaryHost: 'hub-mac' }),
+    { text: '@MINI', cls: '' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'idle', role: 'delivery', botHost: 'local', primaryHost: 'local' }),
+    { text: '@MAC', cls: '' }
+  )
+  assert.deepEqual(
+    routeBadgeForBot({ state: 'idle', role: 'delivery', botHost: 'm1-node', primaryHost: 'm1-node' }),
+    { text: '@M1', cls: '' }
+  )
+})

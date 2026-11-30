@@ -30,6 +30,10 @@ declare module 'node:os' {
   export function homedir(): string
   export function hostname(): string
   export function platform(): string
+  export function networkInterfaces(): Record<
+    string,
+    Array<{ address: string; family: string | number; internal: boolean }> | undefined
+  >
 }
 
 declare module 'node:path' {

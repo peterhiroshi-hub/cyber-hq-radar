@@ -753,8 +753,28 @@ function extractNeedsYouQuestion(q: RawNeedsYouItem['question']): { question: st
 
 function extractEndpointHost(endpoint: string | undefined): string | null {
   if (!endpoint) return null
+  const bracketed = endpoint.match(/^(?:wss?|https?):\/\/\[([^\]]+)\]/i)
+  if (bracketed?.[1]) return bracketed[1]
   const m = endpoint.match(/^(?:wss?|https?):\/\/([^:/]+)/i)
   return m?.[1] || null
+}
+
+export function collectLocalNetworkIps(): Set<string> {
+  const ips = new Set<string>()
+  try {
+    const ifaces = os.networkInterfaces()
+    for (const entries of Object.values(ifaces || {})) {
+      if (!Array.isArray(entries)) continue
+      for (const info of entries) {
+        if (!info || info.internal || !info.address) continue
+        const clean = String(info.address).trim().replace(/%.*$/, '').toLowerCase()
+        if (clean) ips.add(clean)
+      }
+    }
+  } catch {
+    // ignore network interface probe failures
+  }
+  return ips
 }
 
 function cleanLocalHostLabel(): string {
@@ -967,7 +987,8 @@ export async function collectHqSnapshot(
   hubRelayClient: HubRelayClient = defaultHubRelayClient,
   hubHttpByHostOut?: Map<string, HubRelayTarget>,
   hostAliasesByNameOut?: Map<string, Set<string>>,
-  directPairedHostsOut?: Set<string>
+  directPairedHostsOut?: Set<string>,
+  selfIps?: Set<string>
 ): Promise<HqSnapshot> {
   const cfg = await readPluginConfig(orca)
 
@@ -1123,6 +1144,19 @@ export async function collectHqSnapshot(
   )
 
   // Hub Relay Discovery: prefer Zero-SSH HTTP Hub Relay (explicit or Tailscale auto-discovered), else fall back to SSH Hub Relay
+  const effectiveSelfIps = selfIps
+    ? new Set([...selfIps].map((ip) => ip.trim().replace(/%.*$/, '').toLowerCase()).filter(Boolean))
+    : collectLocalNetworkIps()
+  const rawLocalPs: RawWorktreePs[] = Array.isArray((localPsRes as { worktrees?: unknown })?.worktrees)
+    ? [...(localPsRes as { worktrees: RawWorktreePs[] }).worktrees]
+    : []
+  const rawLocalWorkers: RawRemoteWorker[] = Array.isArray((localWorkersRes as { workers?: unknown })?.workers)
+    ? [...(localWorkersRes as { workers: RawRemoteWorker[] }).workers]
+    : []
+  const selfRelayedDispatches: RawBotDispatch[] = []
+  const selfRelayedNeedsYou: RawNeedsYouItem[] = []
+  const selfRelayedBotNames = new Set<string>()
+
   const seenEnvNames = new Set<string>(['local', ...directRemoteResults.map((r) => r.envName.toLowerCase())])
   const localHostNorm = cleanLocalHostLabel().toLowerCase()
   const relayedResults: RemoteHostResult[] = []
@@ -1136,9 +1170,89 @@ export async function collectHqSnapshot(
       const childName = ch.envName || ch.env?.name || ch.env?.id || ''
       if (!childName) continue
       const lower = childName.toLowerCase()
-      if (lower === 'local' || lower === localHostNorm) continue
-
       const childEpHost = extractEndpointHost(ch.env?.endpoints?.[0]?.endpoint)?.toLowerCase() || null
+      const isSelfChild =
+        lower === 'local' ||
+        lower === localHostNorm ||
+        Boolean(childEpHost && effectiveSelfIps.has(childEpHost))
+
+      if (isSelfChild) {
+        seenEnvNames.add(lower)
+        recordHostAliases('local', ch.env, childName)
+        if (lower !== 'local') {
+          extraEnvAliases.push({ alias: childName, canonical: 'local' })
+        }
+        if (ch.env?.id) {
+          extraEnvAliases.push({ alias: ch.env.id, canonical: 'local' })
+        }
+        if (ch.env?.runtimeId) {
+          extraEnvAliases.push({ alias: ch.env.runtimeId, canonical: 'local' })
+        }
+        if (childEpHost) {
+          extraEnvAliases.push({ alias: childEpHost, canonical: 'local' })
+        }
+        if (Array.isArray(ch.bots) && ch.bots.length > 0) {
+          const existingBotKeys = new Set(rawBots.map((b) => (b.name || b.id || '').toLowerCase()).filter(Boolean))
+          for (const b of ch.bots) {
+            if (b.name) selfRelayedBotNames.add(b.name)
+            const bk = (b.name || b.id || '').toLowerCase()
+            if (bk && !existingBotKeys.has(bk)) {
+              existingBotKeys.add(bk)
+              rawBots.push(b)
+            }
+          }
+        }
+        if (Array.isArray(ch.dispatches) && ch.dispatches.length > 0) {
+          const existingDispKeys = new Set(
+            selfRelayedDispatches.map((d) => d.dispatchId || `${d.bot}::${d.workspace || ''}::${d.title || ''}`)
+          )
+          for (const d of ch.dispatches) {
+            const dk = d.dispatchId || `${d.bot}::${d.workspace || ''}::${d.title || ''}`
+            if (!existingDispKeys.has(dk)) {
+              existingDispKeys.add(dk)
+              selfRelayedDispatches.push(d)
+            }
+          }
+        }
+        if (Array.isArray(ch.needsYou) && ch.needsYou.length > 0) {
+          const existingNyKeys = new Set(
+            selfRelayedNeedsYou.map((ny) => String(ny.uid || ny.id || ny.number || `${ny.bot || ''}::${ny.title || ''}`))
+          )
+          for (const ny of ch.needsYou) {
+            const nk = String(ny.uid || ny.id || ny.number || `${ny.bot || ''}::${ny.title || ''}`)
+            if (!existingNyKeys.has(nk)) {
+              existingNyKeys.add(nk)
+              selfRelayedNeedsYou.push(ny)
+            }
+          }
+        }
+        if (Array.isArray(ch.remotePs) && ch.remotePs.length > 0) {
+          const existingPsKeys = new Set(
+            rawLocalPs.map((p) => p.worktreeId || p.path || '').filter(Boolean)
+          )
+          for (const p of ch.remotePs) {
+            const pk = p.worktreeId || p.path || ''
+            if (!pk || !existingPsKeys.has(pk)) {
+              if (pk) existingPsKeys.add(pk)
+              rawLocalPs.push(p)
+            }
+          }
+        }
+        if (Array.isArray(ch.workers) && ch.workers.length > 0) {
+          const existingWkKeys = new Set(
+            rawLocalWorkers.map((w) => w.dispatchId || w.workspace || '').filter(Boolean)
+          )
+          for (const w of ch.workers) {
+            const wkKey = w.dispatchId || w.workspace || ''
+            if (!wkKey || !existingWkKeys.has(wkKey)) {
+              if (wkKey) existingWkKeys.add(wkKey)
+              rawLocalWorkers.push(w)
+            }
+          }
+        }
+        continue
+      }
+
       const existingDirect = directRemoteResults.find((dr) => {
         if (dr.envName.toLowerCase() === lower) return true
         if (childEpHost) {
@@ -1282,10 +1396,32 @@ export async function collectHqSnapshot(
       const childName = childEnv.name || childEnv.id || ''
       if (!childName) continue
       const lower = childName.toLowerCase()
-      if (seenEnvNames.has(lower) || lower === localHostNorm) continue
+      const rawChildEpHost = extractEndpointHost(childEnv.endpoints?.[0]?.endpoint)
+      const childEpHost = rawChildEpHost?.toLowerCase() || null
+      const isSelfChild =
+        lower === 'local' ||
+        lower === localHostNorm ||
+        Boolean(childEpHost && effectiveSelfIps.has(childEpHost))
+      if (isSelfChild) {
+        seenEnvNames.add(lower)
+        recordHostAliases('local', childEnv, childName)
+        if (lower !== 'local') {
+          extraEnvAliases.push({ alias: childName, canonical: 'local' })
+        }
+        if (childEnv.id) {
+          extraEnvAliases.push({ alias: childEnv.id, canonical: 'local' })
+        }
+        if (childEnv.runtimeId) {
+          extraEnvAliases.push({ alias: childEnv.runtimeId, canonical: 'local' })
+        }
+        if (childEpHost) {
+          extraEnvAliases.push({ alias: childEpHost, canonical: 'local' })
+        }
+        continue
+      }
+      if (seenEnvNames.has(lower)) continue
       seenEnvNames.add(lower)
-      const childEpHost = extractEndpointHost(childEnv.endpoints?.[0]?.endpoint)
-      const childSsh = lookupSshTarget(cfg, childName, childEpHost)
+      const childSsh = lookupSshTarget(cfg, childName, rawChildEpHost)
       if (hubSshByHostOut) hubSshByHostOut.set(childName, hub.sshTarget)
       relayTasks.push(
         (async (): Promise<RemoteHostResult> => {
@@ -1335,24 +1471,6 @@ export async function collectHqSnapshot(
         knownBotNames.add(k)
         rawBots.push(hb)
       }
-    }
-  }
-
-  const rawLocalPs: RawWorktreePs[] = Array.isArray((localPsRes as { worktrees?: unknown })?.worktrees)
-    ? ((localPsRes as { worktrees: RawWorktreePs[] }).worktrees)
-    : []
-  const rawLocalWorkers: RawRemoteWorker[] = Array.isArray((localWorkersRes as { workers?: unknown })?.workers)
-    ? ((localWorkersRes as { workers: RawRemoteWorker[] }).workers)
-    : []
-
-  const localAgentByWs = new Map<string, string>()
-  const localWorkerByWs = new Map<string, RawRemoteWorker>()
-  for (const lw of rawLocalWorkers) {
-    if (lw.workspace && lw.agent && !localAgentByWs.has(lw.workspace)) {
-      localAgentByWs.set(lw.workspace, lw.agent)
-    }
-    if (lw.workspace && !localWorkerByWs.has(lw.workspace)) {
-      localWorkerByWs.set(lw.workspace, lw)
     }
   }
 
@@ -1428,6 +1546,10 @@ export async function collectHqSnapshot(
   }
 
   const localBotHomes = new Set<string>()
+  for (const bName of selfRelayedBotNames) {
+    botHostByName.set(bName, 'local')
+    localBotHomes.add(bName)
+  }
   for (const row of rawLocalPs) {
     if (row.worktreeId && !globalPsByWorkspace.has(row.worktreeId)) {
       globalPsByWorkspace.set(row.worktreeId, row)
@@ -1457,12 +1579,19 @@ export async function collectHqSnapshot(
       }
       if (row.botHome && row.bot) {
         const ownerHost = row.hostId && row.hostId !== 'local' ? resolveHostId(row.hostId) : envName
+        if (ownerHost === 'local') localBotHomes.add(row.bot)
         const existingHost = botHostByName.get(row.bot)
         const existingTs = psByBotHome.get(row.bot)?.lastActivityAt ?? -1
         const nextTs = row.lastActivityAt ?? 0
-        if (!existingHost || existingHost === 'local' || existingHost === envName || nextTs >= existingTs) {
-          psByBotHome.set(row.bot, row)
-          botHostByName.set(row.bot, envName)
+        const preserveLocalOwner = localBotHomes.has(row.bot) && ownerHost !== 'local'
+        if (
+          !preserveLocalOwner &&
+          (!existingHost || existingHost === ownerHost || (!localBotHomes.has(row.bot) && existingHost === 'local') || nextTs >= existingTs)
+        ) {
+          if (!psByBotHome.has(row.bot) || existingHost !== ownerHost || nextTs >= existingTs) {
+            psByBotHome.set(row.bot, row)
+          }
+          botHostByName.set(row.bot, ownerHost)
         }
         if (row.worktreeId) registerBotWorkspace(ownerHost, row.worktreeId, row.bot)
       }
@@ -1528,6 +1657,8 @@ export async function collectHqSnapshot(
     for (const d of r.dispatches) ingestDispatch(d, r.envName)
     for (const ny of r.needsYou) rawNeedsYouEntries.push({ raw: ny, sourceHost: r.envName })
   }
+  for (const d of selfRelayedDispatches) ingestDispatch(d, 'local')
+  for (const ny of selfRelayedNeedsYou) rawNeedsYouEntries.push({ raw: ny, sourceHost: 'local' })
 
   // Also query local Bot work lists & needs-you queues for Bots hosted locally (never guessing from names)
   const localOwnedBots = rawBots.filter((b) => {
@@ -1602,23 +1733,94 @@ export async function collectHqSnapshot(
 
   const workers: WorkerNodeInfo[] = []
   const seenWorkspaces = new Set<string>()
+  const terminalOrIdleStates = new Set(['inactive', 'idle', 'succeeded', 'done', 'failed', 'stopped'])
+  const workerStateScore = (s: WorkerNodeInfo['state']) =>
+    s === 'working' ? 3 : s === 'permission' ? 2 : s === 'succeeded' ? 1 : 0
+  const rawWorkerPriority = (w: RawRemoteWorker): number => {
+    if (w.state === 'working') return 4
+    if (w.state === 'permission' || w.state === 'blocked') return 3
+    if (w.liveness === 'live' && (!w.state || !terminalOrIdleStates.has(w.state))) return 2
+    if (w.state === 'succeeded' || w.state === 'done') return 1
+    return 0
+  }
 
   if (includeLocal) {
+    const sortedLocalWorkers = [...rawLocalWorkers].sort((a, b) => {
+      const pDiff = rawWorkerPriority(b) - rawWorkerPriority(a)
+      if (pDiff !== 0) return pDiff
+      const aPs = a.workspace ? globalPsByWorkspace.get(a.workspace) : undefined
+      const bPs = b.workspace ? globalPsByWorkspace.get(b.workspace) : undefined
+      const aAgentWorking = pickBestAgent(aPs?.agents)?.state === 'working' ? 1 : 0
+      const bAgentWorking = pickBestAgent(bPs?.agents)?.state === 'working' ? 1 : 0
+      if (bAgentWorking !== aAgentWorking) return bAgentWorking - aAgentWorking
+      const aTs = Number(
+        (a.dispatchId ? dispatchById.get(a.dispatchId)?.startedAt : null) ??
+          aPs?.lastActivityAt ??
+          (a.workspace ? dispatchByWorkspace.get(a.workspace)?.startedAt : null) ??
+          0
+      )
+      const bTs = Number(
+        (b.dispatchId ? dispatchById.get(b.dispatchId)?.startedAt : null) ??
+          bPs?.lastActivityAt ??
+          (b.workspace ? dispatchByWorkspace.get(b.workspace)?.startedAt : null) ??
+          0
+      )
+      return bTs - aTs
+    })
+
+    const localAgentByWs = new Map<string, string>()
+    const localWorkerByWs = new Map<string, RawRemoteWorker>()
+    for (const lw of sortedLocalWorkers) {
+      const ws = lw.workspace || ''
+      const wsPath = ws.includes('::') ? ws.split('::')[1] : ws
+      if (ws) {
+        if (lw.agent && !localAgentByWs.has(ws)) localAgentByWs.set(ws, lw.agent)
+        if (!localWorkerByWs.has(ws)) localWorkerByWs.set(ws, lw)
+      }
+      if (wsPath) {
+        if (lw.agent && !localAgentByWs.has(wsPath)) localAgentByWs.set(wsPath, lw.agent)
+        if (!localWorkerByWs.has(wsPath)) localWorkerByWs.set(wsPath, lw)
+      }
+    }
+
+    const seenLocalWorkspaces = new Set<string>()
+    const seenLocalDispatchIds = new Set<string>()
+
     for (const row of rawLocalPs) {
       if (row.botHome && row.bot) continue
       if (row.repo === 'Bots') continue
       const wtId = row.worktreeId || row.path || ''
-      if (wtId) seenWorkspaces.add(wtId)
+      if (wtId) {
+        seenWorkspaces.add(wtId)
+        seenLocalWorkspaces.add(wtId)
+      }
+      if (row.path) seenLocalWorkspaces.add(row.path)
       const bestAgent = pickBestAgent(row.agents)
-      const state = mapWorkerState(row.status, undefined, bestAgent?.state)
+      const localW =
+        (row.worktreeId ? localWorkerByWs.get(row.worktreeId) : undefined) ||
+        (row.path ? localWorkerByWs.get(row.path) : undefined)
+      const psState = mapWorkerState(row.status, undefined, bestAgent?.state)
+      const localWState = localW ? mapWorkerState(localW.state, localW.liveness, bestAgent?.state) : null
+      const state =
+        psState === 'idle' && (localWState === 'working' || localWState === 'permission')
+          ? localWState
+          : psState
       const host = resolveHostId(row.hostId)
       const parentWsKey = row.crossStoreParent?.parent?.workspaceKey || null
-      const dispatchRec = (row.worktreeId && dispatchByWorkspace.get(row.worktreeId)) || null
+      const dispatchRec =
+        (localW?.dispatchId && dispatchById.get(localW.dispatchId)) ||
+        (row.worktreeId && dispatchByWorkspace.get(row.worktreeId)) ||
+        null
       // Strictly real Orca provenance: crossStoreParent, explicit row.bot, or real bot work dispatch
-      const bot = lookupBotByWorkspaceId(parentWsKey, host, 'local', controlHostId) || row.bot || dispatchRec?.bot || null
+      const bot =
+        lookupBotByWorkspaceId(parentWsKey, host, 'local', controlHostId) ||
+        row.bot ||
+        dispatchRec?.bot ||
+        null
       const cleanLocalPath = stripOsHomePrefix(row.path)
       const squad = classifySquad(bot || `${row.displayName || ''} ${row.repo || ''} ${row.branch || ''} ${cleanLocalPath}`, knownSquads)
-      const localW = row.worktreeId ? localWorkerByWs.get(row.worktreeId) : undefined
+      const dispId = localW?.dispatchId || dispatchRec?.dispatchId || null
+      if (dispId) seenLocalDispatchIds.add(dispId)
       workers.push({
         id: wtId || `${row.repo}:${row.displayName}`,
         title: formatWorktreeTitle(row.displayName, row.repo, row.branch, 'workspace'),
@@ -1626,25 +1828,81 @@ export async function collectHqSnapshot(
         bot,
         parentBotWorkspaceId: parentWsKey,
         squad,
-        agent: (row.worktreeId && localAgentByWs.get(row.worktreeId)) || bestAgent?.agentType || bestAgent?.agent || 'antigravity',
+        agent:
+          (row.worktreeId && localAgentByWs.get(row.worktreeId)) ||
+          (row.path && localAgentByWs.get(row.path)) ||
+          bestAgent?.agentType ||
+          bestAgent?.agent ||
+          'antigravity',
         state,
         branch: row.branch ? row.branch.replace(/^refs\/heads\//, '') : null,
         workspaceId: row.worktreeId || null,
         workspacePath: row.path || '',
         sessionId: bestAgent?.orcaSessionId || null,
         terminalId: localW?.terminal || null,
-        dispatchId: localW?.dispatchId || dispatchRec?.dispatchId || null,
+        dispatchId: dispId,
         liveness: localW?.liveness || null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
         lastActivityAt: row.lastActivityAt ?? dispatchRec?.startedAt ?? null
       })
     }
-  }
 
-  const terminalOrIdleStates = new Set(['inactive', 'idle', 'succeeded', 'done', 'failed', 'stopped'])
-  const workerStateScore = (s: WorkerNodeInfo['state']) =>
-    s === 'working' ? 3 : s === 'permission' ? 2 : s === 'succeeded' ? 1 : 0
+    for (const w of sortedLocalWorkers) {
+      const ws = w.workspace || ''
+      const wsPath = ws.includes('::') ? ws.split('::')[1] : ws
+      if (ws && (seenLocalWorkspaces.has(ws) || (wsPath && seenLocalWorkspaces.has(wsPath)))) continue
+      if (w.dispatchId && seenLocalDispatchIds.has(w.dispatchId)) continue
+      const matchedPs = ws ? globalPsByWorkspace.get(ws) : undefined
+      if (matchedPs?.botHome || matchedPs?.repo === 'Bots') continue
+      if (ws) {
+        seenWorkspaces.add(ws)
+        seenLocalWorkspaces.add(ws)
+      }
+      if (wsPath) seenLocalWorkspaces.add(wsPath)
+      if (w.dispatchId) seenLocalDispatchIds.add(w.dispatchId)
+
+      const bestAgent = pickBestAgent(matchedPs?.agents)
+      const resolvedPath = matchedPs?.path || wsPath
+      const shortName = formatWorktreeTitle(
+        matchedPs?.displayName,
+        matchedPs?.repo,
+        matchedPs?.branch,
+        resolvedPath.split('/').filter(Boolean).pop() || w.dispatchId || 'worker'
+      )
+      const mapped = mapWorkerState(w.state, w.liveness, bestAgent?.state)
+      const parentWsKey = matchedPs?.crossStoreParent?.parent?.workspaceKey || null
+      const dispatchRec = (w.dispatchId && dispatchById.get(w.dispatchId)) || (ws && dispatchByWorkspace.get(ws)) || null
+      const bot =
+        dispatchRec?.bot ||
+        lookupBotByWorkspaceId(parentWsKey, 'local', controlHostId) ||
+        matchedPs?.bot ||
+        null
+      const cleanLocalPath = stripOsHomePrefix(resolvedPath)
+      const squad = classifySquad(bot || `${shortName} ${matchedPs?.repo || ''} ${cleanLocalPath}`, knownSquads)
+
+      workers.push({
+        id: w.dispatchId || ws || shortName,
+        title: shortName,
+        host: 'local',
+        bot,
+        parentBotWorkspaceId: parentWsKey,
+        squad,
+        agent: w.agent || bestAgent?.agentType || 'antigravity',
+        state: mapped,
+        branch: matchedPs?.branch ? matchedPs.branch.replace(/^refs\/heads\//, '') : null,
+        workspaceId: ws || null,
+        workspacePath: resolvedPath,
+        sessionId: bestAgent?.orcaSessionId || null,
+        terminalId: w.terminal || null,
+        dispatchId: w.dispatchId || dispatchRec?.dispatchId || null,
+        liveness: w.liveness || null,
+        sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
+        activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
+        lastActivityAt: matchedPs?.lastActivityAt ?? dispatchRec?.startedAt ?? null
+      })
+    }
+  }
 
   for (const { envName, viaHub, workers: rWorkers, remotePs } of remoteResults) {
     const hubChainHosts = viaHub
@@ -1660,15 +1918,8 @@ export async function collectHqSnapshot(
     }
 
     // Sort rWorkers BEFORE deduplicating/trimming so active working/live workers always win over older exited entries
-    const remoteWorkerPriority = (w: RawRemoteWorker): number => {
-      if (w.state === 'working') return 4
-      if (w.state === 'permission' || w.state === 'blocked') return 3
-      if (w.liveness === 'live' && (!w.state || !terminalOrIdleStates.has(w.state))) return 2
-      if (w.state === 'succeeded' || w.state === 'done') return 1
-      return 0
-    }
     const sortedRWorkers = [...rWorkers].sort((a, b) => {
-      const pDiff = remoteWorkerPriority(b) - remoteWorkerPriority(a)
+      const pDiff = rawWorkerPriority(b) - rawWorkerPriority(a)
       if (pDiff !== 0) return pDiff
       const aPs = a.workspace ? (psByWorkspace.get(a.workspace) || globalPsByWorkspace.get(a.workspace)) : undefined
       const bPs = b.workspace ? (psByWorkspace.get(b.workspace) || globalPsByWorkspace.get(b.workspace)) : undefined
@@ -2181,7 +2432,8 @@ export default function activate(
   videoSaver: VideoSaver = defaultVideoSaver,
   wallOpener: WallOpener = defaultWallOpener,
   relayCli: RelayCliRunner = runRelayedOrcaCliJson,
-  hubRelayClient: HubRelayClient = defaultHubRelayClient
+  hubRelayClient: HubRelayClient = defaultHubRelayClient,
+  selfIps?: Set<string>
 ): void {
   const eventLog: HqEventEntry[] = [
     { ts: Date.now(), kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }
@@ -2229,7 +2481,8 @@ export default function activate(
       hubRelayClient,
       hubHttpByHost,
       hostAliasesByName,
-      directPairedHosts
+      directPairedHosts,
+      selfIps
     )
     latestSnapshot = snap
     const ny = snap.summary.needsYouCount ?? 0

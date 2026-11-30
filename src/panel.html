@@ -1787,6 +1787,22 @@
     };
   }
 
+  function compactHostBadge(label) {
+    const s = String(label || '').trim().toUpperCase();
+    if (!s) return 'HOST';
+    const hwMatch = s.match(/(?:^|[-_\s])(M[1-9](?:\s*(?:PRO|MAX|ULTRA))?|GPU\d*|QA\d*)$/i);
+    if (hwMatch && hwMatch[1]) {
+      return hwMatch[1].replace(/\s+/g, '').toUpperCase().slice(0, 6);
+    }
+    if (/(?:^|[-_\s])MINI(?:[-_\s]|$)/i.test(s)) return 'MINI';
+    if (/(?:^|[-_\s])STUDIO(?:[-_\s]|$)/i.test(s)) return 'STUDIO';
+    if (/MACBOOK/i.test(s)) return 'MAC';
+    const tokens = s.split(/[-_\s]+/).map((t) => t.replace(/[^A-Z0-9]/g, '')).filter(Boolean);
+    const firstShort = tokens.find((t) => t.length >= 2 && t.length <= 6);
+    if (firstShort) return firstShort;
+    return s.replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'HOST';
+  }
+
   function routeBadgeForBot(b) {
     if ((b.needsYouCount || 0) > 0) {
       return { text: b.needsYouCount > 1 ? ('! ' + b.needsYouCount + ' NEED ME') : '! NEED ME', cls: 'need' };
@@ -1797,9 +1813,9 @@
     if (target && target.id !== ownHostId) {
       if (target.metrics?.gpu) return { text: '→GPU', cls: 'gpu' };
       if (b.role === 'qa' && !target.isControlPlane) return { text: '→QA', cls: 'qa' };
-      return { text: '→' + target.label.slice(0, 6), cls: 'qa' };
+      return { text: '→' + compactHostBadge(target.label), cls: 'qa' };
     }
-    const ownLabel = hostShort(ownHostId).slice(0, 6);
+    const ownLabel = compactHostBadge(hostShort(ownHostId));
     return { text: '@' + ownLabel, cls: '' };
   }
 
