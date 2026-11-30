@@ -8,6 +8,7 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type {
+  BotChatPreview,
   BotNodeInfo,
   BotRole,
   BotSquad,
@@ -17,6 +18,8 @@ import type {
   HostNodeInfo,
   HqEventEntry,
   HqSnapshot,
+  InspectSessionInput,
+  InspectSessionOutput,
   NeedsYouItem,
   OpenNeedsYouInput,
   OpenNeedsYouOutput,
@@ -26,7 +29,8 @@ import type {
   SaveEndpointOutput,
   SaveVideoInput,
   SaveVideoOutput,
-  WorkerNodeInfo
+  WorkerNodeInfo,
+  WorkerShowDetail
 } from './protocol'
 
 function execFileAsync(
@@ -118,9 +122,28 @@ export type HubRelaySnapshotPayload = {
   children?: HubRelayChildPayload[]
 }
 
+export type HubRelayInspectPayload = {
+  host?: string | null
+  dispatchId?: string | null
+  workspaceId?: string | null
+  workspacePath?: string | null
+  terminalId?: string | null
+  botName?: string | null
+}
+
+export type HubRelayInspectResponse = {
+  ok?: boolean
+  workerShow?: WorkerShowDetail | null
+  terminalTail?: string[]
+  terminalStatus?: string | null
+  botChats?: BotChatPreview[]
+  worktreeExists?: boolean | null
+}
+
 export type HubRelayClient = {
   fetchSnapshot: (target: HubRelayTarget) => Promise<HubRelaySnapshotPayload | null>
   activateWorktree: (target: HubRelayTarget, host: string, selector: string) => Promise<boolean>
+  inspectSession?: (target: HubRelayTarget, payload: HubRelayInspectPayload) => Promise<HubRelayInspectResponse | null>
 }
 
 export type PluginConfig = {
@@ -237,6 +260,16 @@ export const defaultHubRelayClient: HubRelayClient = {
       4500
     )
     return Boolean(res && (res as { activated?: boolean }).activated)
+  },
+  async inspectSession(target, payload) {
+    const res = await httpJsonRequest(
+      `${target.baseUrl}/v1/inspect-session`,
+      'POST',
+      target.token,
+      payload,
+      12000
+    )
+    return res && typeof res === 'object' ? (res as HubRelayInspectResponse) : null
   }
 }
 
@@ -750,7 +783,125 @@ type RawBot = {
 type RawEnv = {
   id?: string
   name?: string
+  runtimeId?: string
   endpoints?: { endpoint?: string }[]
+}
+
+function truncateInspectText(raw: unknown, maxLen: number): string | null {
+  if (raw === null || raw === undefined) return null
+  const s = String(raw).trim()
+  if (!s) return null
+  return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s
+}
+
+function mapWorkerShowDetail(raw: unknown): WorkerShowDetail | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const w = (
+    obj.worker && typeof obj.worker === 'object'
+      ? obj.worker
+      : (obj.dispatch && typeof obj.dispatch === 'object' ? obj.dispatch : obj)
+  ) as Record<string, unknown>
+  if (!w || typeof w !== 'object') return null
+  const hasAny = Boolean(
+    w.dispatchId || w.taskId || w.runId || w.state || w.stage || w.liveness || w.terminal || w.workspace
+  )
+  if (!hasAny) return null
+  const termObj = w.terminal && typeof w.terminal === 'object' ? (w.terminal as Record<string, unknown>) : null
+  const termHandle = typeof w.terminal === 'string'
+    ? w.terminal
+    : (typeof termObj?.handle === 'string' ? termObj.handle : null)
+  const termState = typeof w.terminalState === 'string'
+    ? w.terminalState
+    : (typeof termObj?.state === 'string'
+        ? termObj.state
+        : (typeof termObj?.status === 'string' ? termObj.status : null))
+  const obs = w.observation && typeof w.observation === 'object' ? (w.observation as Record<string, unknown>) : null
+  const agentWait = obs?.agentWait
+  const agentWaitObj = agentWait && typeof agentWait === 'object' ? (agentWait as Record<string, unknown>) : null
+  const waiting = typeof w.waitingOnHuman === 'string'
+    ? w.waitingOnHuman
+    : (typeof agentWait === 'string'
+        ? agentWait
+        : (typeof agentWaitObj?.summary === 'string'
+            ? agentWaitObj.summary
+            : (typeof agentWaitObj?.kind === 'string' ? agentWaitObj.kind : null)))
+  const coordObj = w.coordinatedFrom && typeof w.coordinatedFrom === 'object'
+    ? (w.coordinatedFrom as Record<string, unknown>)
+    : null
+  const coordinated = typeof w.coordinatedFrom === 'string'
+    ? w.coordinatedFrom
+    : (typeof coordObj?.label === 'string'
+        ? coordObj.label
+        : (typeof coordObj?.address === 'string' ? coordObj.address : null))
+  return {
+    dispatchId: w.dispatchId ? String(w.dispatchId) : null,
+    taskId: w.taskId ? String(w.taskId) : null,
+    runId: w.runId ? String(w.runId) : null,
+    state: w.state ? String(w.state) : null,
+    stage: w.stage ? String(w.stage) : null,
+    liveness: w.liveness ? String(w.liveness) : null,
+    terminal: termHandle,
+    terminalState: termState,
+    workspace: w.workspace ? String(w.workspace) : null,
+    waitingOnHuman: waiting,
+    coordinatedFrom: coordinated
+  }
+}
+
+function mapBotChatsPreview(raw: unknown): BotChatPreview[] {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  const list = Array.isArray(obj?.chats) ? obj.chats : (Array.isArray(raw) ? raw : [])
+  return list
+    .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object' && !(c as Record<string, unknown>).closed))
+    .sort((a, b) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0))
+    .slice(0, 3)
+    .map((c, idx) => {
+      const askedObj = c.lastAsked && typeof c.lastAsked === 'object' ? (c.lastAsked as Record<string, unknown>) : null
+      const saidObj = c.lastSaid && typeof c.lastSaid === 'object' ? (c.lastSaid as Record<string, unknown>) : null
+      const askedRaw = typeof c.lastAsked === 'string' ? c.lastAsked : (typeof askedObj?.text === 'string' ? askedObj.text : null)
+      const saidRaw = typeof c.lastSaid === 'string' ? c.lastSaid : (typeof saidObj?.text === 'string' ? saidObj.text : null)
+      const item: BotChatPreview = {
+        id: String(c.id || `chat-${idx}`),
+        title: truncateInspectText(c.title || c.id || 'Chat', 140) || 'Chat',
+        lastActivityAt: typeof c.lastActivityAt === 'number' ? c.lastActivityAt : null,
+        lastAsked: truncateInspectText(askedRaw, 360),
+        lastSaid: truncateInspectText(saidRaw, 420)
+      }
+      if (typeof c.home === 'boolean') item.home = c.home
+      return item
+    })
+}
+
+function extractTerminalTail(termRes: unknown): { terminalStatus: string | null; terminalTail: string[] } {
+  const obj = termRes && typeof termRes === 'object' ? (termRes as Record<string, unknown>) : null
+  const term = obj?.terminal && typeof obj.terminal === 'object' ? (obj.terminal as Record<string, unknown>) : null
+  const terminalStatus = typeof term?.status === 'string' ? term.status : null
+  const rawTail = Array.isArray(term?.tail)
+    ? term.tail
+    : (typeof term?.tail === 'string' ? term.tail.split(/\r?\n/) : [])
+  const nonEmpty = rawTail
+    .map((line) => String(line ?? ''))
+    .filter((line) => line.trim().length > 0)
+    .slice(-40)
+  const MAX_BYTES = 8 * 1024
+  const kept: string[] = []
+  let bytes = 0
+  for (let i = nonEmpty.length - 1; i >= 0; i--) {
+    let line = nonEmpty[i]
+    const lineBytes = Buffer.byteLength(line, 'utf8') + 1
+    if (bytes + lineBytes > MAX_BYTES) {
+      if (kept.length === 0) {
+        line = line.slice(-Math.min(line.length, 1024))
+        kept.push(line)
+      }
+      break
+    }
+    kept.push(line)
+    bytes += lineBytes
+  }
+  kept.reverse()
+  return { terminalStatus, terminalTail: kept }
 }
 
 type RawPsAgent = {
@@ -814,7 +965,9 @@ export async function collectHqSnapshot(
   relayCli: RelayCliRunner = runRelayedOrcaCliJson,
   hubSshByHostOut?: Map<string, string>,
   hubRelayClient: HubRelayClient = defaultHubRelayClient,
-  hubHttpByHostOut?: Map<string, HubRelayTarget>
+  hubHttpByHostOut?: Map<string, HubRelayTarget>,
+  hostAliasesByNameOut?: Map<string, Set<string>>,
+  directPairedHostsOut?: Set<string>
 ): Promise<HqSnapshot> {
   const cfg = await readPluginConfig(orca)
 
@@ -828,6 +981,40 @@ export async function collectHqSnapshot(
   const rawEnvs: RawEnv[] = Array.isArray((envsRes as { environments?: unknown })?.environments)
     ? ((envsRes as { environments: RawEnv[] }).environments)
     : []
+
+  const recordHostAliases = (canonicalName: string, envObj?: RawEnv | null, extraAlias?: string | null) => {
+    const key = canonicalName.toLowerCase()
+    if (!key) return
+    if (!hostAliasesByNameOut) return
+    let set = hostAliasesByNameOut.get(key)
+    if (!set) {
+      set = new Set<string>()
+      hostAliasesByNameOut.set(key, set)
+    }
+    const add = (val: string | null | undefined) => {
+      const v = typeof val === 'string' ? val.trim().toLowerCase() : ''
+      if (v) set!.add(v)
+    }
+    add(canonicalName)
+    if (extraAlias) add(extraAlias)
+    if (envObj?.id) {
+      add(envObj.id)
+      add(`runtime:${envObj.id}`)
+    }
+    if (envObj?.runtimeId) {
+      add(envObj.runtimeId)
+      add(`runtime:${envObj.runtimeId}`)
+    }
+    const epHost = extractEndpointHost(envObj?.endpoints?.[0]?.endpoint)
+    if (epHost) add(epHost)
+  }
+
+  for (const env of rawEnvs) {
+    const envName = env.name || env.id || ''
+    if (!envName) continue
+    if (directPairedHostsOut) directPairedHostsOut.add(envName.toLowerCase())
+    recordHostAliases(envName, env)
+  }
 
   // Resolve Control Plane Environment (local vs paired remote control host such as a remote Mac mini)
   let controlHostId: HostId = cfg.controlEnvironment || 'local'
@@ -939,6 +1126,7 @@ export async function collectHqSnapshot(
   const seenEnvNames = new Set<string>(['local', ...directRemoteResults.map((r) => r.envName.toLowerCase())])
   const localHostNorm = cleanLocalHostLabel().toLowerCase()
   const relayedResults: RemoteHostResult[] = []
+  const extraEnvAliases: Array<{ alias: string; canonical: string }> = []
 
   for (const hub of directRemoteResults) {
     if (!hub.httpRelay || !hub.httpRelaySnap) continue
@@ -948,9 +1136,109 @@ export async function collectHqSnapshot(
       const childName = ch.envName || ch.env?.name || ch.env?.id || ''
       if (!childName) continue
       const lower = childName.toLowerCase()
-      if (seenEnvNames.has(lower) || lower === localHostNorm) continue
+      if (lower === 'local' || lower === localHostNorm) continue
+
+      const childEpHost = extractEndpointHost(ch.env?.endpoints?.[0]?.endpoint)?.toLowerCase() || null
+      const existingDirect = directRemoteResults.find((dr) => {
+        if (dr.envName.toLowerCase() === lower) return true
+        if (childEpHost) {
+          const drEp = extractEndpointHost(dr.env?.endpoints?.[0]?.endpoint)?.toLowerCase() || null
+          if (drEp && drEp === childEpHost) return true
+        }
+        return false
+      })
+
+      if (existingDirect) {
+        if (!existingDirect.metrics && ch.metrics) {
+          existingDirect.metrics = ch.metrics
+        }
+        if (hubHttpByHostOut && !existingDirect.httpRelay) {
+          hubHttpByHostOut.set(existingDirect.envName, hub.httpRelay)
+        }
+        let enrichedData = Boolean(ch.ok || ch.metrics)
+        if (Array.isArray(ch.bots) && ch.bots.length > 0) {
+          const existingBotKeys = new Set(existingDirect.hostedBots.map((b) => (b.name || b.id || '').toLowerCase()).filter(Boolean))
+          for (const b of ch.bots) {
+            const bk = (b.name || b.id || '').toLowerCase()
+            if (bk && !existingBotKeys.has(bk)) {
+              existingBotKeys.add(bk)
+              existingDirect.hostedBots.push(b)
+              enrichedData = true
+            }
+          }
+        }
+        if (Array.isArray(ch.dispatches) && ch.dispatches.length > 0) {
+          const existingDispKeys = new Set(
+            existingDirect.dispatches.map((d) => d.dispatchId || `${d.bot}::${d.workspace || ''}::${d.title || ''}`)
+          )
+          for (const d of ch.dispatches) {
+            const dk = d.dispatchId || `${d.bot}::${d.workspace || ''}::${d.title || ''}`
+            if (!existingDispKeys.has(dk)) {
+              existingDispKeys.add(dk)
+              existingDirect.dispatches.push(d)
+              enrichedData = true
+            }
+          }
+        }
+        if (Array.isArray(ch.needsYou) && ch.needsYou.length > 0) {
+          const existingNyKeys = new Set(
+            existingDirect.needsYou.map((ny) => String(ny.uid || ny.id || ny.number || `${ny.bot || ''}::${ny.title || ''}`))
+          )
+          for (const ny of ch.needsYou) {
+            const nk = String(ny.uid || ny.id || ny.number || `${ny.bot || ''}::${ny.title || ''}`)
+            if (!existingNyKeys.has(nk)) {
+              existingNyKeys.add(nk)
+              existingDirect.needsYou.push(ny)
+              enrichedData = true
+            }
+          }
+        }
+        if (Array.isArray(ch.workers) && ch.workers.length > 0) {
+          const existingWkKeys = new Set(
+            existingDirect.workers.map((w) => w.dispatchId || w.workspace || '').filter(Boolean)
+          )
+          for (const w of ch.workers) {
+            const wkKey = w.dispatchId || w.workspace || ''
+            if (!wkKey || !existingWkKeys.has(wkKey)) {
+              if (wkKey) existingWkKeys.add(wkKey)
+              existingDirect.workers.push(w)
+              enrichedData = true
+            }
+          }
+        }
+        if (Array.isArray(ch.remotePs) && ch.remotePs.length > 0) {
+          const existingPsKeys = new Set(
+            existingDirect.remotePs.map((p) => p.worktreeId || p.path || '').filter(Boolean)
+          )
+          for (const p of ch.remotePs) {
+            const pk = p.worktreeId || p.path || ''
+            if (!pk || !existingPsKeys.has(pk)) {
+              if (pk) existingPsKeys.add(pk)
+              existingDirect.remotePs.push(p)
+              enrichedData = true
+            }
+          }
+        }
+        existingDirect.viaHub = null
+        if (enrichedData) existingDirect.ok = true
+        seenEnvNames.add(lower)
+        recordHostAliases(existingDirect.envName, ch.env, childName)
+        if (lower !== existingDirect.envName.toLowerCase()) {
+          extraEnvAliases.push({ alias: childName, canonical: existingDirect.envName })
+        }
+        if (ch.env?.id) {
+          extraEnvAliases.push({ alias: ch.env.id, canonical: existingDirect.envName })
+        }
+        if (ch.env?.runtimeId) {
+          extraEnvAliases.push({ alias: ch.env.runtimeId, canonical: existingDirect.envName })
+        }
+        continue
+      }
+
+      if (seenEnvNames.has(lower)) continue
       seenEnvNames.add(lower)
       if (hubHttpByHostOut) hubHttpByHostOut.set(childName, hub.httpRelay)
+      recordHostAliases(childName, ch.env)
       const viaLabel = ch.viaChain ? `${hub.envName} → ${ch.viaChain}` : hub.envName
       relayedResults.push({
         env: ch.env || { name: childName },
@@ -1058,9 +1346,13 @@ export async function collectHqSnapshot(
     : []
 
   const localAgentByWs = new Map<string, string>()
+  const localWorkerByWs = new Map<string, RawRemoteWorker>()
   for (const lw of rawLocalWorkers) {
     if (lw.workspace && lw.agent && !localAgentByWs.has(lw.workspace)) {
       localAgentByWs.set(lw.workspace, lw.agent)
+    }
+    if (lw.workspace && !localWorkerByWs.has(lw.workspace)) {
+      localWorkerByWs.set(lw.workspace, lw)
     }
   }
 
@@ -1073,6 +1365,17 @@ export async function collectHqSnapshot(
     if (r.env.id) {
       envNameById.set(r.env.id.toLowerCase(), name)
       envNameById.set(`runtime:${r.env.id.toLowerCase()}`, name)
+    }
+    if (r.env.runtimeId) {
+      envNameById.set(r.env.runtimeId.toLowerCase(), name)
+      envNameById.set(`runtime:${r.env.runtimeId.toLowerCase()}`, name)
+    }
+  }
+  for (const ea of extraEnvAliases) {
+    const al = ea.alias.toLowerCase()
+    if (al) {
+      if (!envNameById.has(al)) envNameById.set(al, ea.canonical)
+      if (!envNameById.has(`runtime:${al}`)) envNameById.set(`runtime:${al}`, ea.canonical)
     }
   }
   const resolveHostId = (rawHostId?: string | null): HostId => {
@@ -1315,6 +1618,7 @@ export async function collectHqSnapshot(
       const bot = lookupBotByWorkspaceId(parentWsKey, host, 'local', controlHostId) || row.bot || dispatchRec?.bot || null
       const cleanLocalPath = stripOsHomePrefix(row.path)
       const squad = classifySquad(bot || `${row.displayName || ''} ${row.repo || ''} ${row.branch || ''} ${cleanLocalPath}`, knownSquads)
+      const localW = row.worktreeId ? localWorkerByWs.get(row.worktreeId) : undefined
       workers.push({
         id: wtId || `${row.repo}:${row.displayName}`,
         title: formatWorktreeTitle(row.displayName, row.repo, row.branch, 'workspace'),
@@ -1328,7 +1632,9 @@ export async function collectHqSnapshot(
         workspaceId: row.worktreeId || null,
         workspacePath: row.path || '',
         sessionId: bestAgent?.orcaSessionId || null,
-        terminalId: null,
+        terminalId: localW?.terminal || null,
+        dispatchId: localW?.dispatchId || dispatchRec?.dispatchId || null,
+        liveness: localW?.liveness || null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
         lastActivityAt: row.lastActivityAt ?? dispatchRec?.startedAt ?? null
@@ -1427,6 +1733,8 @@ export async function collectHqSnapshot(
         workspacePath: wsPath,
         sessionId: bestAgent?.orcaSessionId || null,
         terminalId: w.terminal || null,
+        dispatchId: w.dispatchId || null,
+        liveness: w.liveness || null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
         lastActivityAt: matchedPs?.lastActivityAt ?? dispatchRec?.startedAt ?? null
@@ -1475,6 +1783,8 @@ export async function collectHqSnapshot(
         workspacePath: rps.path || '',
         sessionId: bestAgent?.orcaSessionId || null,
         terminalId: null,
+        dispatchId: dispatchRec?.dispatchId || null,
+        liveness: null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
         lastActivityAt: rps.lastActivityAt ?? dispatchRec?.startedAt ?? null
@@ -1503,6 +1813,8 @@ export async function collectHqSnapshot(
         workspacePath: ws.path,
         sessionId: null,
         terminalId: null,
+        dispatchId: dispatchRec?.dispatchId || null,
+        liveness: null,
         sessionTitle: dispatchRec?.title || null,
         activeToolName: null,
         lastActivityAt: ws.status?.lastActivityAt ?? null
@@ -1877,6 +2189,8 @@ export default function activate(
   let latestSnapshot: HqSnapshot | null = null
   const hubSshByHost = new Map<string, string>()
   const hubHttpByHost = new Map<string, HubRelayTarget>()
+  const hostAliasesByName = new Map<string, Set<string>>()
+  const directPairedHosts = new Set<string>()
 
   const pushLog = (kind: HqEventEntry['kind'], message: string) => {
     const now = Date.now()
@@ -1903,6 +2217,8 @@ export default function activate(
   const refreshAndBroadcast = async (): Promise<HqSnapshot> => {
     hubSshByHost.clear()
     hubHttpByHost.clear()
+    hostAliasesByName.clear()
+    directPairedHosts.clear()
     const snap = await collectHqSnapshot(
       orca,
       cli,
@@ -1911,7 +2227,9 @@ export default function activate(
       relayCli,
       hubSshByHost,
       hubRelayClient,
-      hubHttpByHost
+      hubHttpByHost,
+      hostAliasesByName,
+      directPairedHosts
     )
     latestSnapshot = snap
     const ny = snap.summary.needsYouCount ?? 0
@@ -1962,9 +2280,19 @@ export default function activate(
   const hostMatches = (wHostId: string | null | undefined, targetHost: string): boolean => {
     if (targetHost === 'local') return !wHostId || wHostId === 'local'
     if (!wHostId) return false
-    const normW = wHostId.toLowerCase().replace(/^runtime:/, '')
-    const normT = targetHost.toLowerCase().replace(/^runtime:/, '')
-    return normW === normT || wHostId.toLowerCase() === targetHost.toLowerCase()
+    const rawW = wHostId.toLowerCase()
+    const rawT = targetHost.toLowerCase()
+    const normW = rawW.replace(/^runtime:/, '')
+    const normT = rawT.replace(/^runtime:/, '')
+    if (normW === normT || rawW === rawT) return true
+    const aliases = hostAliasesByName.get(normT) || hostAliasesByName.get(rawT)
+    if (aliases && (aliases.has(rawW) || aliases.has(normW))) return true
+    for (const aliasSet of hostAliasesByName.values()) {
+      if ((aliasSet.has(rawT) || aliasSet.has(normT)) && (aliasSet.has(rawW) || aliasSet.has(normW))) {
+        return true
+      }
+    }
+    return false
   }
 
   type ListedWorkspace = {
@@ -2106,7 +2434,9 @@ export default function activate(
         const hubSsh = hubSshByHost.get(host)
         const act = hubSsh
           ? await relayCli(hubSsh, ['worktree', 'activate', '--environment', host, '--worktree', selector, '--json'])
-          : await cli(['worktree', 'activate', '--environment', host, '--worktree', selector, '--json'])
+          : (directPairedHosts.has(host.toLowerCase())
+              ? await cli(['worktree', 'activate', '--environment', host, '--worktree', selector, '--json'])
+              : null)
         if (act && (act as { activated?: boolean }).activated !== false) {
           activatedRemotely = true
           pushLog('workspace', `ACTIVATED REMOTE WORKTREE :: ${host} · ${wsPath || wsId}`)
@@ -2139,12 +2469,236 @@ export default function activate(
     }
 
     orca.log(`hq.openSession unresolved: host=${host} wsId=${wsId || ''} path=${wsPath || ''} bot=${botName || ''} listed=${allWorkspaces.length}`)
+    const isBotRequest = Boolean(isFolder || (!wsId && !wsPath && botName && !title))
+    if (isBotRequest) {
+      return {
+        opened: false,
+        mode: 'none',
+        reason: 'bot_chat_unavailable',
+        detail: 'Opening Bot inspector'
+      }
+    }
+    const matchedSnapWorker = (latestSnapshot?.workers || []).find((w) => {
+      if (wsId && w.workspaceId === wsId) return true
+      if (wsPath && w.workspacePath === wsPath && w.host === host) return true
+      if (title && w.title === title && w.host === host) return true
+      return false
+    })
+    if (
+      matchedSnapWorker &&
+      (['succeeded', 'failed', 'stopped'].includes(matchedSnapWorker.state) || matchedSnapWorker.liveness === 'exited')
+    ) {
+      return {
+        opened: false,
+        mode: 'none',
+        reason: 'archived_worktree',
+        detail: 'Worktree archived — opening inspector'
+      }
+    }
+    if (host !== 'local' && !directPairedHosts.has(host.toLowerCase())) {
+      return {
+        opened: false,
+        mode: 'none',
+        reason: 'not_paired_locally',
+        detail: 'Relayed host — opening inspector'
+      }
+    }
     return {
       opened: false,
       mode: 'none',
+      reason: 'none',
       detail: host === 'local'
         ? 'No matching local session'
-        : `Not paired in this Orca window (${host})`
+        : `Session not open in this window (${host}) — opening inspector`
+    }
+  }
+
+  const handleInspectSession = async (input: InspectSessionInput): Promise<InspectSessionOutput> => {
+    const host: HostId = input?.host || 'local'
+    const kind: 'worker' | 'bot' = input?.kind === 'bot' ? 'bot' : 'worker'
+
+    const snapWorker = kind === 'worker'
+      ? (latestSnapshot?.workers || []).find((w) => {
+          if (input?.dispatchId && (w.dispatchId === input.dispatchId || w.id === input.dispatchId)) return true
+          if (input?.workspaceId && w.workspaceId === input.workspaceId) return true
+          if (input?.workspacePath && w.workspacePath === input.workspacePath && w.host === host) return true
+          return false
+        }) || null
+      : null
+
+    const rawBotName = input?.botName || snapWorker?.bot || null
+    const snapBot = rawBotName
+      ? (latestSnapshot?.bots || []).find((b) => b.name.toLowerCase() === rawBotName.toLowerCase()) || null
+      : null
+
+    const botName = snapBot?.name || rawBotName
+    const dispatchId = input?.dispatchId || snapWorker?.dispatchId || null
+    const workspaceId = input?.workspaceId || snapWorker?.workspaceId || snapBot?.workspaceId || null
+    const workspacePath = input?.workspacePath || snapWorker?.workspacePath || snapBot?.workspacePath || null
+    const terminalId = input?.terminalId || snapWorker?.terminalId || null
+    const title = input?.title || snapWorker?.title || botName || workspacePath || 'Session'
+    const state = input?.state || snapWorker?.state || snapBot?.state || null
+    const agent = input?.agent || snapWorker?.agent || snapBot?.agent || null
+    const branch = input?.branch || snapWorker?.branch || null
+    const pairedLocally = host === 'local' || directPairedHosts.has(host.toLowerCase())
+
+    const workerHub = hubHttpByHost.get(host) || null
+    const botHost: HostId = snapBot?.botHost || latestSnapshot?.controlHostId || 'local'
+    const botHub = botName
+      ? (hubHttpByHost.get(botHost) ||
+          (latestSnapshot?.controlHostId ? hubHttpByHost.get(latestSnapshot.controlHostId) : null) ||
+          null)
+      : null
+
+    let workerShow: WorkerShowDetail | null = null
+    let terminalTail: string[] = []
+    let terminalStatus: string | null = null
+    let botChats: BotChatPreview[] = []
+    let worktreeExists: boolean | null = null
+    let botHubQueried = false
+
+    if (kind === 'worker' && workerHub && hubRelayClient.inspectSession) {
+      if (botHub === workerHub) botHubQueried = true
+      const relayed = await hubRelayClient
+        .inspectSession(workerHub, {
+          host,
+          dispatchId,
+          workspaceId,
+          workspacePath,
+          terminalId,
+          botName: botHub === workerHub ? botName : null
+        })
+        .catch(() => null)
+      if (relayed) {
+        workerShow = relayed.workerShow ?? null
+        terminalTail = Array.isArray(relayed.terminalTail) ? relayed.terminalTail : []
+        terminalStatus = relayed.terminalStatus ?? null
+        if (Array.isArray(relayed.botChats)) botChats = relayed.botChats
+        worktreeExists = typeof relayed.worktreeExists === 'boolean' ? relayed.worktreeExists : null
+      }
+    } else if (kind === 'bot' && botHub && hubRelayClient.inspectSession) {
+      botHubQueried = true
+      const relayed = await hubRelayClient
+        .inspectSession(botHub, {
+          host: botHost || host,
+          botName
+        })
+        .catch(() => null)
+      if (relayed && Array.isArray(relayed.botChats)) {
+        botChats = relayed.botChats
+      }
+    } else {
+      if (kind === 'worker' && dispatchId) {
+        const wsArgs = host === 'local'
+          ? ['orchestration', 'worker-show', '--dispatch', dispatchId, '--json']
+          : ['orchestration', 'worker-show', '--dispatch', dispatchId, '--environment', host, '--json']
+        const rawWs = await cli(wsArgs).catch(() => null)
+        workerShow = mapWorkerShowDetail(rawWs)
+      }
+      if (kind === 'worker') {
+        const effTerm = terminalId || workerShow?.terminal || null
+        if (effTerm && workerShow?.liveness !== 'exited' && workerShow?.terminalState !== 'released') {
+          const screenArgs = host === 'local'
+            ? ['terminal', 'read', '--terminal', effTerm, '--screen', '--limit', '60', '--json']
+            : ['terminal', 'read', '--terminal', effTerm, '--environment', host, '--screen', '--limit', '60', '--json']
+          let termRes = await cli(screenArgs).catch(() => null)
+          let extracted = extractTerminalTail(termRes)
+          if (extracted.terminalTail.length === 0) {
+            const streamArgs = host === 'local'
+              ? ['terminal', 'read', '--terminal', effTerm, '--limit', '60', '--json']
+              : ['terminal', 'read', '--terminal', effTerm, '--environment', host, '--limit', '60', '--json']
+            const fallbackRes = await cli(streamArgs).catch(() => null)
+            if (fallbackRes) {
+              termRes = fallbackRes
+              extracted = extractTerminalTail(fallbackRes)
+            }
+          }
+          terminalTail = extracted.terminalTail
+          terminalStatus = extracted.terminalStatus
+        }
+        if (workerShow?.liveness === 'exited' || workerShow?.terminalState === 'released') {
+          worktreeExists = false
+        }
+      }
+      if (botName && (!botHub || !hubRelayClient.inspectSession)) {
+        const chatArgs = botHost === 'local'
+          ? ['bot', 'chats', '--bot', botName, '--json']
+          : ['bot', 'chats', '--environment', botHost, '--bot', botName, '--json']
+        const rawChats = await cli(chatArgs).catch(() => null)
+        botChats = mapBotChatsPreview(rawChats)
+      }
+    }
+
+    if (botName && botChats.length === 0) {
+      if (!botHubQueried && botHub && botHub !== workerHub && hubRelayClient.inspectSession) {
+        const botRelayed = await hubRelayClient
+          .inspectSession(botHub, { host: botHost || 'local', botName })
+          .catch(() => null)
+        if (botRelayed && Array.isArray(botRelayed.botChats)) {
+          botChats = botRelayed.botChats
+        }
+      } else if (!botHub && (botHost === 'local' || directPairedHosts.has(botHost.toLowerCase()))) {
+        const chatArgs = botHost === 'local'
+          ? ['bot', 'chats', '--bot', botName, '--json']
+          : ['bot', 'chats', '--environment', botHost, '--bot', botName, '--json']
+        const rawChats = await cli(chatArgs).catch(() => null)
+        botChats = mapBotChatsPreview(rawChats)
+      }
+    }
+
+    const effectiveState = (workerShow?.state || state || '').toLowerCase()
+    let reason: InspectSessionOutput['reason']
+    let reasonText: string
+    if (kind === 'bot') {
+      reason = 'bot_chat_unavailable'
+      reasonText = 'Bot conversations live in the Orca Bots sidebar (not exposed in workspace.list). Showing latest chat activity.'
+    } else if (
+      workerShow?.liveness === 'exited' ||
+      workerShow?.terminalState === 'released' ||
+      snapWorker?.liveness === 'exited' ||
+      worktreeExists === false ||
+      ['succeeded', 'failed', 'stopped'].includes(effectiveState)
+    ) {
+      reason = 'archived_worktree'
+      reasonText = 'Worker completed and its temporary worktree was cleaned up.'
+    } else if (!pairedLocally && host !== 'local') {
+      reason = 'not_paired_locally'
+      reasonText = 'Host is relayed via hub. Pair this server in Orca for native terminal jump, or inspect live telemetry below.'
+    } else {
+      reason = 'live_remote'
+      reasonText = 'Live session telemetry.'
+    }
+
+    const effDispatchId = workerShow?.dispatchId || dispatchId
+    const cliHint = effDispatchId
+      ? (host === 'local'
+          ? `orca orchestration worker-show --dispatch ${effDispatchId}`
+          : `orca orchestration worker-show --environment ${host} --dispatch ${effDispatchId}`)
+      : botName
+        ? `orca bot chats --bot "${botName.replace(/"/g, '')}"`
+        : null
+
+    return {
+      ok: true,
+      kind,
+      host,
+      title,
+      state: workerShow?.state || state,
+      agent,
+      botName,
+      branch,
+      workspaceId,
+      workspacePath: workerShow?.workspace || workspacePath,
+      dispatchId: effDispatchId,
+      reason,
+      reasonText,
+      pairedLocally,
+      worktreeExists,
+      workerShow,
+      terminalTail,
+      terminalStatus,
+      botChats,
+      cliHint
     }
   }
 
@@ -2439,6 +2993,20 @@ export default function activate(
         return
       }
 
+      if (pathname === '/api/inspect-session' && req.method === 'POST') {
+        void readJsonBody(req)
+          .then(async (body) => {
+            const out = await handleInspectSession((body || {}) as InspectSessionInput)
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify(out))
+          })
+          .catch(() => {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end('{"ok":false,"reason":"unavailable","reasonText":"Bad request"}')
+          })
+        return
+      }
+
       if (pathname === '/api/open-needs-you' && req.method === 'POST') {
         void readJsonBody(req)
           .then(async (body) => {
@@ -2522,6 +3090,7 @@ export default function activate(
   }
 
   orca.panels.handle('hq.openSession', handleOpenSession)
+  orca.panels.handle('hq.inspectSession', handleInspectSession)
   orca.panels.handle('hq.openNeedsYou', handleOpenNeedsYou)
   orca.panels.handle('hq.openTasksView', handleOpenTasksView)
   orca.panels.handle('hq.saveVideo', handleSaveVideo)

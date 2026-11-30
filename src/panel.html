@@ -1020,6 +1020,340 @@
   }
   .log-line + .log-line { margin-top: 2px; }
   .log-line span.ts { color: var(--cyan); margin-right: 5px; }
+
+  /* Compact Inspect Trigger Buttons on Bot & Worker Cards */
+  .ws-inspect, .bot-inspect {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 3px;
+    border: 1px solid rgba(0, 240, 255, 0.30);
+    background: rgba(0, 240, 255, 0.08);
+    color: var(--cyan);
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
+  }
+  .ws-inspect:hover, .bot-inspect:hover {
+    background: rgba(0, 240, 255, 0.24);
+    border-color: var(--cyan);
+    box-shadow: 0 0 8px rgba(0, 240, 255, 0.42);
+    color: #fff;
+  }
+
+  /* Cyberpunk Session Inspector Slide-Over Drawer (Zero Layout Shift Overlay) */
+  .si-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    display: none;
+    justify-content: flex-end;
+    align-items: stretch;
+  }
+  .si-overlay.open { display: flex; }
+  .si-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(3, 7, 16, 0.72);
+    backdrop-filter: blur(3px);
+  }
+  .si-drawer {
+    position: relative;
+    z-index: 1;
+    width: min(460px, 92vw);
+    max-height: 100vh;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, rgba(6, 13, 28, 0.98) 0%, rgba(4, 9, 20, 0.99) 100%);
+    border-left: 1px solid rgba(0, 240, 255, 0.42);
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.72), inset 1px 0 18px rgba(0, 240, 255, 0.08);
+    color: var(--text);
+    font-family: var(--mono);
+    animation: siSlideIn 0.18s cubic-bezier(.22, 1, .36, 1);
+  }
+  @keyframes siSlideIn {
+    from { transform: translateX(28px); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+  .si-head {
+    padding: 11px 13px 10px;
+    border-bottom: 1px solid rgba(0, 240, 255, 0.22);
+    background: rgba(8, 17, 36, 0.94);
+    flex-shrink: 0;
+  }
+  .si-head-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .si-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--cyan);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
+  }
+  .si-close {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    border: 1px solid rgba(0, 240, 255, 0.35);
+    background: rgba(0, 240, 255, 0.08);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s, border-color 0.14s;
+  }
+  .si-close:hover {
+    background: rgba(255, 42, 133, 0.25);
+    border-color: var(--magenta);
+    color: #fff;
+  }
+  .si-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    flex-wrap: wrap;
+  }
+  .si-host-badge {
+    font-size: 8.5px;
+    font-weight: 800;
+    padding: 1.5px 6px;
+    border-radius: 4px;
+    background: rgba(0, 240, 255, 0.10);
+    border: 1px solid rgba(0, 240, 255, 0.32);
+    color: #bfefff;
+    letter-spacing: 0.05em;
+  }
+  .pill.arch {
+    color: #ffd975;
+    background: rgba(255, 184, 0, 0.14);
+    border-color: rgba(255, 184, 0, 0.55);
+  }
+  .pill.bot {
+    color: #d0b7ff;
+    background: rgba(167, 123, 255, 0.16);
+    border-color: rgba(167, 123, 255, 0.55);
+  }
+  .si-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .si-callout {
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 9.5px;
+    line-height: 1.45;
+    border: 1px solid rgba(0, 240, 255, 0.35);
+    background: rgba(0, 240, 255, 0.08);
+    color: #cdeeff;
+  }
+  .si-callout.amber {
+    border-color: rgba(255, 184, 0, 0.62);
+    background: linear-gradient(135deg, rgba(255, 184, 0, 0.14), rgba(255, 92, 42, 0.08));
+    color: #ffe299;
+  }
+  .si-callout.cyan {
+    border-color: rgba(0, 240, 255, 0.45);
+    background: rgba(0, 240, 255, 0.09);
+    color: #c8f6ff;
+  }
+  .si-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .si-skel-line {
+    height: 14px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, rgba(0, 240, 255, 0.07) 25%, rgba(0, 240, 255, 0.18) 50%, rgba(0, 240, 255, 0.07) 75%);
+    background-size: 200% 100%;
+    animation: siShimmer 1.3s infinite linear;
+  }
+  .si-skel-line.tall { height: 64px; }
+  @keyframes siShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  .si-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .si-meta-item {
+    background: rgba(9, 18, 37, 0.88);
+    border: 1px solid rgba(0, 240, 255, 0.16);
+    border-radius: 5px;
+    padding: 5px 7px;
+    min-width: 0;
+  }
+  .si-meta-item.wide { grid-column: 1 / -1; }
+  .si-meta-k {
+    font-size: 7.5px;
+    color: var(--muted);
+    letter-spacing: 0.07em;
+    margin-bottom: 2px;
+  }
+  .si-meta-v {
+    font-size: 9.2px;
+    color: var(--text);
+    word-break: break-all;
+    line-height: 1.35;
+  }
+  .si-section {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .si-sec-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--cyan);
+    padding-bottom: 3px;
+    border-bottom: 1px dashed rgba(0, 240, 255, 0.22);
+  }
+  .si-sec-sub { color: var(--muted); font-weight: 700; font-size: 7.8px; }
+  .si-term-box {
+    background: #02060d;
+    border: 1px solid rgba(0, 240, 255, 0.28);
+    border-radius: 6px;
+    padding: 8px 9px;
+    max-height: 220px;
+    overflow-y: auto;
+    font-family: var(--mono);
+    font-size: 8.8px;
+    line-height: 1.42;
+    color: #c6f3ff;
+    white-space: pre-wrap;
+    word-break: break-word;
+    box-shadow: inset 0 0 14px rgba(0, 240, 255, 0.06);
+  }
+  .si-chat-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .si-chat-card {
+    background: rgba(9, 18, 37, 0.90);
+    border: 1px solid rgba(167, 123, 255, 0.28);
+    border-left: 2.5px solid var(--violet);
+    border-radius: 5px;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .si-chat-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .si-chat-title {
+    font-size: 9.5px;
+    font-weight: 800;
+    color: #e6f4ff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .si-chat-time {
+    font-size: 7.8px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .si-chat-row {
+    font-size: 8.6px;
+    line-height: 1.4;
+    color: #b8d6f4;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .si-chat-tag {
+    display: inline-block;
+    font-size: 7.4px;
+    font-weight: 800;
+    padding: 0 4px;
+    border-radius: 3px;
+    margin-right: 4px;
+    letter-spacing: 0.05em;
+  }
+  .si-chat-tag.asked {
+    color: #04101c;
+    background: var(--cyan);
+  }
+  .si-chat-tag.said {
+    color: #04101c;
+    background: var(--emerald);
+  }
+  .si-footer {
+    padding: 9px 13px;
+    border-top: 1px solid rgba(0, 240, 255, 0.22);
+    background: rgba(8, 17, 36, 0.95);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .si-btn {
+    background: rgba(0, 240, 255, 0.10);
+    color: var(--cyan);
+    border: 1px solid rgba(0, 240, 255, 0.45);
+    border-radius: 5px;
+    padding: 4.5px 9px;
+    font-family: var(--mono);
+    font-size: 8.8px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: background 0.14s, box-shadow 0.14s;
+  }
+  .si-btn:hover {
+    background: rgba(0, 240, 255, 0.22);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
+  }
+  .si-btn.amber {
+    color: #ffe38e;
+    border-color: rgba(255, 184, 0, 0.65);
+    background: rgba(255, 184, 0, 0.14);
+  }
+  .si-btn.amber:hover {
+    background: rgba(255, 184, 0, 0.28);
+    box-shadow: 0 0 10px rgba(255, 184, 0, 0.40);
+  }
+  .si-btn.emerald {
+    color: var(--emerald);
+    border-color: rgba(0, 255, 157, 0.52);
+    background: rgba(0, 255, 157, 0.10);
+  }
+  .si-btn.emerald:hover {
+    background: rgba(0, 255, 157, 0.22);
+    box-shadow: 0 0 10px rgba(0, 255, 157, 0.35);
+  }
 </style>
 </head>
 <body>
@@ -1090,6 +1424,25 @@
   </div>
 </div>
 
+<!-- CYBERPUNK SESSION INSPECTOR SLIDE-OVER DRAWER -->
+<div id="siOverlay" class="si-overlay" aria-hidden="true">
+  <div id="siBackdrop" class="si-backdrop"></div>
+  <aside id="siDrawer" class="si-drawer" role="dialog" aria-modal="true" aria-labelledby="siTitle">
+    <div class="si-head">
+      <div class="si-head-top">
+        <div class="si-title" id="siTitle">SESSION INSPECTOR</div>
+        <button type="button" class="si-close" id="siCloseBtn" title="Close Inspector (Esc)">×</button>
+      </div>
+      <div class="si-badges">
+        <span class="pill idle" id="siStatusPill">IDLE</span>
+        <span class="si-host-badge" id="siHostBadge">@LOCAL</span>
+      </div>
+    </div>
+    <div class="si-body" id="siBody"></div>
+    <div class="si-footer" id="siFooter"></div>
+  </aside>
+</div>
+
 <script>
 (() => {
   const orca = window.orca;
@@ -1111,6 +1464,7 @@
     const routeMap = {
       'hq.refresh': '/api/refresh',
       'hq.openSession': '/api/open-session',
+      'hq.inspectSession': '/api/inspect-session',
       'hq.openNeedsYou': '/api/open-needs-you',
       'hq.openTasksView': '/api/open-tasks-view',
       'hq.saveVideo': '/api/save-video'
@@ -1566,6 +1920,7 @@
     }
 
     return '<div class="' + cls + '" data-bot-name="' + escapeHtml(b.name) + '" data-bot-id="' + escapeHtml(b.id) + '" ' +
+      'data-bot-state="' + escapeHtml(b.state || '') + '" data-bot-agent="' + escapeHtml(b.agent || '') + '" ' +
       'data-ws="' + escapeHtml(b.workspaceId || '') + '" data-wpath="' + escapeHtml(b.workspacePath || '') + '" data-host="' + escapeHtml(b.botHost || 'local') + '">' +
       '<div class="bot-top">' +
         '<div class="bot-id"><span class="led ' + ledCls + '"></span>' +
@@ -1573,6 +1928,7 @@
         '<div class="bot-tags">' +
           renderAgentBadgeHtml(b.agent) +
           '<span class="route-tag ' + rt.cls + '">' + escapeHtml(rt.text) + '</span>' +
+          '<button type="button" class="bot-inspect" title="Inspect Bot chats &amp; telemetry">ⓘ</button>' +
         '</div>' +
       '</div>' +
       taskLine +
@@ -1592,6 +1948,11 @@
       'data-worker-id="' + escapeHtml(w.id) + '" ' +
       'data-worker-bot="' + escapeHtml(w.bot || '') + '" ' +
       'data-worker-host="' + escapeHtml(w.host) + '" ' +
+      'data-dispatch-id="' + escapeHtml(w.dispatchId || '') + '" ' +
+      'data-worker-state="' + escapeHtml(w.state || '') + '" ' +
+      'data-worker-agent="' + escapeHtml(w.agent || '') + '" ' +
+      'data-worker-branch="' + escapeHtml(w.branch || '') + '" ' +
+      'data-worker-session-title="' + escapeHtml(w.sessionTitle || '') + '" ' +
       'data-ws="' + escapeHtml(w.workspaceId || '') + '" ' +
       'data-wpath="' + escapeHtml(w.workspacePath || '') + '" ' +
       'data-term="' + escapeHtml(w.terminalId || '') + '" ' +
@@ -1606,6 +1967,7 @@
         '<span class="ws-via">' + escapeHtml(viaBot) + '</span>' +
         '<span class="bot-tags">' +
           renderAgentBadgeHtml(w.agent) +
+          '<button type="button" class="ws-inspect" title="Inspect session telemetry">ⓘ</button>' +
           '<span class="ws-jump" title="Jump to Orca session">↗</span>' +
         '</span>' +
       '</div>' +
@@ -1963,9 +2325,354 @@
     });
   }
 
+  // =========================================================================
+  // CYBERPUNK SESSION INSPECTOR SLIDE-OVER DRAWER
+  // =========================================================================
+  const siOverlay = document.getElementById('siOverlay');
+  const siBackdrop = document.getElementById('siBackdrop');
+  const siCloseBtn = document.getElementById('siCloseBtn');
+  const siTitle = document.getElementById('siTitle');
+  const siStatusPill = document.getElementById('siStatusPill');
+  const siHostBadge = document.getElementById('siHostBadge');
+  const siBody = document.getElementById('siBody');
+  const siFooter = document.getElementById('siFooter');
+  let siReqSeq = 0;
+  let siCurrentRetryPayload = null;
+  let siCurrentCliHint = null;
+
+  function isInspectorOpen() {
+    return Boolean(siOverlay && siOverlay.classList.contains('open'));
+  }
+
+  function closeSessionInspector() {
+    if (!siOverlay) return;
+    siOverlay.classList.remove('open');
+    siOverlay.setAttribute('aria-hidden', 'true');
+    siReqSeq += 1;
+    siCurrentRetryPayload = null;
+    siCurrentCliHint = null;
+  }
+
+  function fmtRelTime(ts) {
+    if (!ts || typeof ts !== 'number') return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return diffSec + 's ago';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return diffMin + 'm ago';
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 48) return diffHr + 'h ago';
+    return Math.floor(diffHr / 24) + 'd ago';
+  }
+
+  async function copyTextToClipboard(text) {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
+  function statusBadgeMeta(kind, state, reason) {
+    if (kind === 'bot') return { cls: 'bot', label: 'BOT' };
+    const st = String(state || '').toLowerCase();
+    if (reason === 'archived_worktree') {
+      return { cls: st === 'succeeded' ? 'done' : 'arch', label: st === 'succeeded' ? 'SUCCEEDED' : 'ARCHIVED' };
+    }
+    if (st === 'working') return { cls: 'work', label: 'WORKING' };
+    if (st === 'permission') return { cls: 'perm', label: 'NEED YOU' };
+    if (st === 'succeeded' || st === 'done') return { cls: 'done', label: 'SUCCEEDED' };
+    if (st === 'failed' || st === 'stopped') return { cls: 'arch', label: st.toUpperCase() };
+    return { cls: 'idle', label: (st || 'IDLE').toUpperCase() };
+  }
+
+  function setInspectorHeader(titleText, kind, state, reason, hostId) {
+    if (siTitle) siTitle.textContent = titleText || 'SESSION INSPECTOR';
+    const badge = statusBadgeMeta(kind, state, reason);
+    if (siStatusPill) {
+      siStatusPill.className = 'pill ' + badge.cls;
+      siStatusPill.textContent = badge.label;
+    }
+    if (siHostBadge) siHostBadge.textContent = '@' + hostShort(hostId || 'local');
+  }
+
+  function renderInspectorLoading(inspectInput) {
+    setInspectorHeader(
+      inspectInput.title || inspectInput.botName || 'Session',
+      inspectInput.kind || 'worker',
+      inspectInput.state || '',
+      null,
+      inspectInput.host || 'local'
+    );
+    if (siBody) {
+      siBody.innerHTML =
+        '<div class="si-callout cyan">Querying live Orca telemetry &amp; recent session context...</div>' +
+        '<div class="si-skeleton">' +
+          '<div class="si-skel-line" style="width:72%"></div>' +
+          '<div class="si-skel-line" style="width:94%"></div>' +
+          '<div class="si-skel-line tall"></div>' +
+          '<div class="si-skel-line" style="width:58%"></div>' +
+          '<div class="si-skel-line tall"></div>' +
+        '</div>';
+    }
+    if (siFooter) {
+      siFooter.innerHTML = '<button type="button" class="si-btn amber" data-si-action="tasks">OPEN ORCA TASKS ↗</button>';
+    }
+  }
+
+  function renderInspectorResult(res) {
+    setInspectorHeader(
+      res.title || res.botName || 'Session',
+      res.kind || 'worker',
+      res.state || '',
+      res.reason || null,
+      res.host || 'local'
+    );
+
+    const calloutCls = (res.reason === 'archived_worktree' || res.reason === 'not_paired_locally' || res.reason === 'unavailable')
+      ? 'amber'
+      : 'cyan';
+    let html = '<div class="si-callout ' + calloutCls + '">' + escapeHtml(res.reasonText || 'Session telemetry') + '</div>';
+
+    const metaRows = [];
+    if (res.botName) metaRows.push({ k: 'PARENT BOT', v: res.botName });
+    if (res.agent) metaRows.push({ k: 'AGENT', v: res.agent });
+    const dispId = res.workerShow?.dispatchId || res.dispatchId;
+    if (dispId) metaRows.push({ k: 'DISPATCH ID', v: dispId });
+    if (res.workerShow?.taskId) metaRows.push({ k: 'TASK ID', v: res.workerShow.taskId });
+    if (res.workerShow?.stage) metaRows.push({ k: 'STAGE', v: res.workerShow.stage });
+    if (res.workerShow?.liveness) metaRows.push({ k: 'LIVENESS', v: res.workerShow.liveness });
+    if (res.branch) metaRows.push({ k: 'BRANCH', v: res.branch });
+    if (res.workerShow?.waitingOnHuman) metaRows.push({ k: 'WAITING ON HUMAN', v: res.workerShow.waitingOnHuman, wide: true });
+    if (res.workspacePath) metaRows.push({ k: 'WORKSPACE', v: res.workspacePath, wide: true });
+
+    if (metaRows.length > 0) {
+      html += '<div class="si-meta-grid">' + metaRows.map((m) =>
+        '<div class="si-meta-item' + (m.wide ? ' wide' : '') + '">' +
+          '<div class="si-meta-k">' + escapeHtml(m.k) + '</div>' +
+          '<div class="si-meta-v">' + escapeHtml(m.v) + '</div>' +
+        '</div>'
+      ).join('') + '</div>';
+    }
+
+    const tail = Array.isArray(res.terminalTail) ? res.terminalTail : [];
+    if (tail.length > 0) {
+      const termMeta = res.terminalStatus ? ('STATUS: ' + res.terminalStatus.toUpperCase()) : (tail.length + ' LINES');
+      html += '<div class="si-section">' +
+        '<div class="si-sec-hdr"><span>LIVE TERMINAL TAIL</span><span class="si-sec-sub">' + escapeHtml(termMeta) + '</span></div>' +
+        '<pre class="si-term-box" id="siTermBox">' + escapeHtml(tail.join('\n')) + '</pre>' +
+      '</div>';
+    }
+
+    const chats = Array.isArray(res.botChats) ? res.botChats : [];
+    if (chats.length > 0) {
+      html += '<div class="si-section">' +
+        '<div class="si-sec-hdr"><span>BOT LATEST CHATS</span><span class="si-sec-sub">' + chats.length + ' RECENT</span></div>' +
+        '<div class="si-chat-list">' + chats.map((c) => {
+          const rel = fmtRelTime(c.lastActivityAt);
+          return '<div class="si-chat-card">' +
+            '<div class="si-chat-top">' +
+              '<span class="si-chat-title" title="' + escapeHtml(c.title || c.id) + '">' + escapeHtml(c.title || c.id) + '</span>' +
+              (rel ? ('<span class="si-chat-time">' + escapeHtml(rel) + '</span>') : '') +
+            '</div>' +
+            (c.lastAsked ? ('<div class="si-chat-row"><span class="si-chat-tag asked">ASKED</span>' + escapeHtml(c.lastAsked) + '</div>') : '') +
+            (c.lastSaid ? ('<div class="si-chat-row"><span class="si-chat-tag said">SAID</span>' + escapeHtml(c.lastSaid) + '</div>') : '') +
+          '</div>';
+        }).join('') + '</div>' +
+      '</div>';
+    }
+
+    if (siBody) {
+      siBody.innerHTML = html;
+      const termBox = document.getElementById('siTermBox');
+      if (termBox) termBox.scrollTop = termBox.scrollHeight;
+    }
+
+    siCurrentCliHint = res.cliHint || null;
+    const isLive = res.kind !== 'bot' && res.reason !== 'archived_worktree';
+    let footerHtml = '<button type="button" class="si-btn amber" data-si-action="tasks">OPEN ORCA TASKS ↗</button>';
+    if (isLive && siCurrentRetryPayload) {
+      footerHtml += '<button type="button" class="si-btn emerald" data-si-action="retry">RETRY JUMP ↗</button>';
+    }
+    if (siCurrentCliHint) {
+      footerHtml += '<button type="button" class="si-btn" data-si-action="copy">COPY CLI CMD</button>';
+    }
+    if (siFooter) siFooter.innerHTML = footerHtml;
+  }
+
+  async function openSessionInspector(inspectInput, retryOpenPayload) {
+    if (!siOverlay) return;
+    const reqId = ++siReqSeq;
+    siCurrentRetryPayload = retryOpenPayload || null;
+    siCurrentCliHint = null;
+    siOverlay.classList.add('open');
+    siOverlay.setAttribute('aria-hidden', 'false');
+    renderInspectorLoading(inspectInput);
+
+    try {
+      const res = await apiRequest('hq.inspectSession', inspectInput);
+      if (reqId !== siReqSeq) return;
+      if (res && res.ok) {
+        renderInspectorResult(res);
+      } else {
+        renderInspectorResult({
+          ok: false,
+          kind: inspectInput.kind || 'worker',
+          host: inspectInput.host || 'local',
+          title: inspectInput.title || inspectInput.botName || 'Session',
+          state: inspectInput.state || null,
+          agent: inspectInput.agent || null,
+          botName: inspectInput.botName || null,
+          branch: inspectInput.branch || null,
+          workspacePath: inspectInput.workspacePath || null,
+          dispatchId: inspectInput.dispatchId || null,
+          reason: 'unavailable',
+          reasonText: res?.reasonText || 'Session inspection telemetry is currently unavailable.',
+          terminalTail: [],
+          botChats: [],
+          cliHint: null
+        });
+      }
+    } catch {
+      if (reqId !== siReqSeq) return;
+      renderInspectorResult({
+        ok: false,
+        kind: inspectInput.kind || 'worker',
+        host: inspectInput.host || 'local',
+        title: inspectInput.title || inspectInput.botName || 'Session',
+        state: inspectInput.state || null,
+        agent: inspectInput.agent || null,
+        botName: inspectInput.botName || null,
+        branch: inspectInput.branch || null,
+        workspacePath: inspectInput.workspacePath || null,
+        dispatchId: inspectInput.dispatchId || null,
+        reason: 'unavailable',
+        reasonText: wallErrToast('Failed to inspect session telemetry.'),
+        terminalTail: [],
+        botChats: [],
+        cliHint: null
+      });
+    }
+  }
+
+  function buildWorkerInspectInput(wEl) {
+    const title = wEl.querySelector('.ws-title')?.textContent || 'worker';
+    return {
+      kind: 'worker',
+      host: wEl.getAttribute('data-worker-host') || 'local',
+      dispatchId: wEl.getAttribute('data-dispatch-id') || null,
+      workspaceId: wEl.getAttribute('data-ws') || null,
+      workspacePath: wEl.getAttribute('data-wpath') || null,
+      terminalId: wEl.getAttribute('data-term') || null,
+      botName: wEl.getAttribute('data-worker-bot') || null,
+      title,
+      state: wEl.getAttribute('data-worker-state') || null,
+      agent: wEl.getAttribute('data-worker-agent') || null,
+      branch: wEl.getAttribute('data-worker-branch') || null,
+      sessionTitle: wEl.getAttribute('data-worker-session-title') || null
+    };
+  }
+
+  function buildWorkerOpenPayload(wEl) {
+    const title = wEl.querySelector('.ws-title')?.textContent || 'worker';
+    return {
+      workspaceId: wEl.getAttribute('data-ws') || null,
+      host: wEl.getAttribute('data-worker-host') || 'local',
+      workspacePath: wEl.getAttribute('data-wpath') || null,
+      botName: wEl.getAttribute('data-worker-bot') || null,
+      title,
+      terminalId: wEl.getAttribute('data-term') || null,
+      sessionId: wEl.getAttribute('data-session') || null,
+      fallbackWorkspaceId: wEl.getAttribute('data-fallback-ws') || null
+    };
+  }
+
+  function buildBotInspectInput(bEl) {
+    const bName = bEl.getAttribute('data-bot-name') || 'Bot';
+    return {
+      kind: 'bot',
+      host: bEl.getAttribute('data-host') || 'local',
+      workspaceId: bEl.getAttribute('data-ws') || null,
+      workspacePath: bEl.getAttribute('data-wpath') || null,
+      botName: bName,
+      title: bName,
+      state: bEl.getAttribute('data-bot-state') || null,
+      agent: bEl.getAttribute('data-bot-agent') || null
+    };
+  }
+
+  if (siBackdrop) siBackdrop.addEventListener('click', () => closeSessionInspector());
+  if (siCloseBtn) siCloseBtn.addEventListener('click', () => closeSessionInspector());
+  if (siFooter) {
+    siFooter.addEventListener('click', async (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-si-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-si-action');
+      if (action === 'tasks') {
+        await jumpToTasksQueue();
+        return;
+      }
+      if (action === 'retry' && siCurrentRetryPayload) {
+        showToast('RETRYING JUMP...');
+        try {
+          const res = await apiRequest('hq.openSession', siCurrentRetryPayload);
+          if (res?.opened) {
+            closeSessionInspector();
+            showToast('✓ ' + (res.detail || 'Opened session'));
+          } else {
+            showToast('ⓘ ' + (res?.detail || 'Still unavailable for direct jump'));
+          }
+        } catch {
+          showToast(wallErrToast('! Retry jump failed'));
+        }
+        return;
+      }
+      if (action === 'copy' && siCurrentCliHint) {
+        const copied = await copyTextToClipboard(siCurrentCliHint);
+        showToast(copied ? '✓ Copied CLI command to clipboard' : '! Unable to copy CLI command');
+      }
+    });
+  }
+
   // Global click handler: clicking any blank area cancels selection; clicking a Host toggles pin
   document.addEventListener('click', async (ev) => {
     const target = ev.target;
+    if (target && target.closest && target.closest('#siOverlay')) return;
+
+    const wsInspBtn = target && target.closest ? target.closest('.ws-inspect') : null;
+    if (wsInspBtn) {
+      ev.stopPropagation();
+      const wEl = wsInspBtn.closest('.worker-slot');
+      if (wEl) {
+        void openSessionInspector(buildWorkerInspectInput(wEl), buildWorkerOpenPayload(wEl));
+      }
+      return;
+    }
+
+    const botInspBtn = target && target.closest ? target.closest('.bot-inspect') : null;
+    if (botInspBtn) {
+      ev.stopPropagation();
+      const bEl = botInspBtn.closest('.bot-node');
+      if (bEl) {
+        void openSessionInspector(buildBotInspectInput(bEl), null);
+      }
+      return;
+    }
+
     const queueBtn = target && target.closest ? target.closest('.ny-queue-btn') : null;
     if (queueBtn) {
       await jumpToTasksQueue();
@@ -1993,20 +2700,16 @@
     const wEl = target && target.closest ? target.closest('.worker-slot') : null;
     if (wEl) {
       const title = wEl.querySelector('.ws-title')?.textContent || 'worker';
-      const payload = {
-        workspaceId: wEl.getAttribute('data-ws') || null,
-        host: wEl.getAttribute('data-worker-host') || 'local',
-        workspacePath: wEl.getAttribute('data-wpath') || null,
-        botName: wEl.getAttribute('data-worker-bot') || null,
-        title,
-        terminalId: wEl.getAttribute('data-term') || null,
-        sessionId: wEl.getAttribute('data-session') || null,
-        fallbackWorkspaceId: wEl.getAttribute('data-fallback-ws') || null
-      };
+      const payload = buildWorkerOpenPayload(wEl);
       showToast('JUMPING → ' + title.slice(0, 22) + '...');
       try {
         const res = await apiRequest('hq.openSession', payload);
-        showToast(res?.opened ? ('✓ ' + res.detail) : ('! ' + (res?.detail || 'No session')));
+        if (res?.opened) {
+          showToast('✓ ' + res.detail);
+        } else {
+          showToast('ⓘ ' + (res?.detail || 'Opening inspector'));
+          void openSessionInspector(buildWorkerInspectInput(wEl), payload);
+        }
       } catch {
         showToast(wallErrToast('! Session jump failed'));
       }
@@ -2041,7 +2744,12 @@
           botName: bName,
           host
         });
-        showToast(res?.opened ? ('✓ ' + (res.detail || (bName + ' Session'))) : ('! ' + (res?.detail || 'Unable to open')));
+        if (res?.opened) {
+          showToast('✓ ' + (res.detail || (bName + ' Session')));
+        } else {
+          showToast('ⓘ ' + (res?.detail || 'Opening Bot inspector'));
+          void openSessionInspector(buildBotInspectInput(bEl), null);
+        }
       } catch {
         showToast(wallErrToast('! Failed to open Bot'));
       }
@@ -2063,7 +2771,13 @@
   });
 
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') clearSelection();
+    if (ev.key === 'Escape') {
+      if (isInspectorOpen()) {
+        closeSessionInspector();
+      } else {
+        clearSelection();
+      }
+    }
   });
 
   // ZERO-REFLOW CACHED GEOMETRY + ZERO-SHADOWBLUR 60FPS RENDER ENGINE

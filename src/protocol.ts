@@ -94,6 +94,8 @@ export type WorkerNodeInfo = {
   workspacePath: string
   sessionId: string | null
   terminalId: string | null
+  dispatchId?: string | null
+  liveness?: string | null
   sessionTitle: string | null
   activeToolName: string | null
   lastActivityAt: number | null
@@ -156,6 +158,68 @@ export type OpenSessionOutput = {
   opened: boolean
   mode: 'focused' | 'opened' | 'activated' | 'fallback' | 'none'
   detail: string
+  reason?: 'archived_worktree' | 'not_paired_locally' | 'bot_chat_unavailable' | 'none'
+}
+
+export type BotChatPreview = {
+  id: string
+  title: string
+  lastActivityAt: number | null
+  lastAsked: string | null
+  lastSaid: string | null
+  home?: boolean
+}
+
+export type WorkerShowDetail = {
+  dispatchId: string | null
+  taskId: string | null
+  runId: string | null
+  state: string | null
+  stage: string | null
+  liveness: string | null
+  terminal: string | null
+  terminalState: string | null
+  workspace: string | null
+  waitingOnHuman: string | null
+  coordinatedFrom: string | null
+}
+
+export type InspectSessionInput = {
+  kind?: 'worker' | 'bot'
+  host?: HostId | null
+  dispatchId?: string | null
+  workspaceId?: string | null
+  workspacePath?: string | null
+  terminalId?: string | null
+  botName?: string | null
+  title?: string | null
+  state?: string | null
+  agent?: string | null
+  branch?: string | null
+  sessionTitle?: string | null
+}
+
+export type InspectSessionOutput = {
+  ok: boolean
+  kind: 'worker' | 'bot'
+  host: HostId
+  title: string
+  state: string | null
+  agent: string | null
+  botName: string | null
+  branch: string | null
+  workspaceId: string | null
+  workspacePath: string | null
+  dispatchId: string | null
+  reason: 'archived_worktree' | 'not_paired_locally' | 'bot_chat_unavailable' | 'live_remote' | 'unavailable'
+  reasonText: string
+  pairedLocally: boolean
+  worktreeExists: boolean | null
+  workerShow: WorkerShowDetail | null
+  terminalTail: string[]
+  terminalStatus: string | null
+  botChats: BotChatPreview[]
+  cliHint: string | null
 }
 
 export type SaveVideoInput = {
@@ -195,6 +259,7 @@ declare module 'orca' {
     'hq.refresh': { output: HqSnapshot }
     'hq.openWorkspace': { input: { workspaceId: string }; output: { opened: boolean } }
     'hq.openSession': { input: OpenSessionInput; output: OpenSessionOutput }
+    'hq.inspectSession': { input: InspectSessionInput; output: InspectSessionOutput }
     'hq.openNeedsYou': { input: OpenNeedsYouInput; output: OpenNeedsYouOutput }
     'hq.openTasksView': { output: OpenNeedsYouOutput }
     'hq.saveVideo': { input: SaveVideoInput; output: SaveVideoOutput }

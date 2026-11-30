@@ -604,6 +604,132 @@ async function isAuthorized(req) {
   return false
 }
 
+function truncateText(raw, maxLen) {
+  if (raw === null || raw === undefined) return null
+  const s = String(raw).trim()
+  if (!s) return null
+  return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s
+}
+
+function mapWorkerShowDetail(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const w = raw.worker && typeof raw.worker === 'object'
+    ? raw.worker
+    : (raw.dispatch && typeof raw.dispatch === 'object' ? raw.dispatch : raw)
+  if (!w || typeof w !== 'object') return null
+  const hasAny =
+    w.dispatchId || w.taskId || w.runId || w.state || w.stage || w.liveness || w.terminal || w.workspace
+  if (!hasAny) return null
+  const termHandle = typeof w.terminal === 'string'
+    ? w.terminal
+    : (w.terminal && typeof w.terminal.handle === 'string' ? w.terminal.handle : null)
+  const termState = typeof w.terminalState === 'string'
+    ? w.terminalState
+    : (w.terminal && typeof w.terminal.state === 'string'
+        ? w.terminal.state
+        : (w.terminal && typeof w.terminal.status === 'string' ? w.terminal.status : null))
+  const waiting = typeof w.waitingOnHuman === 'string'
+    ? w.waitingOnHuman
+    : (typeof w.observation?.agentWait === 'string'
+        ? w.observation.agentWait
+        : (typeof w.observation?.agentWait?.summary === 'string'
+            ? w.observation.agentWait.summary
+            : (typeof w.observation?.agentWait?.kind === 'string' ? w.observation.agentWait.kind : null)))
+  const coordinated = typeof w.coordinatedFrom === 'string'
+    ? w.coordinatedFrom
+    : (typeof w.coordinatedFrom?.label === 'string'
+        ? w.coordinatedFrom.label
+        : (typeof w.coordinatedFrom?.address === 'string' ? w.coordinatedFrom.address : null))
+  return {
+    dispatchId: w.dispatchId ? String(w.dispatchId) : null,
+    taskId: w.taskId ? String(w.taskId) : null,
+    runId: w.runId ? String(w.runId) : null,
+    state: w.state ? String(w.state) : null,
+    stage: w.stage ? String(w.stage) : null,
+    liveness: w.liveness ? String(w.liveness) : null,
+    terminal: termHandle,
+    terminalState: termState,
+    workspace: w.workspace ? String(w.workspace) : null,
+    waitingOnHuman: waiting,
+    coordinatedFrom: coordinated
+  }
+}
+
+function mapBotChatsPreview(raw) {
+  const list = Array.isArray(raw?.chats) ? raw.chats : (Array.isArray(raw) ? raw : [])
+  return list
+    .filter((c) => c && typeof c === 'object' && !c.closed)
+    .sort((a, b) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0))
+    .slice(0, 3)
+    .map((c, idx) => {
+      const askedRaw = typeof c.lastAsked === 'string' ? c.lastAsked : (typeof c.lastAsked?.text === 'string' ? c.lastAsked.text : null)
+      const saidRaw = typeof c.lastSaid === 'string' ? c.lastSaid : (typeof c.lastSaid?.text === 'string' ? c.lastSaid.text : null)
+      const item = {
+        id: String(c.id || `chat-${idx}`),
+        title: truncateText(c.title || c.id || 'Chat', 140) || 'Chat',
+        lastActivityAt: typeof c.lastActivityAt === 'number' ? c.lastActivityAt : null,
+        lastAsked: truncateText(askedRaw, 360),
+        lastSaid: truncateText(saidRaw, 420)
+      }
+      if (typeof c.home === 'boolean') item.home = c.home
+      return item
+    })
+}
+
+function extractTerminalTail(termRes) {
+  const terminalStatus = typeof termRes?.terminal?.status === 'string' ? termRes.terminal.status : null
+  const rawTail = Array.isArray(termRes?.terminal?.tail)
+    ? termRes.terminal.tail
+    : (typeof termRes?.terminal?.tail === 'string' ? termRes.terminal.tail.split(/\r?\n/) : [])
+  const nonEmpty = rawTail
+    .map((line) => String(line ?? ''))
+    .filter((line) => line.trim().length > 0)
+    .slice(-40)
+  const MAX_BYTES = 8 * 1024
+  const kept = []
+  let bytes = 0
+  for (let i = nonEmpty.length - 1; i >= 0; i--) {
+    let line = nonEmpty[i]
+    let lineBytes = Buffer.byteLength(line, 'utf8') + 1
+    if (bytes + lineBytes > MAX_BYTES) {
+      if (kept.length === 0) {
+        line = line.slice(-Math.min(line.length, 1024))
+        kept.push(line)
+      }
+      break
+    }
+    kept.push(line)
+    bytes += lineBytes
+  }
+  kept.reverse()
+  return { terminalStatus, terminalTail: kept }
+}
+
+function resolveCachedWorktreeExists(host, isSelfHost, workspaceId, workspacePath, workerWorkspace) {
+  if (!cachedSnapshot) return null
+  const targets = [workspaceId, workerWorkspace].filter((v) => typeof v === 'string' && v.length > 0)
+  const pathTarget = typeof workspacePath === 'string' && workspacePath.length > 0 ? workspacePath : null
+  if (targets.length === 0 && !pathTarget) return null
+  const matchesList = (list) => {
+    if (!Array.isArray(list)) return false
+    return list.some((w) => {
+      if (!w || typeof w !== 'object') return false
+      if (w.worktreeId && targets.includes(w.worktreeId)) return true
+      if (pathTarget && w.path && w.path === pathTarget) return true
+      return false
+    })
+  }
+  if (isSelfHost) {
+    return matchesList(cachedSnapshot.host?.worktrees) ? true : null
+  }
+  const child = Array.isArray(cachedSnapshot.children)
+    ? cachedSnapshot.children.find((c) => String(c?.envName || c?.env?.name || '').toLowerCase() === host.toLowerCase())
+    : null
+  if (child && matchesList(child.remotePs)) return true
+  if (matchesList(cachedSnapshot.host?.worktrees)) return true
+  return null
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let raw = ''
@@ -678,6 +804,113 @@ const server = http.createServer((req, res) => {
           const act = await runOrcaJson(cliArgs, 8000)
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ ok: Boolean(act), activated: Boolean(act && act.activated !== false) }))
+        })
+        .catch(() => {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end('{"ok":false,"error":"bad_request"}')
+        })
+      return
+    }
+
+    if (pathname === '/v1/inspect-session' && req.method === 'POST') {
+      void readJsonBody(req)
+        .then(async (body) => {
+          const rawHost = body?.host === undefined || body?.host === null ? 'local' : String(body.host).trim()
+          const host = rawHost || 'local'
+          const dispatchId = body?.dispatchId ? String(body.dispatchId).trim() : ''
+          const terminalId = body?.terminalId ? String(body.terminalId).trim() : ''
+          const workspaceId = body?.workspaceId ? String(body.workspaceId).trim() : ''
+          const workspacePath = body?.workspacePath ? String(body.workspacePath).trim() : ''
+          const botName = body?.botName ? String(body.botName).trim() : ''
+
+          if (host && !/^[a-zA-Z0-9._-]+$/.test(host)) {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end('{"ok":false,"error":"invalid_params"}')
+            return
+          }
+          if (dispatchId && (dispatchId.length > 120 || !/^[a-zA-Z0-9._:-]+$/.test(dispatchId))) {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end('{"ok":false,"error":"invalid_params"}')
+            return
+          }
+          if (terminalId && (terminalId.length > 160 || !/^[a-zA-Z0-9._:-]+$/.test(terminalId))) {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end('{"ok":false,"error":"invalid_params"}')
+            return
+          }
+          if (botName && (botName.length > 120 || botName.startsWith('-') || /[\x00-\x1f\x7f]/.test(botName))) {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end('{"ok":false,"error":"invalid_params"}')
+            return
+          }
+
+          const isKnownChild = lastKnownEnvs.some(
+            (e) => String(e?.name || e?.id || '').toLowerCase() === host.toLowerCase()
+          )
+          const isSelfHost = host === 'local' || host.toLowerCase() === ENV_HINT.toLowerCase() || !isKnownChild
+
+          const [workerShowRaw, botChatsRaw] = await Promise.all([
+            dispatchId
+              ? runOrcaJson(
+                  isSelfHost
+                    ? ['orchestration', 'worker-show', '--dispatch', dispatchId, '--json']
+                    : ['orchestration', 'worker-show', '--dispatch', dispatchId, '--environment', host, '--json'],
+                  7000
+                )
+              : Promise.resolve(null),
+            botName
+              ? runOrcaJson(['bot', 'chats', '--bot', botName, '--json'], 7000)
+              : Promise.resolve(null)
+          ])
+
+          const workerShow = mapWorkerShowDetail(workerShowRaw)
+          const botChats = mapBotChatsPreview(botChatsRaw)
+
+          let terminalTail = []
+          let terminalStatus = null
+          const effTerm = terminalId || workerShow?.terminal || null
+          if (
+            effTerm &&
+            effTerm.length <= 160 &&
+            /^[a-zA-Z0-9._:-]+$/.test(effTerm) &&
+            workerShow?.liveness !== 'exited' &&
+            workerShow?.terminalState !== 'released'
+          ) {
+            const screenArgs = isSelfHost
+              ? ['terminal', 'read', '--terminal', effTerm, '--screen', '--limit', '60', '--json']
+              : ['terminal', 'read', '--terminal', effTerm, '--environment', host, '--screen', '--limit', '60', '--json']
+            let termRes = await runOrcaJson(screenArgs, 6000)
+            let extracted = extractTerminalTail(termRes)
+            if (extracted.terminalTail.length === 0) {
+              const streamArgs = isSelfHost
+                ? ['terminal', 'read', '--terminal', effTerm, '--limit', '60', '--json']
+                : ['terminal', 'read', '--terminal', effTerm, '--environment', host, '--limit', '60', '--json']
+              const fallbackRes = await runOrcaJson(streamArgs, 6000)
+              if (fallbackRes) {
+                termRes = fallbackRes
+                extracted = extractTerminalTail(fallbackRes)
+              }
+            }
+            terminalTail = extracted.terminalTail
+            terminalStatus = extracted.terminalStatus
+          }
+
+          const worktreeExists =
+            workerShow?.liveness === 'exited' || workerShow?.terminalState === 'released'
+              ? false
+              : resolveCachedWorktreeExists(host, isSelfHost, workspaceId, workspacePath, workerShow?.workspace || null)
+
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+          res.end(
+            JSON.stringify({
+              ok: true,
+              workerShow,
+              terminalTail,
+              terminalStatus,
+              botChats,
+              worktreeExists
+            })
+          )
         })
         .catch(() => {
           res.writeHead(400, { 'Content-Type': 'application/json' })

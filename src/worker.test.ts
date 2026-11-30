@@ -2167,3 +2167,580 @@ test('verifies hub-relay.mjs and panel.html contracts for needs-you collection, 
   assert.match(panelHtml, /kind = 'needs-you'/)
   assert.match(panelHtml, /l:\s*'NEED ME'/)
 })
+
+test('enriches directly-paired hosts in place from Hub Relay children and resolves runtime UUID aliases in hostMatches', async () => {
+  const openedIds: string[] = []
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': {
+        workspaces: [
+          {
+            id: 'runtime:env-gpu-uuid:repo-ml::/home/worker/orca/workspaces/ml/train-1',
+            kind: 'worktree',
+            name: 'train-1',
+            path: '/home/worker/orca/workspaces/ml/train-1',
+            branch: 'feat/train-1',
+            hostId: 'runtime:env-gpu-uuid'
+          },
+          {
+            id: 'runtime:rt-gpu-99:repo-ml::/home/worker/orca/workspaces/ml/eval-2',
+            kind: 'worktree',
+            name: 'eval-2',
+            path: '/home/worker/orca/workspaces/ml/eval-2',
+            branch: 'feat/eval-2',
+            hostId: 'runtime:rt-gpu-99'
+          }
+        ],
+        truncated: false
+      },
+      'workspace.open': (params: unknown) => {
+        const id = (params as { workspaceId?: string })?.workspaceId
+        if (id) openedIds.push(id)
+        return { opened: true }
+      },
+      'agents.list': { agents: [] }
+    }
+  })
+
+  const now = Date.now()
+  const mockCli: CliRunner = async (args) => {
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return {
+        environments: [
+          { id: 'env-hub-uuid', name: 'hub-mac', endpoints: [{ endpoint: 'ws://100.80.1.2:6768' }] },
+          { id: 'env-gpu-uuid', runtimeId: 'rt-gpu-99', name: 'gpu-node', endpoints: [{ endpoint: 'ws://100.80.2.10:6768' }] }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list' && args.includes('gpu-node')) {
+      return {
+        workers: [
+          {
+            dispatchId: 'ctx_direct_1',
+            state: 'working',
+            liveness: 'live',
+            agent: 'codex',
+            workspace: 'repo-ml::/home/worker/orca/workspaces/ml/train-1'
+          }
+        ]
+      }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  // Laptop has no SSH access to gpu-node -> metricsRunner returns null for all remote hosts
+  const mockMetrics: MetricsRunner = async (hostId) => {
+    if (hostId !== 'local') return null
+    return { cpuPct: 14, ramPct: 40, ramUsedGb: 12, ramTotalGb: 32, diskPct: 50, diskFreeGb: 200, load1: 1.2, cores: 12, osName: 'macOS', gpu: null }
+  }
+
+  let inspectCalls: Array<{ baseUrl: string; host?: string | null; dispatchId?: string | null }> = []
+  const mockHubHttp: HubRelayClient = {
+    async fetchSnapshot(target) {
+      if (target.baseUrl !== 'http://100.80.1.2:19768') return null
+      return {
+        ok: true,
+        host: {
+          hostname: 'hub-mac',
+          metrics: { cpuPct: 22, ramPct: 55, ramUsedGb: 8.8, ramTotalGb: 16, diskPct: 60, diskFreeGb: 90, load1: 1.4, cores: 10, osName: 'macOS', gpu: null },
+          bots: [{ id: 'b-ml', name: 'Alpha Delivery', agent: 'codex' }],
+          worktrees: [
+            { worktreeId: 'folder:alpha-del', repo: 'Bots', bot: 'Alpha Delivery', botHome: true, status: 'working', lastActivityAt: now }
+          ],
+          dispatches: [
+            { bot: 'Alpha Delivery', dispatchId: 'ctx_direct_1', server: 'gpu-node', title: 'Train vision head', state: 'running', startedAt: now - 5_000 }
+          ]
+        },
+        children: [
+          {
+            env: { id: 'c-gpu-hub', name: 'gpu-box-alias', endpoints: [{ endpoint: 'ws://100.80.2.10:6768' }] },
+            envName: 'gpu-box-alias',
+            ok: true,
+            workers: [
+              { dispatchId: 'ctx_direct_1', state: 'working', liveness: 'live', agent: 'codex', workspace: 'repo-ml::/home/worker/orca/workspaces/ml/train-1' },
+              { dispatchId: 'ctx_relayed_extra', state: 'succeeded', liveness: 'exited', agent: 'antigravity', workspace: 'repo-ml::/home/worker/orca/workspaces/ml/eval-2' }
+            ],
+            remotePs: [
+              { worktreeId: 'repo-ml::/home/worker/orca/workspaces/ml/train-1', repo: 'ml', displayName: 'train-1', path: '/home/worker/orca/workspaces/ml/train-1', status: 'working', lastActivityAt: now }
+            ],
+            dispatches: [
+              { bot: 'Alpha Delivery', dispatchId: 'ctx_relayed_extra', server: 'gpu-box-alias', title: 'Eval checkpoint', state: 'completed', startedAt: now - 30_000 }
+            ],
+            needsYou: [
+              { id: 'ny-gpu-1', number: 77, bot: 'Alpha Delivery', status: 'needs_you', title: 'Approve GPU checkpoint upload', question: 'Upload weights?', updatedAt: now }
+            ],
+            metrics: {
+              cpuPct: 48, ramPct: 42, ramUsedGb: 26, ramTotalGb: 64, diskPct: 35, diskFreeGb: 500, load1: 4.1, cores: 24, osName: 'Linux',
+              gpu: { name: 'RTX 4070', utilPct: 72, vramUsedMiB: 6400, vramTotalMiB: 12282, tempC: 61, powerW: 145 }
+            }
+          }
+        ]
+      }
+    },
+    async activateWorktree() { return false },
+    async inspectSession(target, payload) {
+      inspectCalls.push({ baseUrl: target.baseUrl, host: payload.host, dispatchId: payload.dispatchId })
+      return { ok: true, workerShow: null, terminalTail: [], terminalStatus: null, botChats: [], worktreeExists: true }
+    }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, mockMetrics, undefined, undefined, undefined, mockHubHttp),
+    deactivate: main.deactivate
+  }
+  const worker = await mountWorker(mod, { host })
+  const snap = await worker.request('hq.getSnapshot')
+
+  // Matched by endpoint IP 100.80.2.10 -> enriched in place (no duplicate gpu-box-alias card!)
+  assert.equal(snap.hosts.length, 3)
+  const gpuHost = snap.hosts.find((h) => h.id === 'gpu-node')
+  assert.ok(gpuHost)
+  assert.equal(gpuHost?.online, true)
+  assert.equal(gpuHost?.metrics?.cpuPct, 48)
+  assert.equal(gpuHost?.metrics?.gpu?.name, 'RTX 4070')
+  assert.equal(gpuHost?.role.includes('VIA'), false)
+
+  // Merged workers (deduped ctx_direct_1 + added ctx_relayed_extra) with dispatchId & liveness populated
+  const gpuWorkers = snap.workers.filter((w) => w.host === 'gpu-node')
+  assert.equal(gpuWorkers.length, 2)
+  const liveW = gpuWorkers.find((w) => w.dispatchId === 'ctx_direct_1')
+  const doneW = gpuWorkers.find((w) => w.dispatchId === 'ctx_relayed_extra')
+  assert.equal(liveW?.liveness, 'live')
+  assert.equal(doneW?.liveness, 'exited')
+  assert.equal(doneW?.bot, 'Alpha Delivery')
+
+  // Merged needsYou from Hub Relay child
+  assert.equal(snap.summary.needsYouCount, 1)
+  assert.equal(snap.needsYou?.[0].number, 77)
+
+  // Enriched direct host wired into hubHttpByHost for inspectSession
+  await worker.request('hq.inspectSession', { kind: 'worker', host: 'gpu-node', dispatchId: 'ctx_direct_1' })
+  assert.equal(inspectCalls.length, 1)
+  assert.equal(inspectCalls[0].baseUrl, 'http://100.80.1.2:19768')
+  assert.equal(inspectCalls[0].host, 'gpu-node')
+
+  // hostMatches resolves runtime:<env.id> AND runtime:<runtimeId> to targetHost='gpu-node' by title+host
+  const jumpById = await worker.request('hq.openSession', {
+    title: 'train-1',
+    host: 'gpu-node'
+  })
+  assert.equal(jumpById.opened, true)
+  assert.equal(openedIds[0], 'runtime:env-gpu-uuid:repo-ml::/home/worker/orca/workspaces/ml/train-1')
+
+  const jumpByRuntimeId = await worker.request('hq.openSession', {
+    title: 'eval-2',
+    host: 'gpu-node'
+  })
+  assert.equal(jumpByRuntimeId.opened, true)
+  assert.equal(openedIds[1], 'runtime:rt-gpu-99:repo-ml::/home/worker/orca/workspaces/ml/eval-2')
+
+  await worker.deactivate()
+})
+
+test('hq.inspectSession works via HTTP Hub Relay (archived worker, live relayed worker, Bot card, non-misleading openSession, and wallboard route)', async () => {
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  const now = Date.now()
+  const mockCli: CliRunner = async (args) => {
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return {
+        environments: [
+          { id: 'env-hub', name: 'hub-mac', endpoints: [{ endpoint: 'ws://100.80.1.2:6768' }] },
+          { id: 'env-direct-only', name: 'direct-worker-node', endpoints: [{ endpoint: 'ws://192.168.50.10:6768' }] }
+        ]
+      }
+    }
+    if (args[0] === 'worktree' && args[1] === 'activate') {
+      return null
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-show' && args.includes('direct-worker-node')) {
+      return {
+        dispatchId: 'ctx_direct_cross',
+        taskId: 'task_cross_1',
+        runId: 'run_cross_1',
+        state: 'working',
+        stage: 'coding',
+        liveness: 'live',
+        terminal: 'term_cross_1',
+        terminalState: 'running',
+        workspace: '/home/worker/cross-repo'
+      }
+    }
+    if (args[0] === 'terminal' && args[1] === 'read' && args.includes('direct-worker-node')) {
+      return { terminal: { status: 'running', tail: ['[direct] compiling...'] } }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  const mockHubHttp: HubRelayClient = {
+    async fetchSnapshot() {
+      return {
+        ok: true,
+        host: {
+          hostname: 'hub-mac',
+          metrics: null,
+          bots: [{ id: 'b-del', name: 'Alpha Delivery', agent: 'codex' }],
+          worktrees: [
+            { worktreeId: 'folder:alpha-del', repo: 'Bots', bot: 'Alpha Delivery', botHome: true, status: 'idle', lastActivityAt: now }
+          ],
+          dispatches: [
+            { bot: 'Alpha Delivery', dispatchId: 'ctx_arch_1', server: 'qa-box', title: 'Archived audit', state: 'completed', startedAt: now - 60_000 },
+            { bot: 'Alpha Delivery', dispatchId: 'ctx_live_1', server: 'qa-box', title: 'Live soak test', state: 'running', startedAt: now - 5_000 }
+          ]
+        },
+        children: [
+          {
+            env: { id: 'c-qa', name: 'qa-box' },
+            envName: 'qa-box',
+            ok: true,
+            workers: [
+              { dispatchId: 'ctx_arch_1', state: 'succeeded', liveness: 'exited', agent: 'codex', workspace: 'r1::/work/qa/arch-1' },
+              { dispatchId: 'ctx_live_1', state: 'working', liveness: 'live', agent: 'codex', terminal: 'term_live_qa', workspace: 'r1::/work/qa/live-1' }
+            ],
+            remotePs: [],
+            metrics: null
+          }
+        ]
+      }
+    },
+    async activateWorktree() { return false },
+    async inspectSession(_target, payload) {
+      if (payload.dispatchId === 'ctx_arch_1') {
+        return {
+          ok: true,
+          workerShow: {
+            dispatchId: 'ctx_arch_1',
+            taskId: 'task_arch_1',
+            runId: 'run_1',
+            state: 'succeeded',
+            stage: 'completed',
+            liveness: 'exited',
+            terminal: 'term_old',
+            terminalState: 'released',
+            workspace: '/work/qa/arch-1',
+            waitingOnHuman: null,
+            coordinatedFrom: 'hub-mac'
+          },
+          terminalTail: [],
+          terminalStatus: null,
+          botChats: [
+            {
+              id: 'chat_1',
+              title: 'Alpha Delivery Home',
+              lastActivityAt: now - 10_000,
+              lastAsked: 'Run full QA pass on v0.5.1',
+              lastSaid: 'Completed QA pass with 0 failures.',
+              home: true
+            }
+          ],
+          worktreeExists: false
+        }
+      }
+      if (payload.dispatchId === 'ctx_live_1') {
+        return {
+          ok: true,
+          workerShow: {
+            dispatchId: 'ctx_live_1',
+            taskId: 'task_live_1',
+            runId: 'run_2',
+            state: 'working',
+            stage: 'executing',
+            liveness: 'live',
+            terminal: 'term_live_qa',
+            terminalState: 'running',
+            workspace: '/work/qa/live-1',
+            waitingOnHuman: null,
+            coordinatedFrom: 'hub-mac'
+          },
+          terminalTail: ['[qa] running integration suite...', '[qa] 14/14 passing'],
+          terminalStatus: 'running',
+          botChats: [],
+          worktreeExists: true
+        }
+      }
+      if (payload.botName === 'Alpha Delivery') {
+        return {
+          ok: true,
+          workerShow: null,
+          terminalTail: [],
+          terminalStatus: null,
+          botChats: [
+            {
+              id: 'chat_1',
+              title: 'Alpha Delivery Home',
+              lastActivityAt: now - 10_000,
+              lastAsked: 'Ship v0.5.1',
+              lastSaid: 'Dispatching QA worker now.',
+              home: true
+            }
+          ],
+          worktreeExists: null
+        }
+      }
+      return { ok: true, workerShow: null, terminalTail: [], terminalStatus: null, botChats: [], worktreeExists: null }
+    }
+  }
+
+  const mockWallOpener: WallOpener = async () => true
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, async () => null, undefined, mockWallOpener, undefined, mockHubHttp),
+    deactivate: main.deactivate
+  }
+  const worker = await mountWorker(mod, { host })
+  await worker.request('hq.getSnapshot')
+
+  // 1. Non-misleading hq.openSession reasons when unresolved
+  const openArch = await worker.request('hq.openSession', {
+    workspaceId: 'r1::/work/qa/arch-1',
+    workspacePath: '/work/qa/arch-1',
+    host: 'qa-box',
+    title: 'arch-1'
+  })
+  assert.equal(openArch.opened, false)
+  assert.equal(openArch.reason, 'archived_worktree')
+  assert.match(openArch.detail, /archived/i)
+
+  const openRelayed = await worker.request('hq.openSession', {
+    workspaceId: 'r1::/work/qa/live-1',
+    workspacePath: '/work/qa/live-1',
+    host: 'qa-box',
+    title: 'live-1'
+  })
+  assert.equal(openRelayed.opened, false)
+  assert.equal(openRelayed.reason, 'not_paired_locally')
+  assert.match(openRelayed.detail, /relayed/i)
+
+  const openBot = await worker.request('hq.openSession', {
+    workspaceId: 'folder:alpha-del',
+    botName: 'Alpha Delivery',
+    host: 'hub-mac'
+  })
+  assert.equal(openBot.opened, false)
+  assert.equal(openBot.reason, 'bot_chat_unavailable')
+
+  // 2. Inspect archived worker -> archived_worktree + workerShow + parent botChats
+  const inspArch = await worker.request('hq.inspectSession', {
+    kind: 'worker',
+    host: 'qa-box',
+    dispatchId: 'ctx_arch_1',
+    botName: 'Alpha Delivery'
+  })
+  assert.equal(inspArch.ok, true)
+  assert.equal(inspArch.reason, 'archived_worktree')
+  assert.equal(inspArch.worktreeExists, false)
+  assert.equal(inspArch.workerShow?.taskId, 'task_arch_1')
+  assert.equal(inspArch.botChats.length, 1)
+  assert.equal(inspArch.botChats[0].title, 'Alpha Delivery Home')
+  assert.equal(inspArch.cliHint, 'orca orchestration worker-show --environment qa-box --dispatch ctx_arch_1')
+
+  // 3. Inspect live relayed worker -> not_paired_locally + terminalTail
+  const inspLive = await worker.request('hq.inspectSession', {
+    kind: 'worker',
+    host: 'qa-box',
+    dispatchId: 'ctx_live_1',
+    terminalId: 'term_live_qa'
+  })
+  assert.equal(inspLive.ok, true)
+  assert.equal(inspLive.reason, 'not_paired_locally')
+  assert.equal(inspLive.pairedLocally, false)
+  assert.equal(inspLive.terminalStatus, 'running')
+  assert.deepEqual(inspLive.terminalTail, ['[qa] running integration suite...', '[qa] 14/14 passing'])
+
+  // 4. Inspect Bot card -> bot_chat_unavailable + botChats + bot CLI hint
+  const inspBot = await worker.request('hq.inspectSession', {
+    kind: 'bot',
+    host: 'hub-mac',
+    botName: 'Alpha Delivery'
+  })
+  assert.equal(inspBot.ok, true)
+  assert.equal(inspBot.reason, 'bot_chat_unavailable')
+  assert.equal(inspBot.botChats.length, 1)
+  assert.equal(inspBot.cliHint, 'orca bot chats --bot "Alpha Delivery"')
+
+  // 4b. Cross-hub Bot Chats: direct-paired compute server without relay STILL fetches parent Bot chats from hub-mac relay
+  const inspCrossHub = await worker.request('hq.inspectSession', {
+    kind: 'worker',
+    host: 'direct-worker-node',
+    dispatchId: 'ctx_direct_cross',
+    botName: 'Alpha Delivery'
+  })
+  assert.equal(inspCrossHub.ok, true)
+  assert.equal(inspCrossHub.reason, 'live_remote')
+  assert.equal(inspCrossHub.pairedLocally, true)
+  assert.equal(inspCrossHub.workerShow?.taskId, 'task_cross_1')
+  assert.deepEqual(inspCrossHub.terminalTail, ['[direct] compiling...'])
+  assert.equal(inspCrossHub.botChats.length, 1)
+  assert.equal(inspCrossHub.botChats[0].title, 'Alpha Delivery Home')
+
+  // 5. Wallboard POST /api/inspect-session route works end-to-end
+  const wall = await worker.request('hq.openFullscreenWall')
+  assert.ok(wall.url)
+  const parsedUrl = new URL(wall.url!)
+  const token = parsedUrl.searchParams.get('token') || ''
+  const baseUrl = `${parsedUrl.protocol}//${parsedUrl.host}`
+  const http = await import('node:http')
+  const wallInsp = await new Promise<{ status: number; json: { ok: boolean; reason: string; terminalTail: string[] } }>((resolve, reject) => {
+    const payload = JSON.stringify({ kind: 'worker', host: 'qa-box', dispatchId: 'ctx_live_1', terminalId: 'term_live_qa' })
+    const req = http.request(
+      `${baseUrl}/api/inspect-session?token=${encodeURIComponent(token)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(payload, 'utf8')) } },
+      (res) => {
+        let raw = ''
+        res.on('data', (c) => { raw += String(c) })
+        res.on('end', () => resolve({ status: res.statusCode || 0, json: JSON.parse(raw) }))
+      }
+    )
+    req.on('error', reject)
+    req.write(payload)
+    req.end()
+  })
+  assert.equal(wallInsp.status, 200)
+  assert.equal(wallInsp.json.ok, true)
+  assert.equal(wallInsp.json.reason, 'not_paired_locally')
+  assert.equal(wallInsp.json.terminalTail.length, 2)
+
+  await worker.deactivate()
+})
+
+test('hq.inspectSession falls back to direct CLI calls when no HTTP Hub Relay is configured', async () => {
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  const cliCalls: string[] = []
+  const now = Date.now()
+  const mockCli: CliRunner = async (args) => {
+    cliCalls.push(args.join(' '))
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return {
+        environments: [
+          { id: 'env-dev', name: 'dev-linux', endpoints: [{ endpoint: 'ws://192.168.1.50:6768' }] }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'list' && !args.includes('--environment')) {
+      return {
+        bots: [{ id: 'b-local', name: 'Orion Copilot', agent: 'antigravity', chats: { count: 2 } }]
+      }
+    }
+    if (args[0] === 'worktree' && args[1] === 'ps' && !args.includes('--environment')) {
+      return {
+        worktrees: [
+          { worktreeId: 'folder:orion', repo: 'Bots', bot: 'Orion Copilot', botHome: true, status: 'idle', lastActivityAt: now }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-show') {
+      return {
+        dispatchId: 'ctx_cli_9',
+        taskId: 'task_cli_9',
+        runId: 'run_cli_9',
+        state: 'working',
+        stage: 'testing',
+        liveness: 'live',
+        terminal: 'term_cli_9',
+        terminalState: 'running',
+        workspace: '/home/dev/workspaces/demo',
+        waitingOnHuman: null,
+        coordinatedFrom: 'local'
+      }
+    }
+    if (args[0] === 'terminal' && args[1] === 'read') {
+      // Simulate --screen returning empty tail, verifying automatic fallback without --screen
+      if (args.includes('--screen')) {
+        return { terminal: { status: 'running', tail: [] } }
+      }
+      return {
+        terminal: {
+          status: 'running',
+          tail: ['', 'Building project...', 'All 12 unit tests passed!']
+        }
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'chats') {
+      return {
+        chats: [
+          { id: 'c-closed', title: 'Old Closed Chat', closed: true, lastActivityAt: now, lastAsked: 'old', lastSaid: 'old' },
+          { id: 'c-older', title: 'Older Chat', closed: false, lastActivityAt: now - 50_000, lastAsked: 'check logs', lastSaid: 'logs clean' },
+          { id: 'c-newest', title: 'Home Chat', closed: false, home: true, lastActivityAt: now - 5_000, lastAsked: 'deploy build', lastSaid: 'build running on dev-linux' }
+        ]
+      }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, async () => null, undefined, undefined, async () => null, noopHubRelay),
+    deactivate: main.deactivate
+  }
+  const worker = await mountWorker(mod, { host })
+  await worker.request('hq.getSnapshot')
+
+  const res = await worker.request('hq.inspectSession', {
+    kind: 'worker',
+    host: 'dev-linux',
+    dispatchId: 'ctx_cli_9',
+    botName: 'Orion Copilot'
+  })
+
+  assert.equal(res.ok, true)
+  assert.equal(res.reason, 'live_remote')
+  assert.equal(res.pairedLocally, true)
+  assert.equal(res.workerShow?.taskId, 'task_cli_9')
+  assert.equal(res.terminalStatus, 'running')
+  assert.deepEqual(res.terminalTail, ['Building project...', 'All 12 unit tests passed!'])
+  assert.equal(res.botChats.length, 2)
+  assert.equal(res.botChats[0].id, 'c-newest')
+  assert.equal(res.botChats[0].home, true)
+  assert.ok(cliCalls.some((c) => c.includes('orchestration worker-show --dispatch ctx_cli_9 --environment dev-linux')))
+  assert.ok(cliCalls.some((c) => c.includes('terminal read --terminal term_cli_9 --environment dev-linux --screen')))
+  assert.ok(cliCalls.some((c) => c.includes('terminal read --terminal term_cli_9 --environment dev-linux --limit 60')))
+  assert.ok(cliCalls.some((c) => c.includes('bot chats --bot Orion Copilot')))
+
+  await worker.deactivate()
+})
+
+test('verifies hub-relay.mjs and panel.html contracts for Session Inspector endpoint, sanitization, drawer UI, and fallback wiring', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+
+  const relayPath = fileURLToPath(new URL('../scripts/hub-relay.mjs', import.meta.url).href)
+  const relaySource = await fs.readFile(relayPath, 'utf8')
+  assert.match(relaySource, /pathname === '\/v1\/inspect-session' && req\.method === 'POST'/)
+  assert.match(relaySource, /\/\[\^?\\x00-\\x1f\\x7f\]\//)
+  assert.match(relaySource, /'orchestration', 'worker-show', '--dispatch', dispatchId/)
+  assert.match(relaySource, /'terminal', 'read', '--terminal', effTerm/)
+  assert.match(relaySource, /'bot', 'chats', '--bot', botName, '--json'/)
+  assert.match(relaySource, /workerShow\?\.liveness !== 'exited'/)
+  assert.match(relaySource, /workerShow\?\.terminalState !== 'released'/)
+
+  const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url).href)
+  const panelHtml = await fs.readFile(panelPath, 'utf8')
+  assert.match(panelHtml, /'hq\.inspectSession':\s*'\/api\/inspect-session'/)
+  assert.match(panelHtml, /id="siOverlay"/)
+  assert.match(panelHtml, /id="siDrawer"/)
+  assert.match(panelHtml, /class="ws-inspect"/)
+  assert.match(panelHtml, /class="bot-inspect"/)
+  assert.match(panelHtml, /data-dispatch-id=/)
+  assert.match(panelHtml, /data-worker-state=/)
+  assert.match(panelHtml, /data-worker-agent=/)
+  assert.match(panelHtml, /data-worker-branch=/)
+  assert.match(panelHtml, /data-worker-session-title=/)
+  assert.match(panelHtml, /apiRequest\('hq\.inspectSession', inspectInput\)/)
+  assert.match(panelHtml, /LIVE TERMINAL TAIL/)
+  assert.match(panelHtml, /BOT LATEST CHATS/)
+  assert.match(panelHtml, /openSessionInspector\(buildWorkerInspectInput\(wEl\), payload\)/)
+  assert.match(panelHtml, /openSessionInspector\(buildBotInspectInput\(bEl\), null\)/)
+})
