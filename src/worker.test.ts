@@ -3177,3 +3177,261 @@ test('compactHostBadge and routeBadgeForBot produce crisp, distinguishable badge
     { text: '@M1', cls: '' }
   )
 })
+
+test('single-flight refreshAndBroadcast prevents overlapping sweeps, preserves live hubHttpByHost mid-flight and on error, and recovers cleanly', async () => {
+  const host = mockHost({
+    results: {
+      'settings.get': {
+        settings: {
+          hubRelays: 'hub-mac=http://100.64.10.1:19768#tok-single-flight'
+        }
+      },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  let inflightSweeps = 0
+  let maxConcurrentSweeps = 0
+  let sweepCount = 0
+  let failNextSweep = false
+  let releaseGate: (() => void) | null = null
+  let gatePromise: Promise<void> | null = null
+
+  const armGate = () => {
+    gatePromise = new Promise<void>((resolve) => {
+      releaseGate = resolve
+    })
+  }
+
+  const mockCli: CliRunner = async (args) => {
+    if (args[0] === 'environment' && args[1] === 'list') {
+      sweepCount += 1
+      inflightSweeps += 1
+      if (inflightSweeps > maxConcurrentSweeps) maxConcurrentSweeps = inflightSweeps
+      try {
+        if (gatePromise) {
+          const p = gatePromise
+          gatePromise = null
+          await p
+        }
+        if (failNextSweep) {
+          failNextSweep = false
+          throw new Error('simulated transient cli failure')
+        }
+        return {
+          environments: [
+            { id: 'env-hub', name: 'hub-mac', endpoints: [{ endpoint: 'ws://100.64.10.1:6768' }] }
+          ]
+        }
+      } finally {
+        inflightSweeps -= 1
+      }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  let activatedCount = 0
+  const mockHubHttp: HubRelayClient = {
+    async fetchSnapshot() {
+      return {
+        ok: true,
+        host: {
+          hostname: 'hub-mac',
+          metrics: { cpuPct: 12, ramPct: 30, ramUsedGb: 5, ramTotalGb: 16, diskPct: 40, diskFreeGb: 100, load1: 0.9, cores: 8, osName: 'macOS', gpu: null }
+        },
+        children: [
+          {
+            env: { id: 'env-gpu', name: 'gpu-node', endpoints: [{ endpoint: 'ws://100.64.10.9:6768' }] },
+            envName: 'gpu-node',
+            ok: true,
+            workers: [],
+            remotePs: [],
+            metrics: null
+          }
+        ]
+      }
+    },
+    async activateWorktree(_target, hostName, selector) {
+      if (hostName === 'gpu-node' && selector === 'id:r1::/work/demo') {
+        activatedCount += 1
+        return true
+      }
+      return false
+    }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, async () => null, undefined, undefined, async () => null, mockHubHttp),
+    deactivate: main.deactivate
+  }
+
+  const worker = await mountWorker(mod, { host })
+  const initialSnap = await worker.request('hq.getSnapshot')
+  assert.equal(initialSnap.hosts.some((h) => h.id === 'gpu-node'), true)
+  const sweepsAfterInit = sweepCount
+
+  // 1. Arm a slow sweep and fire two overlapping hq.refresh requests
+  armGate()
+  const p1 = worker.request('hq.refresh')
+  const p2 = worker.request('hq.refresh')
+
+  // Give the event loop a tick so sweep is actively blocked inside collectHqSnapshot
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(inflightSweeps, 1)
+  assert.equal(maxConcurrentSweeps, 1)
+
+  // Live hubHttpByHost MUST still work mid-flight (never cleared before await)
+  const midFlightJump = await worker.request('hq.openSession', {
+    workspaceId: 'r1::/work/demo',
+    host: 'gpu-node'
+  })
+  assert.equal(midFlightJump.opened, true)
+  assert.equal(midFlightJump.mode, 'activated')
+  assert.equal(activatedCount, 1)
+
+  // Release the gate and verify both callers resolve and one queued follow-up sweep runs non-concurrently
+  ;(releaseGate as (() => void) | null)?.()
+  const [r1, r2] = await Promise.all([p1, p2])
+  assert.equal(r1.generatedAt, r2.generatedAt)
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(maxConcurrentSweeps, 1)
+  assert.equal(sweepCount, sweepsAfterInit + 2)
+
+  // 2. Transient error during refresh MUST NOT clear live maps or poison future refreshes
+  failNextSweep = true
+  await assert.rejects(() => worker.request('hq.refresh'), /simulated transient cli failure/)
+
+  const afterErrJump = await worker.request('hq.openSession', {
+    workspaceId: 'r1::/work/demo',
+    host: 'gpu-node'
+  })
+  assert.equal(afterErrJump.opened, true)
+  assert.equal(afterErrJump.mode, 'activated')
+  assert.equal(activatedCount, 2)
+
+  const recoveredSnap = await worker.request('hq.refresh')
+  assert.equal(recoveredSnap.hosts.some((h) => h.id === 'gpu-node'), true)
+  assert.equal(maxConcurrentSweeps, 1)
+
+  await worker.deactivate()
+})
+
+test('eager wallboard server starts automatically on activate, serves snapshot & SSE meta/heartbeat, and cleans up on deactivate', async () => {
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  const mockCli: CliRunner = async (args) => {
+    if (args[0] === 'environment' && args[1] === 'list') return { environments: [] }
+    if (args[0] === 'bot' && args[1] === 'list') {
+      return { bots: [{ id: 'b1', name: 'Wall Bot', agent: 'antigravity', chats: { count: 1 } }] }
+    }
+    return { workers: [], worktrees: [], items: [] }
+  }
+
+  let wallOpenerCalled = false
+  const mockWallOpener: WallOpener = async () => {
+    wallOpenerCalled = true
+    return true
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(
+        orca,
+        mockCli,
+        async () => null,
+        async () => ({ saved: true, path: null, bytes: 0, format: 'mp4' }),
+        mockWallOpener,
+        async () => null,
+        noopHubRelay,
+        undefined,
+        { eagerWallServer: true, sseHeartbeatMs: 50 }
+      ),
+    deactivate: main.deactivate
+  }
+
+  const worker = await mountWorker(mod, { host })
+
+  // Wait briefly for eager wallboard server startup without ever calling hq.openFullscreenWall
+  let state = main.getWallServerState()
+  for (let i = 0; i < 40 && !state; i++) {
+    await new Promise((r) => setTimeout(r, 15))
+    state = main.getWallServerState()
+  }
+  assert.ok(state, 'Expected wallboard HTTP server to start eagerly during activate')
+  assert.equal(wallOpenerCalled, false)
+  assert.ok(state.port > 0)
+  assert.ok(state.token.length >= 16)
+
+  const http = await import('node:http')
+  const baseUrl = `http://127.0.0.1:${state.port}`
+
+  // 1. GET /api/snapshot returns 200 JSON snapshot
+  const snapRes = await new Promise<{ status: number; json: { summary: { totalBots: number } } }>((resolve, reject) => {
+    const req = http.get(`${baseUrl}/api/snapshot?token=${encodeURIComponent(state!.token)}`, (res) => {
+      let raw = ''
+      res.on('data', (c) => { raw += String(c) })
+      res.on('end', () => resolve({ status: res.statusCode || 0, json: JSON.parse(raw) }))
+    })
+    req.on('error', reject)
+  })
+  assert.equal(snapRes.status, 200)
+  assert.equal(snapRes.json.summary.totalBots, 1)
+
+  // 2. GET /api/events delivers event: meta (with bootId) and : ping heartbeat
+  const sseBody = await new Promise<string>((resolve, reject) => {
+    let acc = ''
+    let settled = false
+    const req = http.get(`${baseUrl}/api/events?token=${encodeURIComponent(state!.token)}`, (res) => {
+      assert.equal(res.statusCode, 200)
+      res.on('data', (chunk) => {
+        acc += String(chunk)
+        if (!settled && acc.includes('event: meta') && acc.includes('bootId') && acc.includes(': ping\n\n')) {
+          settled = true
+          req.destroy()
+          resolve(acc)
+        }
+      })
+    })
+    req.on('error', (err) => {
+      if (!settled) reject(err)
+    })
+    setTimeout(() => {
+      if (!settled) {
+        settled = true
+        req.destroy()
+        resolve(acc)
+      }
+    }, 1500)
+  })
+  assert.match(sseBody, /event: meta\ndata: \{"bootId":"[a-f0-9]+"\}/)
+  assert.ok(sseBody.includes(': ping\n\n'), 'Expected SSE heartbeat ping comment')
+
+  // 3. deactivate() stops server and resets state cleanly
+  await worker.deactivate()
+  assert.equal(main.getWallServerState(), null)
+})
+
+test('panel.html contract includes connectWallSse, self-healing EventSource.CLOSED watchdog, and wall-offline banner wiring', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url).href)
+  const panelHtml = await fs.readFile(panelPath, 'utf8')
+
+  assert.match(panelHtml, /function connectWallSse\(\)/)
+  assert.match(panelHtml, /new EventSource\('\/api\/events\?token=' \+ encodeURIComponent\(wallToken\)\)/)
+  assert.match(panelHtml, /EventSource\.CLOSED/)
+  assert.match(panelHtml, /\/api\/snapshot\?token=/)
+  assert.match(panelHtml, /60_000/)
+  assert.match(panelHtml, /setInterval\([\s\S]*?5000\)/)
+  assert.match(panelHtml, /wall-offline/)
+  assert.match(panelHtml, /OFFLINE · RECONNECTING TO ORCA\.\.\./)
+  assert.match(panelHtml, /id="wallRetryBtn"/)
+  assert.match(panelHtml, /STALE · LAST SWEEP /)
+  assert.match(panelHtml, /document\.body\.classList\.toggle\('wall-offline'/)
+})

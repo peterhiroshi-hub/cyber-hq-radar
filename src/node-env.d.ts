@@ -81,6 +81,8 @@ declare module 'node:http' {
     timeout?: number
   }
   export interface ServerResponse {
+    writableEnded?: boolean
+    destroyed?: boolean
     writeHead(statusCode: number, headers?: Record<string, string>): void
     write(chunk: string | Uint8Array): boolean
     end(chunk?: string | Uint8Array): void
@@ -93,6 +95,7 @@ declare module 'node:http' {
     close(cb?: () => void): void
   }
   export function createServer(handler: (req: IncomingMessage, res: ServerResponse) => void): Server
+  export function get(url: string, cb: (res: IncomingMessage) => void): ClientRequest
   export function request(url: string, options: RequestOptions, cb: (res: IncomingMessage) => void): ClientRequest
 }
 

@@ -2388,10 +2388,27 @@ export async function collectHqSnapshot(
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
+let sseHeartbeatTimer: ReturnType<typeof setInterval> | null = null
 let wallServer: http.Server | null = null
+let wallServerPromise: Promise<string> | null = null
 let wallPort = 0
 let wallToken = ''
+let activeDisposeFn: (() => void) | null = null
 const sseClients = new Set<http.ServerResponse>()
+
+export type ActivateOptions = {
+  eagerWallServer?: boolean
+  sseHeartbeatMs?: number
+}
+
+export function getWallServerState(): { port: number; token: string; url: string } | null {
+  if (!wallServer || wallPort <= 0 || !wallToken) return null
+  return {
+    port: wallPort,
+    token: wallToken,
+    url: `http://127.0.0.1:${wallPort}/?wall=1&token=${wallToken}`
+  }
+}
 
 function resolvePanelHtmlPath(): string {
   try {
@@ -2433,12 +2450,23 @@ export default function activate(
   wallOpener: WallOpener = defaultWallOpener,
   relayCli: RelayCliRunner = runRelayedOrcaCliJson,
   hubRelayClient: HubRelayClient = defaultHubRelayClient,
-  selfIps?: Set<string>
+  selfIps?: Set<string>,
+  options?: ActivateOptions
 ): void {
+  if (activeDisposeFn) {
+    deactivate()
+  }
+  let disposed = false
+  activeDisposeFn = () => {
+    disposed = true
+  }
+
   const eventLog: HqEventEntry[] = [
     { ts: Date.now(), kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }
   ]
   let latestSnapshot: HqSnapshot | null = null
+  let refreshInflight: Promise<HqSnapshot> | null = null
+  let refreshQueued = false
   const hubSshByHost = new Map<string, string>()
   const hubHttpByHost = new Map<string, HubRelayTarget>()
   const hostAliasesByName = new Map<string, Set<string>>()
@@ -2457,66 +2485,120 @@ export default function activate(
   const broadcastSse = (snap: HqSnapshot) => {
     if (sseClients.size === 0) return
     const payload = `event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`
-    for (const res of sseClients) {
+    for (const res of [...sseClients]) {
+      if (res.writableEnded || res.destroyed) {
+        sseClients.delete(res)
+        continue
+      }
       try {
         res.write(payload)
       } catch {
         sseClients.delete(res)
+        try { res.end() } catch {}
       }
     }
   }
 
-  const refreshAndBroadcast = async (): Promise<HqSnapshot> => {
-    hubSshByHost.clear()
-    hubHttpByHost.clear()
-    hostAliasesByName.clear()
-    directPairedHosts.clear()
-    const snap = await collectHqSnapshot(
-      orca,
-      cli,
-      metricsRunner,
-      eventLog,
-      relayCli,
-      hubSshByHost,
-      hubRelayClient,
-      hubHttpByHost,
-      hostAliasesByName,
-      directPairedHosts,
-      selfIps
-    )
-    latestSnapshot = snap
-    const ny = snap.summary.needsYouCount ?? 0
-    const activeTotal = snap.summary.activeWorkers + snap.summary.workingBots
-    const tone = ny > 0 ? 'warning' : activeTotal > 0 ? 'accent' : 'success'
-    const text =
-      ny > 0
-        ? `HQ · ! ${ny} NEED YOU · ${snap.summary.activeWorkers}W`
-        : `HQ · ${snap.summary.onlineHosts}N · ${snap.summary.activeWorkers}W`
-    const baseTooltip = `${snap.summary.totalBots} Bots (${snap.summary.workingBots} working) · ${snap.summary.onlineHosts} Hosts online · ${snap.summary.activeWorkers} active workers`
-    const tooltip = ny > 0 ? `${ny} item(s) need your decision · ${baseTooltip}` : baseTooltip
-    await orca.host
-      .call('statusBar.update', {
-        id: 'hq-status',
-        text,
-        tone,
-        tooltip
-      })
-      .catch(() => {})
-    orca.panels.post('hq.snapshot', snap)
-    broadcastSse(snap)
-    return snap
+  const runBackgroundRefresh = (source: string) => {
+    if (disposed) return
+    void refreshAndBroadcast().catch((err) => {
+      orca.log(`refreshAndBroadcast(${source}) failed: ${err instanceof Error ? err.message : String(err)}`)
+    })
+  }
+
+  const refreshAndBroadcast = (opts?: { queueIfInflight?: boolean }): Promise<HqSnapshot> => {
+    if (refreshInflight) {
+      if (opts?.queueIfInflight !== false) {
+        refreshQueued = true
+      }
+      return refreshInflight
+    }
+
+    let run: Promise<HqSnapshot> | null = null
+    run = (async (): Promise<HqSnapshot> => {
+      try {
+        const nextHubSsh = new Map<string, string>()
+        const nextHubHttp = new Map<string, HubRelayTarget>()
+        const nextHostAliases = new Map<string, Set<string>>()
+        const nextDirectPaired = new Set<string>()
+
+        const snap = await collectHqSnapshot(
+          orca,
+          cli,
+          metricsRunner,
+          eventLog,
+          relayCli,
+          nextHubSsh,
+          hubRelayClient,
+          nextHubHttp,
+          nextHostAliases,
+          nextDirectPaired,
+          selfIps
+        )
+
+        // Atomic swap into live routing maps ONLY after collectHqSnapshot succeeds
+        hubSshByHost.clear()
+        for (const [k, v] of nextHubSsh.entries()) hubSshByHost.set(k, v)
+        hubHttpByHost.clear()
+        for (const [k, v] of nextHubHttp.entries()) hubHttpByHost.set(k, v)
+        hostAliasesByName.clear()
+        for (const [k, v] of nextHostAliases.entries()) hostAliasesByName.set(k, v)
+        directPairedHosts.clear()
+        for (const h of nextDirectPaired.values()) directPairedHosts.add(h)
+
+        latestSnapshot = snap
+        if (disposed) return snap
+
+        const ny = snap.summary.needsYouCount ?? 0
+        const activeTotal = snap.summary.activeWorkers + snap.summary.workingBots
+        const tone = ny > 0 ? 'warning' : activeTotal > 0 ? 'accent' : 'success'
+        const text =
+          ny > 0
+            ? `HQ · ! ${ny} NEED YOU · ${snap.summary.activeWorkers}W`
+            : `HQ · ${snap.summary.onlineHosts}N · ${snap.summary.activeWorkers}W`
+        const baseTooltip = `${snap.summary.totalBots} Bots (${snap.summary.workingBots} working) · ${snap.summary.onlineHosts} Hosts online · ${snap.summary.activeWorkers} active workers`
+        const tooltip = ny > 0 ? `${ny} item(s) need your decision · ${baseTooltip}` : baseTooltip
+        await orca.host
+          .call('statusBar.update', {
+            id: 'hq-status',
+            text,
+            tone,
+            tooltip
+          })
+          .catch(() => {})
+        if (disposed) return snap
+        orca.panels.post('hq.snapshot', snap)
+        broadcastSse(snap)
+        return snap
+      } finally {
+        if (refreshInflight === run) {
+          refreshInflight = null
+        }
+        if (refreshQueued) {
+          refreshQueued = false
+          if (!disposed) {
+            queueMicrotask(() => runBackgroundRefresh('queued'))
+          }
+        }
+      }
+    })()
+
+    refreshInflight = run
+    return run
   }
 
   const scheduleRefresh = () => {
+    if (disposed) return
     if (debounceTimer) clearTimeout(debounceTimer)
     debounceTimer = setTimeout(() => {
-      void refreshAndBroadcast()
+      debounceTimer = null
+      runBackgroundRefresh('event')
     }, 250)
   }
 
   orca.panels.handle('hq.getSnapshot', async () => {
     if (latestSnapshot) return latestSnapshot
-    return refreshAndBroadcast()
+    return refreshAndBroadcast({ queueIfInflight: false })
   })
 
   orca.panels.handle('hq.refresh', async () => {
@@ -3113,7 +3195,16 @@ export default function activate(
   }
 
   const workerBootId = crypto.randomBytes(8).toString('hex')
-  const usePersistentWallEndpoint = videoSaver === defaultVideoSaver && wallOpener === defaultWallOpener
+  const isProductionRuntime =
+    cli === runOrcaCliJson &&
+    metricsRunner === defaultMetricsRunner &&
+    videoSaver === defaultVideoSaver &&
+    wallOpener === defaultWallOpener &&
+    relayCli === runRelayedOrcaCliJson &&
+    hubRelayClient === defaultHubRelayClient
+  const usePersistentWallEndpoint = isProductionRuntime
+  const shouldEagerStartWallServer =
+    options?.eagerWallServer !== undefined ? options.eagerWallServer : isProductionRuntime
 
   const loadOrCreateWallToken = async (): Promise<string> => {
     if (!usePersistentWallEndpoint) {
@@ -3138,208 +3229,231 @@ export default function activate(
     if (wallServer && wallPort > 0 && wallToken) {
       return `http://127.0.0.1:${wallPort}/?wall=1&token=${wallToken}`
     }
-    wallToken = await loadOrCreateWallToken()
-    const panelPath = resolvePanelHtmlPath()
+    if (wallServerPromise) {
+      return wallServerPromise
+    }
 
-    const srv = http.createServer((req, res) => {
-      const reqUrl = req.url || '/'
-      const qIdx = reqUrl.indexOf('?')
-      const pathname = qIdx >= 0 ? reqUrl.slice(0, qIdx) : reqUrl
-      const queryStr = qIdx >= 0 ? reqUrl.slice(qIdx + 1) : ''
-      const params = new Map<string, string>()
-      for (const pair of queryStr.split('&')) {
-        if (!pair) continue
-        const eq = pair.indexOf('=')
-        const k = eq >= 0 ? decodeURIComponent(pair.slice(0, eq)) : decodeURIComponent(pair)
-        const v = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : ''
-        params.set(k, v)
+    const startPromise = (async (): Promise<string> => {
+      const activeToken = await loadOrCreateWallToken()
+      if (disposed) {
+        throw new Error('Plugin deactivated')
       }
-      const hdrTok = req.headers['x-hq-token']
-      const tok = params.get('token') || (Array.isArray(hdrTok) ? hdrTok[0] : hdrTok) || ''
-      const saveCorsHeaders: Record<string, string> = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-HQ-Token'
-      }
-      if (pathname === '/api/save-video' && req.method === 'OPTIONS') {
-        res.writeHead(204, saveCorsHeaders)
-        res.end('')
-        return
-      }
-      if (tok !== wallToken) {
-        const denyHeaders: Record<string, string> = pathname === '/api/save-video'
-          ? { 'Content-Type': 'text/plain', ...saveCorsHeaders }
-          : { 'Content-Type': 'text/plain' }
-        res.writeHead(403, denyHeaders)
-        res.end('Forbidden')
-        return
-      }
+      const panelPath = resolvePanelHtmlPath()
 
-      if (pathname === '/' && req.method === 'GET') {
-        void fs.readFile(panelPath, 'utf8')
-          .then((html) => {
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
-            res.end(html)
-          })
-          .catch(() => {
-            res.writeHead(500, { 'Content-Type': 'text/plain' })
-            res.end('Failed to load panel.html')
-          })
-        return
-      }
-
-      if (pathname === '/api/snapshot' && req.method === 'GET') {
-        void (latestSnapshot ? Promise.resolve(latestSnapshot) : refreshAndBroadcast())
-          .then((s) => {
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-            res.end(JSON.stringify(s))
-          })
-          .catch(() => {
-            res.writeHead(500, { 'Content-Type': 'application/json' })
-            res.end('{"error":"snapshot_failed"}')
-          })
-        return
-      }
-
-      if (pathname === '/api/refresh' && req.method === 'POST') {
-        void refreshAndBroadcast()
-          .then((s) => {
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify(s))
-          })
-          .catch(() => {
-            res.writeHead(500, { 'Content-Type': 'application/json' })
-            res.end('{"error":"refresh_failed"}')
-          })
-        return
-      }
-
-      if (pathname === '/api/events' && req.method === 'GET') {
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache',
-          Connection: 'keep-alive'
-        })
-        sseClients.add(res)
-        res.write(`event: meta\ndata: ${JSON.stringify({ bootId: workerBootId })}\n\n`)
-        if (latestSnapshot) {
-          res.write(`event: snapshot\ndata: ${JSON.stringify(latestSnapshot)}\n\n`)
+      const srv = http.createServer((req, res) => {
+        const reqUrl = req.url || '/'
+        const qIdx = reqUrl.indexOf('?')
+        const pathname = qIdx >= 0 ? reqUrl.slice(0, qIdx) : reqUrl
+        const queryStr = qIdx >= 0 ? reqUrl.slice(qIdx + 1) : ''
+        const params = new Map<string, string>()
+        for (const pair of queryStr.split('&')) {
+          if (!pair) continue
+          const eq = pair.indexOf('=')
+          const k = eq >= 0 ? decodeURIComponent(pair.slice(0, eq)) : decodeURIComponent(pair)
+          const v = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : ''
+          params.set(k, v)
         }
-        req.on('close', () => { sseClients.delete(res) })
-        return
-      }
-
-      if (pathname === '/api/open-session' && req.method === 'POST') {
-        void readJsonBody(req)
-          .then(async (body) => {
-            const out = await handleOpenSession((body || {}) as OpenSessionInput)
-            if (out.opened && os.platform() === 'darwin') {
-              await execFileAsync('open', ['-a', 'Orca'], { timeout: 2500 }).catch(() => null)
-            }
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify(out))
-          })
-          .catch(() => {
-            res.writeHead(400, { 'Content-Type': 'application/json' })
-            res.end('{"opened":false,"mode":"none","detail":"Bad request"}')
-          })
-        return
-      }
-
-      if (pathname === '/api/inspect-session' && req.method === 'POST') {
-        void readJsonBody(req)
-          .then(async (body) => {
-            const out = await handleInspectSession((body || {}) as InspectSessionInput)
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify(out))
-          })
-          .catch(() => {
-            res.writeHead(400, { 'Content-Type': 'application/json' })
-            res.end('{"ok":false,"reason":"unavailable","reasonText":"Bad request"}')
-          })
-        return
-      }
-
-      if (pathname === '/api/open-needs-you' && req.method === 'POST') {
-        void readJsonBody(req)
-          .then(async (body) => {
-            const out = await handleOpenNeedsYou((body || {}) as OpenNeedsYouInput)
-            if (out.opened && os.platform() === 'darwin') {
-              await execFileAsync('open', ['-a', 'Orca'], { timeout: 2500 }).catch(() => null)
-            }
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify(out))
-          })
-          .catch(() => {
-            res.writeHead(400, { 'Content-Type': 'application/json' })
-            res.end('{"opened":false,"mode":"none","detail":"Bad request"}')
-          })
-        return
-      }
-
-      if (pathname === '/api/open-tasks-view' && req.method === 'POST') {
-        void readJsonBody(req)
-          .then(async () => {
-            const out = await handleOpenTasksView()
-            if (out.opened && os.platform() === 'darwin') {
-              await execFileAsync('open', ['-a', 'Orca'], { timeout: 2500 }).catch(() => null)
-            }
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify(out))
-          })
-          .catch(() => {
-            res.writeHead(400, { 'Content-Type': 'application/json' })
-            res.end('{"opened":false,"mode":"none","detail":"Bad request"}')
-          })
-        return
-      }
-
-      if (pathname === '/api/save-video' && req.method === 'POST') {
-        void readJsonBody(req)
-          .then(async (body) => {
-            const out = await handleSaveVideo((body || {}) as SaveVideoInput)
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...saveCorsHeaders })
-            res.end(JSON.stringify(out))
-          })
-          .catch(() => {
-            res.writeHead(400, { 'Content-Type': 'application/json', ...saveCorsHeaders })
-            res.end('{"saved":false,"path":null,"bytes":0,"format":"webm","error":"Bad request"}')
-          })
-        return
-      }
-
-      res.writeHead(404, { 'Content-Type': 'text/plain' })
-      res.end('Not found')
-    })
-
-    const listenOnPort = (port: number) =>
-      new Promise<void>((resolve, reject) => {
-        const onErr = (err?: Error & { code?: string }) => {
-          srv.removeAllListeners('listening')
-          reject(err || new Error('listen failed'))
+        const hdrTok = req.headers['x-hq-token']
+        const tok = params.get('token') || (Array.isArray(hdrTok) ? hdrTok[0] : hdrTok) || ''
+        const saveCorsHeaders: Record<string, string> = {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, X-HQ-Token'
         }
-        const onListening = () => {
-          srv.removeAllListeners('error')
-          resolve()
+        if (pathname === '/api/save-video' && req.method === 'OPTIONS') {
+          res.writeHead(204, saveCorsHeaders)
+          res.end('')
+          return
         }
-        srv.once('error', onErr)
-        srv.once('listening', onListening)
-        srv.listen(port, '127.0.0.1')
+        if (tok !== activeToken) {
+          const denyHeaders: Record<string, string> = pathname === '/api/save-video'
+            ? { 'Content-Type': 'text/plain', ...saveCorsHeaders }
+            : { 'Content-Type': 'text/plain' }
+          res.writeHead(403, denyHeaders)
+          res.end('Forbidden')
+          return
+        }
+
+        if (pathname === '/' && req.method === 'GET') {
+          void fs.readFile(panelPath, 'utf8')
+            .then((html) => {
+              res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+              res.end(html)
+            })
+            .catch(() => {
+              res.writeHead(500, { 'Content-Type': 'text/plain' })
+              res.end('Failed to load panel.html')
+            })
+          return
+        }
+
+        if (pathname === '/api/snapshot' && req.method === 'GET') {
+          void (latestSnapshot ? Promise.resolve(latestSnapshot) : refreshAndBroadcast({ queueIfInflight: false }))
+            .then((s) => {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+              res.end(JSON.stringify(s))
+            })
+            .catch(() => {
+              res.writeHead(500, { 'Content-Type': 'application/json' })
+              res.end('{"error":"snapshot_failed"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/refresh' && req.method === 'POST') {
+          void refreshAndBroadcast()
+            .then((s) => {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(s))
+            })
+            .catch(() => {
+              res.writeHead(500, { 'Content-Type': 'application/json' })
+              res.end('{"error":"refresh_failed"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/events' && req.method === 'GET') {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive'
+          })
+          sseClients.add(res)
+          res.write(`event: meta\ndata: ${JSON.stringify({ bootId: workerBootId })}\n\n`)
+          if (latestSnapshot) {
+            res.write(`event: snapshot\ndata: ${JSON.stringify(latestSnapshot)}\n\n`)
+          }
+          req.on('close', () => { sseClients.delete(res) })
+          return
+        }
+
+        if (pathname === '/api/open-session' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async (body) => {
+              const out = await handleOpenSession((body || {}) as OpenSessionInput)
+              if (out.opened && os.platform() === 'darwin') {
+                await execFileAsync('open', ['-a', 'Orca'], { timeout: 2500 }).catch(() => null)
+              }
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"opened":false,"mode":"none","detail":"Bad request"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/inspect-session' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async (body) => {
+              const out = await handleInspectSession((body || {}) as InspectSessionInput)
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"ok":false,"reason":"unavailable","reasonText":"Bad request"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/open-needs-you' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async (body) => {
+              const out = await handleOpenNeedsYou((body || {}) as OpenNeedsYouInput)
+              if (out.opened && os.platform() === 'darwin') {
+                await execFileAsync('open', ['-a', 'Orca'], { timeout: 2500 }).catch(() => null)
+              }
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"opened":false,"mode":"none","detail":"Bad request"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/open-tasks-view' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async () => {
+              const out = await handleOpenTasksView()
+              if (out.opened && os.platform() === 'darwin') {
+                await execFileAsync('open', ['-a', 'Orca'], { timeout: 2500 }).catch(() => null)
+              }
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"opened":false,"mode":"none","detail":"Bad request"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/save-video' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async (body) => {
+              const out = await handleSaveVideo((body || {}) as SaveVideoInput)
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...saveCorsHeaders })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json', ...saveCorsHeaders })
+              res.end('{"saved":false,"path":null,"bytes":0,"format":"webm","error":"Bad request"}')
+            })
+          return
+        }
+
+        res.writeHead(404, { 'Content-Type': 'text/plain' })
+        res.end('Not found')
       })
 
-    if (usePersistentWallEndpoint) {
-      try {
-        await listenOnPort(19769)
-      } catch {
+      const listenOnPort = (port: number) =>
+        new Promise<void>((resolve, reject) => {
+          const onErr = (err?: Error & { code?: string }) => {
+            srv.removeAllListeners('listening')
+            reject(err || new Error('listen failed'))
+          }
+          const onListening = () => {
+            srv.removeAllListeners('error')
+            resolve()
+          }
+          srv.once('error', onErr)
+          srv.once('listening', onListening)
+          srv.listen(port, '127.0.0.1')
+        })
+
+      if (usePersistentWallEndpoint) {
+        try {
+          await listenOnPort(19769)
+        } catch {
+          await listenOnPort(0)
+        }
+      } else {
         await listenOnPort(0)
       }
-    } else {
-      await listenOnPort(0)
+      if (disposed) {
+        try { srv.close() } catch {}
+        throw new Error('Plugin deactivated')
+      }
+      const addr = srv.address()
+      wallToken = activeToken
+      wallServer = srv
+      wallPort = typeof addr === 'object' && addr ? addr.port : 0
+      return `http://127.0.0.1:${wallPort}/?wall=1&token=${wallToken}`
+    })()
+
+    wallServerPromise = startPromise
+    try {
+      return await startPromise
+    } finally {
+      if (wallServerPromise === startPromise) {
+        wallServerPromise = null
+      }
     }
-    const addr = srv.address()
-    wallServer = srv
-    wallPort = typeof addr === 'object' && addr ? addr.port : 0
-    return `http://127.0.0.1:${wallPort}/?wall=1&token=${wallToken}`
   }
 
   orca.panels.handle('hq.openSession', handleOpenSession)
@@ -3397,16 +3511,47 @@ export default function activate(
     scheduleRefresh()
   })
 
-  void refreshAndBroadcast()
-  void readPluginConfig(orca).then((cfg) => {
-    if (pollTimer) clearInterval(pollTimer)
-    pollTimer = setInterval(() => {
-      void refreshAndBroadcast()
-    }, cfg.pollIntervalSec * 1000)
-  })
+  if (shouldEagerStartWallServer) {
+    void ensureWallServer().catch(() => {})
+  }
+
+  const sseHeartbeatMs = Math.max(20, options?.sseHeartbeatMs ?? 25_000)
+  if (sseHeartbeatTimer) clearInterval(sseHeartbeatTimer)
+  sseHeartbeatTimer = setInterval(() => {
+    if (disposed || sseClients.size === 0) return
+    for (const res of [...sseClients]) {
+      if (res.writableEnded || res.destroyed) {
+        sseClients.delete(res)
+        continue
+      }
+      try {
+        res.write(': ping\n\n')
+      } catch {
+        sseClients.delete(res)
+        try { res.end() } catch {}
+      }
+    }
+  }, sseHeartbeatMs)
+
+  runBackgroundRefresh('startup')
+  void readPluginConfig(orca)
+    .then((cfg) => {
+      if (disposed) return
+      if (pollTimer) clearInterval(pollTimer)
+      pollTimer = setInterval(() => {
+        runBackgroundRefresh('poll')
+      }, cfg.pollIntervalSec * 1000)
+    })
+    .catch((err) => {
+      orca.log(`readPluginConfig failed: ${err instanceof Error ? err.message : String(err)}`)
+    })
 }
 
 export function deactivate(): void {
+  if (activeDisposeFn) {
+    activeDisposeFn()
+    activeDisposeFn = null
+  }
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
@@ -3415,10 +3560,15 @@ export function deactivate(): void {
     clearTimeout(debounceTimer)
     debounceTimer = null
   }
-  for (const res of sseClients) {
+  if (sseHeartbeatTimer) {
+    clearInterval(sseHeartbeatTimer)
+    sseHeartbeatTimer = null
+  }
+  for (const res of [...sseClients]) {
     try { res.end() } catch {}
   }
   sseClients.clear()
+  wallServerPromise = null
   if (wallServer) {
     try { wallServer.close() } catch {}
     wallServer = null

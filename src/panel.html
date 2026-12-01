@@ -182,6 +182,66 @@
   }
   button.cyber-btn:disabled { opacity: 0.78; cursor: wait; }
 
+  /* Prominent Wallboard Offline / Reconnecting Banner */
+  .wall-offline-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 11px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 92, 54, 0.88);
+    background: linear-gradient(90deg, rgba(255, 56, 72, 0.25), rgba(255, 168, 0, 0.20), rgba(16, 12, 24, 0.94));
+    box-shadow: 0 0 18px rgba(255, 76, 48, 0.36), inset 0 0 12px rgba(255, 184, 0, 0.12);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    color: #ffe29a;
+  }
+  body.wall-offline .wall-offline-bar { display: flex; }
+  body.wall-offline .topbar { border-color: rgba(255, 96, 54, 0.72); }
+  body.wall-offline .pulse-beacon {
+    background: #ff4d4f;
+    box-shadow: 0 0 10px #ff4d4f, 0 0 18px #ffb800;
+  }
+  body.wall-offline .brand-sub { color: #ffbe6b; font-weight: 700; }
+  .wo-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ff4d4f;
+    box-shadow: 0 0 10px #ff4d4f;
+    animation: beacon 0.9s infinite ease-in-out;
+    flex-shrink: 0;
+  }
+  .wo-text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wo-retry {
+    background: rgba(255, 184, 0, 0.22);
+    color: #fff2c6;
+    border: 1px solid rgba(255, 184, 0, 0.85);
+    border-radius: 4px;
+    padding: 2px 9px;
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s, box-shadow 0.15s;
+  }
+  .wo-retry:hover {
+    background: rgba(255, 184, 0, 0.38);
+    box-shadow: 0 0 12px rgba(255, 184, 0, 0.50);
+  }
+  .wo-retry:disabled { opacity: 0.65; cursor: wait; }
+
   /* Fullscreen Wallboard Compact Single-Screen Tactical Layout */
   body.wall-mode {
     padding: 6px 10px;
@@ -1358,6 +1418,11 @@
 </head>
 <body>
 <div class="hud">
+  <div class="wall-offline-bar" id="wallOfflineBar" role="alert" aria-live="assertive">
+    <span class="wo-dot"></span>
+    <span class="wo-text" id="wallOfflineText">OFFLINE · RECONNECTING TO ORCA...</span>
+    <button type="button" class="wo-retry" id="wallRetryBtn">RETRY</button>
+  </div>
   <div class="box topbar">
     <div class="brand">
       <div class="pulse-beacon"></div>
@@ -1995,7 +2060,10 @@
     if (!data) return;
     const nyList = Array.isArray(data.needsYou) ? data.needsYou : [];
     const nyCount = typeof data.summary?.needsYouCount === 'number' ? data.summary.needsYouCount : nyList.length;
-    document.getElementById('clockLine').textContent = 'LIVE SWEEP ' + fmtTime(data.generatedAt) + ' · TAILSCALE MESH';
+    document.getElementById('clockLine').textContent =
+      (wallMode && wallDisconnected)
+        ? formatStaleClockLine()
+        : ('LIVE SWEEP ' + fmtTime(data.generatedAt) + ' · TAILSCALE MESH');
     document.getElementById('kpiBots').textContent = data.summary.workingBots + '/' + data.summary.totalBots;
     document.getElementById('kpiHosts').textContent = data.summary.onlineHosts + '/' + data.hosts.length;
     document.getElementById('kpiActive').textContent = String(data.summary.activeWorkers);
@@ -2293,9 +2361,29 @@
 
   let wallDisconnected = false;
 
+  function formatStaleClockLine() {
+    const lastTs = snap && snap.generatedAt ? fmtTime(snap.generatedAt) : '--:--:--';
+    return 'STALE · LAST SWEEP ' + lastTs + ' · RECONNECTING...';
+  }
+
+  function setWallDisconnected(offline) {
+    const next = Boolean(offline);
+    const changed = wallDisconnected !== next;
+    wallDisconnected = next;
+    document.body.classList.toggle('wall-offline', next);
+    const clk = document.getElementById('clockLine');
+    const pill = document.getElementById('meshStatusPill');
+    if (next) {
+      if (clk) clk.textContent = formatStaleClockLine();
+      if (pill) pill.textContent = 'OFFLINE · RETRYING';
+    } else if (changed && snap) {
+      if (clk) clk.textContent = 'LIVE SWEEP ' + fmtTime(snap.generatedAt) + ' · TAILSCALE MESH';
+    }
+  }
+
   function wallErrToast(fallbackMsg) {
     if (wallMode && wallDisconnected) {
-      return '! Disconnected from Orca plugin — reopen via ⛶ FULLSCREEN';
+      return '! Offline — reconnecting to Orca plugin...';
     }
     return fallbackMsg;
   }
@@ -4322,8 +4410,12 @@
     scanBtn.textContent = '...';
     try {
       snap = await apiRequest('hq.refresh');
+      if (wallMode) setWallDisconnected(false);
       renderDom(snap);
       showToast('✓ RADAR SWEEP COMPLETE');
+    } catch {
+      if (wallMode) setWallDisconnected(true);
+      showToast(wallErrToast('! Radar sweep failed'));
     } finally {
       scanBtn.textContent = 'SCAN';
     }
@@ -4340,48 +4432,136 @@
     }).catch(() => {});
   } else if (wallMode && wallToken) {
     updateFsButtonLabel();
-    apiRequest('hq.getSnapshot').then((next) => {
-      snap = next;
-      renderDom(snap);
-    }).catch(() => {});
-    const es = new EventSource('/api/events?token=' + encodeURIComponent(wallToken));
+    let wallEs = null;
     let seenBootId = null;
     let sseErrCount = 0;
-    es.addEventListener('meta', (ev) => {
-      try {
-        const meta = JSON.parse(ev.data);
-        if (meta && meta.bootId) {
-          if (seenBootId && seenBootId !== meta.bootId) {
-            window.location.reload();
-            return;
-          }
-          seenBootId = meta.bootId;
-        }
-      } catch {}
-    });
-    es.onopen = () => {
+    let lastSseActivityAt = Date.now();
+    let wallProbeInflight = false;
+
+    function applyWallSnapshot(next, showRecoveredToast) {
+      if (!next || typeof next !== 'object' || next.error) return;
+      const wasOffline = wallDisconnected;
       sseErrCount = 0;
-      if (wallDisconnected) {
-        wallDisconnected = false;
+      snap = next;
+      setWallDisconnected(false);
+      renderDom(snap);
+      if (wasOffline && showRecoveredToast) {
         showToast('✓ Reconnected to Orca plugin');
       }
-    };
-    es.onerror = () => {
-      sseErrCount += 1;
-      if (sseErrCount >= 2) {
-        wallDisconnected = true;
-        const clk = document.getElementById('clockLine');
-        if (clk) clk.textContent = 'DISCONNECTED · REOPEN VIA ⛶ FULLSCREEN IN ORCA';
+    }
+
+    async function probeWallSnapshot(manualRetry, staleCheck) {
+      if (wallProbeInflight) return false;
+      wallProbeInflight = true;
+      const retryBtn = document.getElementById('wallRetryBtn');
+      if (manualRetry && retryBtn) {
+        retryBtn.disabled = true;
+        retryBtn.textContent = 'RETRYING...';
       }
-    };
-    es.addEventListener('snapshot', (ev) => {
       try {
-        wallDisconnected = false;
+        const r = await fetch('/api/snapshot?token=' + encodeURIComponent(wallToken), { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const next = await r.json();
+        if (next && typeof next === 'object' && !next.error) {
+          applyWallSnapshot(next, true);
+          if (!wallEs || wallEs.readyState === EventSource.CLOSED) {
+            connectWallSse();
+          }
+          return true;
+        }
+      } catch {
+        if (manualRetry || staleCheck) {
+          setWallDisconnected(true);
+        }
+        if (manualRetry) {
+          showToast('! Still waiting for Orca plugin on 127.0.0.1');
+        }
+      } finally {
+        wallProbeInflight = false;
+        if (manualRetry && retryBtn) {
+          retryBtn.disabled = false;
+          retryBtn.textContent = 'RETRY';
+        }
+      }
+      return false;
+    }
+
+    function connectWallSse() {
+      if (wallEs) {
+        try { wallEs.close(); } catch {}
+        wallEs = null;
+      }
+      const es = new EventSource('/api/events?token=' + encodeURIComponent(wallToken));
+      wallEs = es;
+
+      es.addEventListener('meta', (ev) => {
+        if (wallEs !== es) return;
+        lastSseActivityAt = Date.now();
+        try {
+          const meta = JSON.parse(ev.data);
+          if (meta && meta.bootId) {
+            if (seenBootId && seenBootId !== meta.bootId) {
+              window.location.reload();
+              return;
+            }
+            seenBootId = meta.bootId;
+          }
+        } catch {}
+      });
+
+      es.onopen = () => {
+        if (wallEs !== es) return;
         sseErrCount = 0;
-        snap = JSON.parse(ev.data);
-        renderDom(snap);
-      } catch {}
-    });
+        lastSseActivityAt = Date.now();
+        if (wallDisconnected) {
+          setWallDisconnected(false);
+          showToast('✓ Reconnected to Orca plugin');
+        }
+      };
+
+      es.onerror = () => {
+        if (wallEs !== es) return;
+        sseErrCount += 1;
+        if (es.readyState === EventSource.CLOSED || sseErrCount >= 2) {
+          setWallDisconnected(true);
+        }
+      };
+
+      es.addEventListener('snapshot', (ev) => {
+        if (wallEs !== es) return;
+        lastSseActivityAt = Date.now();
+        try {
+          applyWallSnapshot(JSON.parse(ev.data), true);
+        } catch {}
+      });
+
+      return es;
+    }
+
+    const wallRetryBtn = document.getElementById('wallRetryBtn');
+    if (wallRetryBtn) {
+      wallRetryBtn.addEventListener('click', () => {
+        connectWallSse();
+        void probeWallSnapshot(true, false);
+      });
+    }
+
+    void probeWallSnapshot(false, false);
+    connectWallSse();
+
+    setInterval(() => {
+      const esClosed = !wallEs || wallEs.readyState === EventSource.CLOSED;
+      if (wallDisconnected || esClosed) {
+        if (esClosed || (Date.now() - lastSseActivityAt) > 15_000) {
+          connectWallSse();
+        }
+        void probeWallSnapshot(false, false);
+        return;
+      }
+      if (snap && typeof snap.generatedAt === 'number' && (Date.now() - snap.generatedAt) > 60_000) {
+        void probeWallSnapshot(false, true);
+      }
+    }, 5000);
   }
 })();
 </script>
