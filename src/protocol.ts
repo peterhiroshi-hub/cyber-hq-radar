@@ -74,6 +74,7 @@ export type NeedsYouItem = {
   replyCount: number
   chatId: string | null
   chatTitle: string | null
+  chatWorkspaceId?: string | null
   workspaceId: string | null
   workspacePath: string | null
   terminalId: string | null
@@ -132,6 +133,7 @@ export type OpenNeedsYouInput = {
   workspaceId?: string | null
   workspacePath?: string | null
   chatTitle?: string | null
+  chatWorkspaceId?: string | null
   terminalId?: string | null
   itemNumber?: number | null
   kind?: 'item' | 'permission'

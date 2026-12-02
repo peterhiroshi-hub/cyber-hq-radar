@@ -988,7 +988,8 @@ export async function collectHqSnapshot(
   hubHttpByHostOut?: Map<string, HubRelayTarget>,
   hostAliasesByNameOut?: Map<string, Set<string>>,
   directPairedHostsOut?: Set<string>,
-  selfIps?: Set<string>
+  selfIps?: Set<string>,
+  folderWorkspaceByTitleOut?: Map<string, string>
 ): Promise<HqSnapshot> {
   const cfg = await readPluginConfig(orca)
 
@@ -1509,6 +1510,57 @@ export async function collectHqSnapshot(
   const ambiguousBareWorkspaces = new Set<string>()
   const hostWsByBotName = new Map<string, string>()
   const globalPsByWorkspace = new Map<string, RawWorktreePs>()
+  const folderWorkspaceByTitle = new Map<string, string>()
+  const folderWorkspaceByHostTitle = new Map<string, string>()
+
+  const registerFolderKey = (
+    ownerHost: HostId,
+    rawKey: string | null | undefined,
+    worktreeId: string,
+    force = false
+  ) => {
+    const k = typeof rawKey === 'string' ? rawKey.trim().toLowerCase() : ''
+    if (!k) return
+    const scopedKey = `${ownerHost}::${k}`
+    if (force || !folderWorkspaceByHostTitle.has(scopedKey)) {
+      folderWorkspaceByHostTitle.set(scopedKey, worktreeId)
+    }
+    const lowerScopedKey = `${ownerHost.toLowerCase()}::${k}`
+    if (force || !folderWorkspaceByHostTitle.has(lowerScopedKey)) {
+      folderWorkspaceByHostTitle.set(lowerScopedKey, worktreeId)
+    }
+    if (force || !folderWorkspaceByTitle.has(k)) {
+      folderWorkspaceByTitle.set(k, worktreeId)
+    }
+  }
+
+  const registerFolderWorkspace = (
+    ownerHost: HostId,
+    worktreeId: string | null | undefined,
+    displayName?: string | null,
+    botName?: string | null,
+    wsPath?: string | null,
+    isBotHome = false
+  ) => {
+    if (!worktreeId || !worktreeId.startsWith('folder:')) return
+    if (displayName) registerFolderKey(ownerHost, displayName, worktreeId, !isBotHome)
+    if (botName) registerFolderKey(ownerHost, botName, worktreeId, isBotHome)
+    if (wsPath) {
+      const cleaned = wsPath.replace(/\\/g, '/').replace(/\/+$/, '')
+      const base = cleaned.split('/').filter(Boolean).pop()?.trim().toLowerCase() || ''
+      if (base) {
+        registerFolderKey(ownerHost, base, worktreeId, false)
+        const noGroup = base.replace(/^group-/, '')
+        if (noGroup && noGroup !== base) {
+          registerFolderKey(ownerHost, noGroup, worktreeId, false)
+        }
+        const spaced = noGroup.replace(/-/g, ' ').replace(/\s+/g, ' ').trim()
+        if (spaced && spaced !== base) {
+          registerFolderKey(ownerHost, spaced, worktreeId, false)
+        }
+      }
+    }
+  }
 
   const registerBotWorkspace = (ownerHost: HostId, worktreeId: string, botName: string) => {
     if (!worktreeId || !botName) return
@@ -1538,9 +1590,12 @@ export async function collectHqSnapshot(
   }
 
   for (const ws of hostWorkspaces) {
+    const ownerHost = resolveHostId(ws.hostId)
+    if (ws.id && ws.id.startsWith('folder:')) {
+      registerFolderWorkspace(ownerHost, ws.id, ws.name, ws.kind === 'folder' ? ws.name : null, ws.path, false)
+    }
     if (ws.kind === 'folder' && ws.name) {
       hostWsByBotName.set(ws.name.toLowerCase(), ws.id)
-      const ownerHost = resolveHostId(ws.hostId)
       registerBotWorkspace(ownerHost, ws.id, ws.name)
     }
   }
@@ -1554,12 +1609,15 @@ export async function collectHqSnapshot(
     if (row.worktreeId && !globalPsByWorkspace.has(row.worktreeId)) {
       globalPsByWorkspace.set(row.worktreeId, row)
     }
+    const rowOwnerHost = resolveHostId(row.hostId)
+    if (row.worktreeId && row.worktreeId.startsWith('folder:')) {
+      registerFolderWorkspace(rowOwnerHost, row.worktreeId, row.displayName, row.bot, row.path, Boolean(row.botHome))
+    }
     if (row.botHome && row.bot) {
-      const ownerHost = resolveHostId(row.hostId)
       psByBotHome.set(row.bot, row)
-      botHostByName.set(row.bot, ownerHost)
-      if (ownerHost === 'local') localBotHomes.add(row.bot)
-      if (row.worktreeId) registerBotWorkspace(ownerHost, row.worktreeId, row.bot)
+      botHostByName.set(row.bot, rowOwnerHost)
+      if (rowOwnerHost === 'local') localBotHomes.add(row.bot)
+      if (row.worktreeId) registerBotWorkspace(rowOwnerHost, row.worktreeId, row.bot)
     }
   }
 
@@ -1577,8 +1635,12 @@ export async function collectHqSnapshot(
           globalPsByWorkspace.set(row.worktreeId, row)
         }
       }
+      const rowOwnerHost = row.hostId && row.hostId !== 'local' ? resolveHostId(row.hostId) : envName
+      if (row.worktreeId && row.worktreeId.startsWith('folder:')) {
+        registerFolderWorkspace(rowOwnerHost, row.worktreeId, row.displayName, row.bot, row.path, Boolean(row.botHome))
+      }
       if (row.botHome && row.bot) {
-        const ownerHost = row.hostId && row.hostId !== 'local' ? resolveHostId(row.hostId) : envName
+        const ownerHost = rowOwnerHost
         if (ownerHost === 'local') localBotHomes.add(row.bot)
         const existingHost = botHostByName.get(row.bot)
         const existingTs = psByBotHome.get(row.bot)?.lastActivityAt ?? -1
@@ -1595,6 +1657,15 @@ export async function collectHqSnapshot(
         }
         if (row.worktreeId) registerBotWorkspace(ownerHost, row.worktreeId, row.bot)
       }
+    }
+  }
+
+  if (folderWorkspaceByTitleOut) {
+    for (const [k, v] of folderWorkspaceByTitle.entries()) {
+      folderWorkspaceByTitleOut.set(k, v)
+    }
+    for (const [k, v] of folderWorkspaceByHostTitle.entries()) {
+      folderWorkspaceByTitleOut.set(k, v)
     }
   }
 
@@ -2215,6 +2286,14 @@ export async function collectHqSnapshot(
       typeof raw.updatedAt === 'number'
         ? raw.updatedAt
         : (typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : null)
+    const chatTitle = raw.chatTitle || raw.chat?.title || null
+    const chatTitleLower = chatTitle ? chatTitle.trim().toLowerCase() : ''
+    const chatWorkspaceId = chatTitleLower
+      ? (folderWorkspaceByHostTitle.get(`${sourceHost}::${chatTitleLower}`) ||
+          folderWorkspaceByHostTitle.get(`${sourceHost.toLowerCase()}::${chatTitleLower}`) ||
+          folderWorkspaceByTitle.get(chatTitleLower) ||
+          null)
+      : null
     upsertNeedsYou({
       id,
       kind: 'item',
@@ -2225,7 +2304,8 @@ export async function collectHqSnapshot(
       question: extracted.question,
       replyCount,
       chatId: raw.chatId || raw.chat?.id || null,
-      chatTitle: raw.chatTitle || raw.chat?.title || null,
+      chatTitle,
+      chatWorkspaceId,
       workspaceId: botMeta?.workspaceId ?? null,
       workspacePath: botMeta?.workspacePath ?? null,
       terminalId: null,
@@ -2247,6 +2327,7 @@ export async function collectHqSnapshot(
       replyCount: 0,
       chatId: null,
       chatTitle: null,
+      chatWorkspaceId: null,
       workspaceId: w.workspaceId || botMeta?.workspaceId || null,
       workspacePath: w.workspacePath || botMeta?.workspacePath || null,
       terminalId: w.terminalId || null,
@@ -2471,6 +2552,7 @@ export default function activate(
   const hubHttpByHost = new Map<string, HubRelayTarget>()
   const hostAliasesByName = new Map<string, Set<string>>()
   const directPairedHosts = new Set<string>()
+  const folderWorkspaceByTitle = new Map<string, string>()
 
   const pushLog = (kind: HqEventEntry['kind'], message: string) => {
     const now = Date.now()
@@ -2521,6 +2603,7 @@ export default function activate(
         const nextHubHttp = new Map<string, HubRelayTarget>()
         const nextHostAliases = new Map<string, Set<string>>()
         const nextDirectPaired = new Set<string>()
+        const nextFolderWorkspaceByTitle = new Map<string, string>()
 
         const snap = await collectHqSnapshot(
           orca,
@@ -2533,7 +2616,8 @@ export default function activate(
           nextHubHttp,
           nextHostAliases,
           nextDirectPaired,
-          selfIps
+          selfIps,
+          nextFolderWorkspaceByTitle
         )
 
         // Atomic swap into live routing maps ONLY after collectHqSnapshot succeeds
@@ -2545,6 +2629,8 @@ export default function activate(
         for (const [k, v] of nextHostAliases.entries()) hostAliasesByName.set(k, v)
         directPairedHosts.clear()
         for (const h of nextDirectPaired.values()) directPairedHosts.add(h)
+        folderWorkspaceByTitle.clear()
+        for (const [k, v] of nextFolderWorkspaceByTitle.entries()) folderWorkspaceByTitle.set(k, v)
 
         latestSnapshot = snap
         if (disposed) return snap
@@ -3039,18 +3125,18 @@ export default function activate(
 
   const handleOpenTasksView = async (): Promise<OpenNeedsYouOutput> => {
     try {
-      const res = await orca.host.call('commands.run', { action: 'view.tasks' })
+      const res = await orca.host.call('commands.run', { action: 'workspace.openBoard' })
       const failed =
         res && typeof res === 'object' &&
         ((res as { ok?: boolean }).ok === false || (res as { ran?: boolean }).ran === false)
       if (!failed) {
-        pushLog('system', 'OPENED ORCA TASKS / NEEDS YOU QUEUE')
-        return { opened: true, mode: 'tasks', detail: 'Opened Orca Tasks / Needs You queue' }
+        pushLog('system', 'OPENED ORCA AGENT DASHBOARD')
+        return { opened: true, mode: 'tasks', detail: 'Opened Orca Agent Dashboard' }
       }
     } catch (err) {
-      orca.log(`commands.run(view.tasks) failed: ${err instanceof Error ? err.message : String(err)}`)
+      orca.log(`commands.run(workspace.openBoard) failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    return { opened: false, mode: 'none', detail: 'Unable to open Orca Tasks queue' }
+    return { opened: false, mode: 'none', detail: 'Unable to open Orca Agent Dashboard' }
   }
 
   const handleOpenNeedsYou = async (input: OpenNeedsYouInput): Promise<OpenNeedsYouOutput> => {
@@ -3081,43 +3167,112 @@ export default function activate(
       if (sess.opened) return sess
     }
 
-    // 2. Try resolving in this Orca window's workspace.list (prefer matching group chat folder, then Bot folder)
+    const snapBot = botName
+      ? (latestSnapshot?.bots || []).find((b) => b.name.toLowerCase() === botName.toLowerCase()) || null
+      : null
+    const lowerChat = chatTitle ? chatTitle.trim().toLowerCase() : ''
+    const resolvedChatWsId =
+      input?.chatWorkspaceId ||
+      (lowerChat
+        ? (folderWorkspaceByTitle.get(`${host}::${lowerChat}`) ||
+            folderWorkspaceByTitle.get(`${host.toLowerCase()}::${lowerChat}`) ||
+            folderWorkspaceByTitle.get(lowerChat) ||
+            null)
+        : null)
+    const resolvedBotWsId = wsId || snapBot?.workspaceId || null
+
     const listRes = await orca.host.call('workspace.list', { includeStatus: false }).catch(() => null)
     const allWorkspaces = (listRes?.workspaces ?? []) as ListedWorkspace[]
-    let matched: ListedWorkspace | null = null
-    if (chatTitle && allWorkspaces.length > 0) {
-      const lowerChat = chatTitle.trim().toLowerCase()
-      matched =
-        allWorkspaces.find(
-          (w) => w.kind === 'folder' && w.name.toLowerCase() === lowerChat && hostMatches(w.hostId, host)
-        ) ||
-        allWorkspaces.find((w) => w.kind === 'folder' && w.name.toLowerCase() === lowerChat) ||
-        null
+
+    // 2. Exact Group Chat Session — workspace.list match OR direct workspace.open for folder:...
+    let matchedChat: ListedWorkspace | null = null
+    if (allWorkspaces.length > 0) {
+      if (resolvedChatWsId) {
+        matchedChat =
+          allWorkspaces.find((w) => w.id === resolvedChatWsId && hostMatches(w.hostId, host)) ||
+          allWorkspaces.find((w) => w.id === resolvedChatWsId) ||
+          null
+      }
+      if (!matchedChat && lowerChat) {
+        matchedChat =
+          allWorkspaces.find(
+            (w) => w.kind === 'folder' && w.name.toLowerCase() === lowerChat && hostMatches(w.hostId, host)
+          ) ||
+          allWorkspaces.find((w) => w.kind === 'folder' && w.name.toLowerCase() === lowerChat) ||
+          null
+      }
     }
-    if (!matched) {
-      matched = findWorkspaceInList(allWorkspaces, wsId, wsPath, botName, null, host)
-    }
-    if (matched) {
+    if (matchedChat) {
       const res = await openResolvedWorkspace(
-        matched.id,
-        matched.name || chatTitle || botName || matched.id,
+        matchedChat.id,
+        matchedChat.name || chatTitle || botName || matchedChat.id,
         host === 'local' ? termId : null
       )
       if (res) return res
     }
+    if (
+      resolvedChatWsId &&
+      resolvedChatWsId !== matchedChat?.id &&
+      resolvedChatWsId.startsWith('folder:')
+    ) {
+      const directChat = await openResolvedWorkspace(
+        resolvedChatWsId,
+        chatTitle || botName || resolvedChatWsId,
+        null
+      )
+      if (directChat) {
+        return {
+          opened: true,
+          mode: 'opened',
+          detail: `Opened ${chatTitle || 'group chat'} in Orca`
+        }
+      }
+    }
 
-    // 3. Seamless fallback to Orca's built-in Tasks / Needs You queue (works across unpaired remote Bots)
-    const tasksRes = await handleOpenTasksView()
-    if (tasksRes.opened) return tasksRes
+    // 3. Exact Bot Session — workspace.list match OR direct workspace.open for folder:...
+    const matchedBot = findWorkspaceInList(allWorkspaces, resolvedBotWsId, wsPath, botName, null, host)
+    if (matchedBot) {
+      const res = await openResolvedWorkspace(
+        matchedBot.id,
+        matchedBot.name || botName || matchedBot.id,
+        host === 'local' ? termId : null
+      )
+      if (res) return res
+    }
+    if (
+      resolvedBotWsId &&
+      resolvedBotWsId !== matchedBot?.id &&
+      resolvedBotWsId !== resolvedChatWsId &&
+      (host === 'local' || resolvedBotWsId.startsWith('folder:'))
+    ) {
+      const directBot = await openResolvedWorkspace(
+        resolvedBotWsId,
+        botName || resolvedBotWsId,
+        host === 'local' ? termId : null
+      )
+      if (directBot) return directBot
+    }
 
-    // 4. Final fallback to handleOpenSession (headless / non-desktop)
-    return handleOpenSession({
-      workspaceId: wsId,
-      workspacePath: wsPath,
-      botName,
-      host,
-      terminalId: termId
-    })
+    // 4. Non-folder session fallback via handleOpenSession
+    const isNonFolderTarget = Boolean(
+      (resolvedBotWsId && !resolvedBotWsId.startsWith('folder:')) ||
+      (!resolvedBotWsId && wsPath)
+    )
+    if (isNonFolderTarget) {
+      const sess = await handleOpenSession({
+        workspaceId: resolvedBotWsId,
+        workspacePath: wsPath,
+        botName,
+        host,
+        terminalId: termId
+      })
+      if (sess.opened) return sess
+    }
+
+    // 5. Orca Agent Dashboard fallback (never GitHub PRs Tasks view)
+    const boardRes = await handleOpenTasksView()
+    if (boardRes.opened) return boardRes
+    return { opened: false, mode: 'none', detail: 'Unable to open session — opening inspector' }
   }
 
   const pendingVideoUploads = new Map<

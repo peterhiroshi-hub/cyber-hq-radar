@@ -1985,7 +1985,7 @@ test('collects needs_you from direct paired control host without HTTP hub relay'
   await worker.deactivate()
 })
 
-test('hq.openNeedsYou opens matching group-chat/Bot folder, focuses permission terminal, falls back to view.tasks, and exposes wall routes', async () => {
+test('hq.openNeedsYou opens matching group-chat/Bot folder, focuses permission terminal, falls back to workspace.openBoard, and exposes wall routes', async () => {
   const openedIds: string[] = []
   const focusedTerms: string[] = []
   const ranCommands: Array<{ action?: string }> = []
@@ -2017,6 +2017,7 @@ test('hq.openNeedsYou opens matching group-chat/Bot folder, focuses permission t
       'workspace.open': (params: unknown) => {
         const id = (params as { workspaceId?: string })?.workspaceId
         if (id) openedIds.push(id)
+        if (id === 'folder:unreachable-remote') return { opened: false }
         return { opened: true }
       },
       'agents.list': { agents: [] },
@@ -2076,25 +2077,27 @@ test('hq.openNeedsYou opens matching group-chat/Bot folder, focuses permission t
   assert.equal(permJump.mode, 'focused')
   assert.equal(focusedTerms[0], 'term_blocked_1')
 
-  // 4. Remote Bot NOT present in local workspace.list -> seamlessly falls back to commands.run({ action: 'view.tasks' })
+  // 4. Remote Bot whose folder:... cannot be opened -> falls back to commands.run({ action: 'workspace.openBoard' })
   const remoteFallback = await worker.request('hq.openNeedsYou', {
     host: 'hub-mac',
     botName: 'Remote Beta Bot',
-    workspaceId: 'folder:remote-beta',
+    workspaceId: 'folder:unreachable-remote',
     chatTitle: 'remote-beta-chat',
     itemNumber: 501,
     kind: 'item'
   })
   assert.equal(remoteFallback.opened, true)
   assert.equal(remoteFallback.mode, 'tasks')
-  assert.equal(remoteFallback.detail, 'Opened Orca Tasks / Needs You queue')
-  assert.equal(ranCommands[0]?.action, 'view.tasks')
+  assert.equal(remoteFallback.detail, 'Opened Orca Agent Dashboard')
+  assert.equal(ranCommands[0]?.action, 'workspace.openBoard')
 
-  // 5. Direct hq.openTasksView invokes commands.run({ action: 'view.tasks' })
+  // 5. Direct hq.openTasksView invokes commands.run({ action: 'workspace.openBoard' })
   const directTasks = await worker.request('hq.openTasksView')
   assert.equal(directTasks.opened, true)
   assert.equal(directTasks.mode, 'tasks')
-  assert.equal(ranCommands[1]?.action, 'view.tasks')
+  assert.equal(directTasks.detail, 'Opened Orca Agent Dashboard')
+  assert.equal(ranCommands[1]?.action, 'workspace.openBoard')
+  assert.equal(ranCommands.some((c) => c.action === 'view.tasks'), false)
 
   // 6. Fullscreen wallboard HTTP routes /api/open-needs-you & /api/open-tasks-view work end-to-end
   const wall = await worker.request('hq.openFullscreenWall')
@@ -3434,4 +3437,241 @@ test('panel.html contract includes connectWallSse, self-healing EventSource.CLOS
   assert.match(panelHtml, /id="wallRetryBtn"/)
   assert.match(panelHtml, /STALE · LAST SWEEP /)
   assert.match(panelHtml, /document\.body\.classList\.toggle\('wall-offline'/)
+})
+
+test('collectHqSnapshot resolves chatWorkspaceId from worktree ps folder rows and hq.openNeedsYou opens remote folder directly before workspace.openBoard', async () => {
+  const openedIds: string[] = []
+  const ranCommands: Array<{ action?: string }> = []
+  let failChatFolder = false
+  let failBotFolder = false
+  let failOpenBoard = false
+
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: { showLocalHost: false } },
+      // Simulate viewing laptop whose workspace.list omits remote Bot/Group folders
+      'workspace.list': { workspaces: [], truncated: false },
+      'workspace.open': (params: unknown) => {
+        const id = (params as { workspaceId?: string })?.workspaceId
+        if (id) openedIds.push(id)
+        if (failChatFolder && id === 'folder:group-alpha-1') return { opened: false }
+        if (failBotFolder && id === 'folder:alpha-del') return { opened: false }
+        return { opened: true }
+      },
+      'agents.list': { agents: [] },
+      'commands.run': (params: unknown) => {
+        ranCommands.push((params || {}) as { action?: string })
+        return failOpenBoard ? { ran: false } : { ran: true }
+      }
+    }
+  })
+
+  const mockCli: CliRunner = async (args) => {
+    const joined = args.join(' ')
+    if (joined === 'environment list --json') {
+      return {
+        environments: [
+          { id: 'env-hub', name: 'hub-mac', endpoints: [{ endpoint: 'wss://100.64.0.2:443' }] }
+        ]
+      }
+    }
+    if (joined === 'bot list --json') return { bots: [] }
+    if (joined === 'bot list --environment hub-mac --json') {
+      return {
+        bots: [
+          { id: 'b-alpha', name: 'Alpha Delivery', agent: 'codex', chats: { count: 4 } }
+        ]
+      }
+    }
+    if (joined.startsWith('worktree ps --environment hub-mac')) {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'folder:alpha-del',
+            hostId: 'local',
+            repo: 'Bots',
+            path: '/Users/hub/.orca/bots/alpha-delivery',
+            bot: 'Alpha Delivery',
+            botHome: true,
+            displayName: 'Alpha Delivery',
+            status: 'active',
+            lastActivityAt: 2000
+          },
+          {
+            worktreeId: 'folder:group-alpha-1',
+            hostId: 'local',
+            repo: 'Bots',
+            path: '/Users/hub/.orca/chats/group-alpha-team',
+            bot: 'Alpha Delivery',
+            botHome: false,
+            displayName: 'Alpha Team',
+            status: 'active',
+            lastActivityAt: 2100
+          },
+          {
+            worktreeId: 'folder:group-beta-2',
+            hostId: 'local',
+            repo: 'Bots',
+            path: '/Users/hub/.orca/chats/group-beta-ops',
+            bot: null,
+            botHome: false,
+            displayName: '',
+            status: 'active',
+            lastActivityAt: 1900
+          }
+        ]
+      }
+    }
+    if (joined.startsWith('bot item list --environment hub-mac')) {
+      return {
+        items: [
+          {
+            uid: 'ny-alpha-1',
+            number: 701,
+            status: 'needs-you',
+            title: 'Approve staging release',
+            question: 'Deploy v2.4 to staging?',
+            chatTitle: 'Alpha Team',
+            updatedAt: 5000
+          },
+          {
+            uid: 'ny-beta-2',
+            number: 702,
+            status: 'needs-you',
+            title: 'Confirm cluster drain',
+            question: 'Drain node-3 now?',
+            chatTitle: 'Beta Ops',
+            updatedAt: 4000
+          }
+        ]
+      }
+    }
+    return { workers: [], worktrees: [], bots: [], items: [] }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, async () => null, undefined, async () => true, async () => null, noopHubRelay),
+    deactivate: main.deactivate
+  }
+  const worker = await mountWorker(mod, { host })
+
+  // 1. collectHqSnapshot resolves chatWorkspaceId from both displayName and normalized group- basename
+  const snap = await worker.request('hq.getSnapshot')
+  assert.equal(snap.needsYou?.length, 2)
+  assert.equal(snap.needsYou?.[0].chatTitle, 'Alpha Team')
+  assert.equal(snap.needsYou?.[0].chatWorkspaceId, 'folder:group-alpha-1')
+  assert.equal(snap.needsYou?.[0].workspaceId, 'folder:alpha-del')
+  assert.equal(snap.needsYou?.[1].chatTitle, 'Beta Ops')
+  assert.equal(snap.needsYou?.[1].chatWorkspaceId, 'folder:group-beta-2')
+
+  // 2. Direct open of remote chatWorkspaceId even when workspace.list is [] (and even if caller omits chatWorkspaceId)
+  const directChat = await worker.request('hq.openNeedsYou', {
+    host: 'hub-mac',
+    botName: 'Alpha Delivery',
+    workspaceId: 'folder:alpha-del',
+    chatTitle: 'Alpha Team',
+    chatWorkspaceId: 'folder:group-alpha-1',
+    itemNumber: 701,
+    kind: 'item'
+  })
+  assert.equal(directChat.opened, true)
+  assert.equal(directChat.mode, 'opened')
+  assert.equal(directChat.detail, 'Opened Alpha Team in Orca')
+  assert.deepEqual(openedIds, ['folder:group-alpha-1'])
+  assert.equal(ranCommands.length, 0)
+
+  // Also works when caller omits chatWorkspaceId (resolved via folderWorkspaceByTitle map)
+  openedIds.length = 0
+  const inferredChat = await worker.request('hq.openNeedsYou', {
+    host: 'hub-mac',
+    botName: 'Alpha Delivery',
+    chatTitle: 'Alpha Team',
+    itemNumber: 701,
+    kind: 'item'
+  })
+  assert.equal(inferredChat.opened, true)
+  assert.equal(inferredChat.mode, 'opened')
+  assert.deepEqual(openedIds, ['folder:group-alpha-1'])
+  assert.equal(ranCommands.length, 0)
+
+  // 3. When chatWorkspaceId fails to open, falls through to Bot's own folder:... BEFORE workspace.openBoard
+  openedIds.length = 0
+  failChatFolder = true
+  const botFallback = await worker.request('hq.openNeedsYou', {
+    host: 'hub-mac',
+    botName: 'Alpha Delivery',
+    workspaceId: 'folder:alpha-del',
+    chatTitle: 'Alpha Team',
+    chatWorkspaceId: 'folder:group-alpha-1',
+    itemNumber: 701,
+    kind: 'item'
+  })
+  assert.equal(botFallback.opened, true)
+  assert.equal(botFallback.mode, 'opened')
+  assert.deepEqual(openedIds, ['folder:group-alpha-1', 'folder:alpha-del'])
+  assert.equal(ranCommands.length, 0)
+
+  // 4. When both chatWorkspaceId and Bot folder:... fail -> falls back to workspace.openBoard (NEVER view.tasks)
+  openedIds.length = 0
+  failBotFolder = true
+  const boardFallback = await worker.request('hq.openNeedsYou', {
+    host: 'hub-mac',
+    botName: 'Alpha Delivery',
+    workspaceId: 'folder:alpha-del',
+    chatTitle: 'Alpha Team',
+    chatWorkspaceId: 'folder:group-alpha-1',
+    itemNumber: 701,
+    kind: 'item'
+  })
+  assert.equal(boardFallback.opened, true)
+  assert.equal(boardFallback.mode, 'tasks')
+  assert.equal(boardFallback.detail, 'Opened Orca Agent Dashboard')
+  assert.deepEqual(openedIds, ['folder:group-alpha-1', 'folder:alpha-del'])
+  assert.deepEqual(ranCommands, [{ action: 'workspace.openBoard' }])
+
+  // Direct hq.openTasksView also calls workspace.openBoard and never view.tasks
+  const directBoard = await worker.request('hq.openTasksView')
+  assert.equal(directBoard.opened, true)
+  assert.equal(directBoard.mode, 'tasks')
+  assert.equal(directBoard.detail, 'Opened Orca Agent Dashboard')
+  assert.equal(ranCommands[1]?.action, 'workspace.openBoard')
+  assert.equal(ranCommands.some((c) => c.action === 'view.tasks'), false)
+
+  // When workspace.openBoard fails too, returns opened:false so panel opens Session Inspector
+  failOpenBoard = true
+  const inspectorFallback = await worker.request('hq.openNeedsYou', {
+    host: 'hub-mac',
+    botName: 'Alpha Delivery',
+    workspaceId: 'folder:alpha-del',
+    chatTitle: 'Alpha Team',
+    chatWorkspaceId: 'folder:group-alpha-1',
+    itemNumber: 701,
+    kind: 'item'
+  })
+  assert.equal(inspectorFallback.opened, false)
+  assert.equal(inspectorFallback.mode, 'none')
+  assert.equal(inspectorFallback.detail, 'Unable to open session — opening inspector')
+  assert.equal(ranCommands.some((c) => c.action === 'view.tasks'), false)
+
+  await worker.deactivate()
+})
+
+test('verifies v0.5.4 panel.html and worker.ts contracts for chatWorkspaceId wiring, inspector fallback, and workspace.openBoard', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+
+  const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url).href)
+  const panelHtml = await fs.readFile(panelPath, 'utf8')
+  assert.match(panelHtml, /data-chat-ws="/)
+  assert.match(panelHtml, /chatWorkspaceId:\s*nyEl\.getAttribute\('data-chat-ws'\)\s*\|\|\s*null/)
+  assert.match(panelHtml, /chatWorkspaceId:\s*nyItem\?\.chatWorkspaceId\s*\|\|\s*null/)
+  assert.match(panelHtml, /chatWorkspaceId:\s*it\.chatWorkspaceId\s*\|\|\s*null/)
+  assert.match(panelHtml, /async function jumpToNeedsYou\(payload, label\)[\s\S]*?openSessionInspector\(/)
+  assert.match(panelHtml, /Opened Orca Agent Dashboard/)
+
+  const workerPath = fileURLToPath(new URL('./worker.ts', import.meta.url).href)
+  const workerSource = await fs.readFile(workerPath, 'utf8')
+  assert.match(workerSource, /action:\s*'workspace\.openBoard'/)
+  assert.equal(workerSource.includes('view.tasks'), false, 'src/worker.ts must never reference view.tasks')
 })

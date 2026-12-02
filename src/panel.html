@@ -1432,7 +1432,7 @@
       </div>
     </div>
     <div class="top-right">
-      <button class="kpi-chip need-btn" id="kpiNeedsChip" title="Items &amp; approvals needing your decision — click to jump"><span class="kl">NEED ME</span><span class="kv" id="kpiNeedsYou">0</span></button>
+      <button class="kpi-chip need-btn" id="kpiNeedsChip" title="Items &amp; approvals needing your decision — click to jump or open Agent Dashboard"><span class="kl">NEED ME</span><span class="kv" id="kpiNeedsYou">0</span></button>
       <span class="kpi-chip"><span class="kl">BOTS</span><span class="kv" id="kpiBots">-</span></span>
       <span class="kpi-chip ok"><span class="kl">NODES</span><span class="kv" id="kpiHosts">-</span></span>
       <span class="kpi-chip hot"><span class="kl">ACTIVE</span><span class="kv" id="kpiActive">-</span></span>
@@ -1957,6 +1957,7 @@
         'data-ws="' + escapeHtml(it.workspaceId || '') + '" ' +
         'data-wpath="' + escapeHtml(it.workspacePath || '') + '" ' +
         'data-chat-title="' + escapeHtml(it.chatTitle || '') + '" ' +
+        'data-chat-ws="' + escapeHtml(it.chatWorkspaceId || '') + '" ' +
         'data-term="' + escapeHtml(it.terminalId || '') + '" ' +
         'data-num="' + escapeHtml(it.number != null ? String(it.number) : '') + '" ' +
         'data-kind="' + escapeHtml(it.kind || 'item') + '" ' +
@@ -1973,7 +1974,7 @@
     needsYouBar.innerHTML =
       '<div class="ny-head">' +
         '<span class="ny-tag">● ACTION REQUIRED (' + list.length + ')</span>' +
-        '<button class="ny-queue-btn" id="nyQueueBtn" title="Open Orca Tasks / Needs You queue">OPEN QUEUE ↗</button>' +
+        '<button class="ny-queue-btn" id="nyQueueBtn" title="Open Orca Agent Dashboard">OPEN DASHBOARD ↗</button>' +
       '</div>' +
       '<div class="ny-pills">' + pillsHtml + '</div>';
   }
@@ -2392,19 +2393,37 @@
     showToast('JUMPING → ' + String(label || 'Needs You').slice(0, 26) + '...');
     try {
       const res = await apiRequest('hq.openNeedsYou', payload);
-      showToast(res?.opened ? ('✓ ' + (res.detail || 'Opened')) : ('! ' + (res?.detail || 'Unable to jump')));
+      if (res?.opened) {
+        showToast('✓ ' + (res.detail || 'Opened'));
+      } else {
+        showToast('ⓘ ' + (res?.detail || 'Opening inspector'));
+        const matchedBot = payload?.botName
+          ? (snap?.bots || []).find((b) => b.name === payload.botName) || null
+          : null;
+        void openSessionInspector({
+          kind: payload?.kind === 'permission' ? 'worker' : 'bot',
+          host: payload?.host || matchedBot?.botHost || 'local',
+          workspaceId: payload?.workspaceId || matchedBot?.workspaceId || null,
+          workspacePath: payload?.workspacePath || matchedBot?.workspacePath || null,
+          terminalId: payload?.terminalId || null,
+          botName: payload?.botName || null,
+          title: payload?.chatTitle || payload?.botName || label || 'Needs You',
+          state: matchedBot?.state || null,
+          agent: matchedBot?.agent || null
+        }, null);
+      }
     } catch {
       showToast(wallErrToast('! Jump failed'));
     }
   }
 
   async function jumpToTasksQueue() {
-    showToast('OPENING → Orca Tasks / Needs You queue...');
+    showToast('OPENING → Orca Agent Dashboard...');
     try {
       const res = await apiRequest('hq.openTasksView');
-      showToast(res?.opened ? ('✓ ' + (res.detail || 'Opened Orca Tasks / Needs You queue')) : ('! ' + (res?.detail || 'Unable to open Tasks queue')));
+      showToast(res?.opened ? ('✓ ' + (res.detail || 'Opened Orca Agent Dashboard')) : ('! ' + (res?.detail || 'Unable to open Agent Dashboard')));
     } catch {
-      showToast(wallErrToast('! Failed to open Tasks queue'));
+      showToast(wallErrToast('! Failed to open Agent Dashboard'));
     }
   }
 
@@ -2419,6 +2438,7 @@
           workspaceId: it.workspaceId || null,
           workspacePath: it.workspacePath || null,
           chatTitle: it.chatTitle || null,
+          chatWorkspaceId: it.chatWorkspaceId || null,
           terminalId: it.terminalId || null,
           itemNumber: it.number ?? null,
           kind: it.kind || 'item'
@@ -2534,7 +2554,7 @@
         '</div>';
     }
     if (siFooter) {
-      siFooter.innerHTML = '<button type="button" class="si-btn amber" data-si-action="tasks">OPEN ORCA TASKS ↗</button>';
+      siFooter.innerHTML = '<button type="button" class="si-btn amber" data-si-action="tasks">OPEN AGENT DASHBOARD ↗</button>';
     }
   }
 
@@ -2608,7 +2628,7 @@
 
     siCurrentCliHint = res.cliHint || null;
     const isLive = res.kind !== 'bot' && res.reason !== 'archived_worktree';
-    let footerHtml = '<button type="button" class="si-btn amber" data-si-action="tasks">OPEN ORCA TASKS ↗</button>';
+    let footerHtml = '<button type="button" class="si-btn amber" data-si-action="tasks">OPEN AGENT DASHBOARD ↗</button>';
     if (isLive && siCurrentRetryPayload) {
       footerHtml += '<button type="button" class="si-btn emerald" data-si-action="retry">RETRY JUMP ↗</button>';
     }
@@ -2794,6 +2814,7 @@
         workspaceId: nyEl.getAttribute('data-ws') || null,
         workspacePath: nyEl.getAttribute('data-wpath') || null,
         chatTitle: nyEl.getAttribute('data-chat-title') || null,
+        chatWorkspaceId: nyEl.getAttribute('data-chat-ws') || null,
         terminalId: nyEl.getAttribute('data-term') || null,
         itemNumber: numRaw ? Number(numRaw) : null,
         kind: nyEl.getAttribute('data-kind') || 'item'
@@ -2834,6 +2855,7 @@
           workspaceId: nyItem?.workspaceId || ws,
           workspacePath: nyItem?.workspacePath || wpath,
           chatTitle: nyItem?.chatTitle || null,
+          chatWorkspaceId: nyItem?.chatWorkspaceId || null,
           terminalId: nyItem?.terminalId || null,
           itemNumber: nyItem?.number ?? null,
           kind: nyItem?.kind || 'item'
