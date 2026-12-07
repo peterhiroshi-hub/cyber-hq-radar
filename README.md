@@ -49,6 +49,11 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 
 ## Release Highlights
 
+- **v0.6.4 — 100vh Zero-Page-Scroll Cockpit, Smart Signal Folding & Adaptive 2-Col Host Grid**:
+  - Added an instant `FIT 1080P` / `FULL VIEW` toggle (`#densityToggleBtn`, `[D]` hotkey, persisted in `localStorage` under `hqRadarDensityMode`, defaulting to `'compact'`) while keeping `[Filter...] | FIT 1080P | MATRIX ON | SFX OFF` on a single desktop horizontal row.
+  - Locked desktop (`>= 960px`) `FIT 1080P` mode to `100vh` (`overflow-y: hidden`) with independent cyan-scrollbar bay scrolling (`BOT BRAINS`, `HOSTS`, `OPS FEED`, `ALERT DESK`) so the Topbar, Tactical Bar, Engine Mix, Action Required, Center Radar, and Bottom Telemetry Ticker remain anchored in one 1080p screen even for large 22+ Bot / 5+ Host / 20+ Worker fleets.
+  - Added signal-first folding and compression in `FIT 1080P` mode: idle Bot summaries collapse cleanly (retaining tooltips & Inspector details while keeping working/alert Bots at 2 lines), completed/idle workers collapse behind stateful `.hw-done-toggle` buttons, `0W` non-GPU standby hosts compact into horizontal micro-gauge strips, and `>= 1440px` hosts arrange into an adaptive 2-column grid (`.host-wide` with 2-col internal workers vs `.host-half` with zero orphan holes).
+  - Upgraded `#meshCanvas` with viewport-centered radar `cy` + oscilloscope positioning, rAF-throttled independent-scroll conduit endpoint clamping/skipping, and strict `.deck-grid` vertical canvas clipping so curves never leak onto surrounding HUD chrome.
 - **v0.6.3 — Balanced Right Host Lane, Expanded Center Mesh Corridor, Cyberpunk × Matrix Rain & Instant Hotkeys**:
   - Rebalanced `.deck-grid` proportions across `>= 1440px` (`24% / 32.6% / 41.5%` at `1920px`, with an `840px` Right Host cap on `2560px` ultrawide displays), `960px–1439px` (`29.5% / 23.7% / 44.1%` at `1180px`), and `< 960px` wallboard fallback while keeping `320px` single-column rendering overflow-free.
   - Replaced floating motes in `#meshCanvas` and the `1080p` cinema exporter with a zero-`shadowBlur` Matrix Phosphor Digital Rain engine (`0xFF71–0xFF9D` katakana + hex + cyber glyphs) featuring spatial corridor zoning, active-worker cyan/magenta packet glitches, and `prefers-reduced-motion` static snapshot support.

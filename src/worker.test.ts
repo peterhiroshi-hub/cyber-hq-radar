@@ -5168,7 +5168,13 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
         `
       })
 
-      const inspectViewport = async (width: number, height: number, wall = false) => {
+      const inspectViewport = async (width: number, height: number, wall = false, densityMode?: 'compact' | 'full') => {
+        if (densityMode) {
+          await cdp('Runtime.evaluate', {
+            expression: `window.localStorage?.setItem('hqRadarDensityMode', ${JSON.stringify(densityMode)})`,
+            returnByValue: true
+          }).catch(() => {})
+        }
         await cdp('Emulation.setDeviceMetricsOverride', {
           width,
           height,
@@ -5178,209 +5184,220 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
         await cdp('Page.navigate', {
           url: wall ? `${baseUrl}/?wall=1&token=test-tok` : `${baseUrl}/`
         })
-        // Wait until worker slots render
+        // Wait until host pods & live worker slots render
         for (let i = 0; i < 40; i++) {
           const check = await cdp('Runtime.evaluate', {
-            expression: `document.querySelectorAll('.worker-slot').length`,
+            expression: `(() => ({ hosts: document.querySelectorAll('.host-pod').length, workers: document.querySelectorAll('.worker-slot').length }))()`,
             returnByValue: true
           })
-          const cnt = Number((check.result as { value?: number })?.value || 0)
-          if (cnt >= 6) break
+          const val = (check.result as { value?: { hosts?: number; workers?: number } })?.value
+          if ((val?.hosts || 0) >= 2 && (val?.workers || 0) >= 4) break
           await new Promise((r) => setTimeout(r, 50))
         }
         await new Promise((r) => setTimeout(r, 120))
 
-        const evalRes = await cdp('Runtime.evaluate', {
-          returnByValue: true,
-          expression: `(() => {
-            const rect = (el) => {
-              if (!el) return null;
-              const r = el.getBoundingClientRect();
-              return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
-            };
-            const overlaps = (a, b) => {
-              if (!a || !b) return false;
-              return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
-            };
-            const deckStage = document.getElementById('deckStage');
-            const deckGrid = document.getElementById('deckGrid');
-            const brainBay = document.getElementById('brainBay');
-            const meshLane = document.querySelector('.mesh-lane');
-            const commandBay = document.getElementById('commandBay');
-            const botTask = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .bot-task');
-            const botTaskStyle = botTask ? getComputedStyle(botTask) : null;
-            const localHostCard = document.querySelector('.host-pod[data-host-pod="local"]');
-            const localHostWorkers = localHostCard ? localHostCard.querySelectorAll('.worker-slot').length : 0;
+        const collectMetrics = async () => {
+          const evalRes = await cdp('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `(() => {
+              const rect = (el) => {
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+              };
+              const overlaps = (a, b) => {
+                if (!a || !b) return false;
+                return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+              };
+              const deckStage = document.getElementById('deckStage');
+              const deckGrid = document.getElementById('deckGrid');
+              const brainBay = document.getElementById('brainBay');
+              const meshLane = document.querySelector('.mesh-lane');
+              const commandBay = document.getElementById('commandBay');
+              const botTask = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .bot-task');
+              const botTaskStyle = botTask ? getComputedStyle(botTask) : null;
+              const localHostCard = document.querySelector('.host-pod[data-host-pod="local"]');
+              const localHostWorkers = localHostCard ? localHostCard.querySelectorAll('.worker-slot').length : 0;
+              const localDoneToggle = localHostCard ? localHostCard.querySelector('.hw-done-toggle') : null;
 
-            const stallPills = [...document.querySelectorAll('.pill.stall')].map((el) => ({
-              text: el.textContent,
-              rects: el.getClientRects().length,
-              height: el.getBoundingClientRect().height
-            }));
-            const allPills = [...document.querySelectorAll('.pill, .sat-pill, .agent-badge, .route-tag, .prog-badge, .host-role-chip, .sq-hdr-pill')].map((el) => ({
-              cls: el.className,
-              text: el.textContent,
-              height: el.getBoundingClientRect().height
-            }));
+              const stallPills = [...document.querySelectorAll('.pill.stall')].map((el) => ({
+                text: el.textContent,
+                rects: el.getClientRects().length,
+                height: el.getBoundingClientRect().height
+              }));
+              const allPills = [...document.querySelectorAll('.pill, .sat-pill, .agent-badge, .route-tag, .prog-badge, .host-role-chip, .sq-hdr-pill')].map((el) => ({
+                cls: el.className,
+                text: el.textContent,
+                height: el.getBoundingClientRect().height
+              }));
 
-            const overflowErrors = [];
-            for (const sel of ['.host-header', '.host-pod', '.worker-slot', '.bot-node', '.host-hdr', '.host-meta', '.gauge']) {
-              for (const el of document.querySelectorAll(sel)) {
-                if (el.scrollWidth > el.clientWidth + 1) {
-                  overflowErrors.push(sel + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
-                }
-                const hostPod = el.closest('.host-pod');
-                if (hostPod && el.getBoundingClientRect().right > hostPod.getBoundingClientRect().right + 1) {
-                  overflowErrors.push(sel + ' right(' + el.getBoundingClientRect().right + ') > hostPod.right(' + hostPod.getBoundingClientRect().right + ')');
-                }
-              }
-            }
-
-            const searchRect = rect(document.getElementById('hqSearchInput'));
-            const matrixBtnRect = rect(document.getElementById('matrixToggleBtn'));
-            const sfxBtnRect = rect(document.getElementById('sfxToggleBtn'));
-
-            const slotOverlaps = [];
-            for (const slot of document.querySelectorAll('.worker-slot')) {
-              const parts = [
-                { name: 'ws-title', r: rect(slot.querySelector('.ws-title')) },
-                { name: 'pill-state', r: rect(slot.querySelector('.ws-badges .pill:not(.stall)')) },
-                { name: 'pill-stall', r: rect(slot.querySelector('.ws-badges .pill.stall')) },
-                { name: 'ws-via', r: rect(slot.querySelector('.ws-via')) },
-                { name: 'agent-badge', r: rect(slot.querySelector('.agent-badge')) },
-                { name: 'ws-inspect', r: rect(slot.querySelector('.ws-inspect')) },
-                { name: 'ws-jump', r: rect(slot.querySelector('.ws-jump')) }
-              ].filter((p) => p.r && p.r.width > 0 && p.r.height > 0);
-              for (let i = 0; i < parts.length; i++) {
-                for (let j = i + 1; j < parts.length; j++) {
-                  if (overlaps(parts[i].r, parts[j].r)) {
-                    slotOverlaps.push(parts[i].name + ' overlaps ' + parts[j].name);
+              const overflowErrors = [];
+              for (const sel of ['.host-header', '.host-pod', '.worker-slot', '.bot-node', '.host-hdr', '.host-meta', '.gauge']) {
+                for (const el of document.querySelectorAll(sel)) {
+                  if (el.scrollWidth > el.clientWidth + 1) {
+                    overflowErrors.push(sel + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+                  }
+                  const hostPod = el.closest('.host-pod');
+                  if (hostPod && el.getBoundingClientRect().right > hostPod.getBoundingClientRect().right + 1) {
+                    overflowErrors.push(sel + ' right(' + el.getBoundingClientRect().right + ') > hostPod.right(' + hostPod.getBoundingClientRect().right + ')');
                   }
                 }
               }
-            }
 
-            return {
-              innerWidth: window.innerWidth,
-              docScrollWidth: document.documentElement.scrollWidth,
-              gridWidth: deckGrid ? deckGrid.clientWidth : 0,
-              gridScrollWidth: deckGrid ? deckGrid.scrollWidth : 0,
-              deckStageRect: rect(deckStage),
-              gridRect: rect(deckGrid),
-              brainRect: rect(brainBay),
-              meshRect: rect(meshLane),
-              commandRect: rect(commandBay),
-              tacBarSingleRow: Boolean(
-                searchRect && matrixBtnRect && sfxBtnRect &&
-                Math.abs(searchRect.top - matrixBtnRect.top) <= 8 &&
-                Math.abs(matrixBtnRect.top - sfxBtnRect.top) <= 8
-              ),
-              localHostWorkers,
-              botTaskClamp: botTaskStyle ? botTaskStyle.webkitLineClamp : null,
-              botTaskHeight: botTask ? botTask.getBoundingClientRect().height : 0,
-              botTaskLineHeight: botTaskStyle ? parseFloat(botTaskStyle.lineHeight) : 0,
-              stallPills,
-              tallPills: allPills.filter((p) => p.height > 24),
-              overflowErrors,
-              slotOverlaps
-            };
-          })()`
-        })
-        const evalTabsRes = await cdp('Runtime.evaluate', {
-          returnByValue: true,
-          expression: `(() => {
-            const feedTab = document.querySelector('[data-cmd-tab="feed"]');
-            const alertTab = document.querySelector('[data-cmd-tab="alerts"]');
-            const jobsTab = document.querySelector('[data-cmd-tab="jobs"]');
+              const searchRect = rect(document.getElementById('hqSearchInput'));
+              const densityBtnRect = rect(document.getElementById('densityToggleBtn'));
+              const matrixBtnRect = rect(document.getElementById('matrixToggleBtn'));
+              const sfxBtnRect = rect(document.getElementById('sfxToggleBtn'));
 
-            feedTab.click();
-            const feedList = document.getElementById('opsFeedView');
-            const feedItems = [...feedList.querySelectorAll('.feed-item')];
-            const minFeedHeight = feedItems.reduce((m, el) => Math.min(m, el.getBoundingClientRect().height), Infinity);
-            const feedOverflowErrors = [];
-            if (feedList.scrollWidth > feedList.clientWidth + 1) {
-              feedOverflowErrors.push('opsFeedView scrollWidth(' + feedList.scrollWidth + ') > clientWidth(' + feedList.clientWidth + ')');
-            }
-            for (const el of feedList.querySelectorAll('.feed-item, .feed-msg')) {
-              if (el.scrollWidth > el.clientWidth + 1) {
-                feedOverflowErrors.push(el.className + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+              const slotOverlaps = [];
+              for (const slot of document.querySelectorAll('.worker-slot')) {
+                const parts = [
+                  { name: 'ws-title', r: rect(slot.querySelector('.ws-title')) },
+                  { name: 'pill-state', r: rect(slot.querySelector('.ws-badges .pill:not(.stall)')) },
+                  { name: 'pill-stall', r: rect(slot.querySelector('.ws-badges .pill.stall')) },
+                  { name: 'ws-via', r: rect(slot.querySelector('.ws-via')) },
+                  { name: 'agent-badge', r: rect(slot.querySelector('.agent-badge')) },
+                  { name: 'ws-inspect', r: rect(slot.querySelector('.ws-inspect')) },
+                  { name: 'ws-jump', r: rect(slot.querySelector('.ws-jump')) }
+                ].filter((p) => p.r && p.r.width > 0 && p.r.height > 0);
+                for (let i = 0; i < parts.length; i++) {
+                  for (let j = i + 1; j < parts.length; j++) {
+                    if (overlaps(parts[i].r, parts[j].r)) {
+                      slotOverlaps.push(parts[i].name + ' overlaps ' + parts[j].name);
+                    }
+                  }
+                }
               }
-            }
-            const feedScrollable = feedList.scrollHeight > feedList.clientHeight;
 
-            alertTab.click();
-            const alertList = document.getElementById('alertDeskView');
-            const alertCards = [...alertList.querySelectorAll('.alert-card')];
-            const alertOverflowErrors = [];
-            if (alertList.scrollWidth > alertList.clientWidth + 1) {
-              alertOverflowErrors.push('alertDeskView scrollWidth(' + alertList.scrollWidth + ') > clientWidth(' + alertList.clientWidth + ')');
-            }
-            for (const el of alertList.querySelectorAll('.alert-card, .alert-title, .alert-top, .alert-sub')) {
-              if (el.scrollWidth > el.clientWidth + 1) {
-                alertOverflowErrors.push(el.className + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
-              }
-              const card = el.closest('.alert-card');
-              if (card && el.getBoundingClientRect().right > card.getBoundingClientRect().right + 1) {
-                alertOverflowErrors.push(el.className + ' right > card.right');
-              }
-            }
-            const alertButtons = [...alertList.querySelectorAll('.alert-btn')];
-            const crushedButtons = [];
-            for (const btn of alertButtons) {
-              const r = btn.getBoundingClientRect();
-              const cardR = btn.closest('.alert-card').getBoundingClientRect();
-              if (r.height < 20 || r.width < 20) crushedButtons.push(btn.textContent + ' size=' + r.width + 'x' + r.height);
-              if (r.bottom > cardR.bottom + 1 || r.right > cardR.right + 1) crushedButtons.push(btn.textContent + ' clipped in card');
-            }
-            const alertScrollable = alertList.scrollHeight > alertList.clientHeight;
+              return {
+                innerWidth: window.innerWidth,
+                docScrollWidth: document.documentElement.scrollWidth,
+                gridWidth: deckGrid ? deckGrid.clientWidth : 0,
+                gridScrollWidth: deckGrid ? deckGrid.scrollWidth : 0,
+                deckStageRect: rect(deckStage),
+                gridRect: rect(deckGrid),
+                brainRect: rect(brainBay),
+                meshRect: rect(meshLane),
+                commandRect: rect(commandBay),
+                isDensityCompact: document.body.classList.contains('density-compact'),
+                localDoneToggleText: localDoneToggle ? localDoneToggle.textContent : null,
+                tacBarSingleRow: Boolean(
+                  searchRect && densityBtnRect && matrixBtnRect && sfxBtnRect &&
+                  Math.abs(searchRect.top - densityBtnRect.top) <= 8 &&
+                  Math.abs(searchRect.top - matrixBtnRect.top) <= 8 &&
+                  Math.abs(matrixBtnRect.top - sfxBtnRect.top) <= 8
+                ),
+                localHostWorkers,
+                botTaskClamp: botTaskStyle ? botTaskStyle.webkitLineClamp : null,
+                botTaskHeight: botTask ? botTask.getBoundingClientRect().height : 0,
+                botTaskLineHeight: botTaskStyle ? parseFloat(botTaskStyle.lineHeight) : 0,
+                stallPills,
+                tallPills: allPills.filter((p) => p.height > 24),
+                overflowErrors,
+                slotOverlaps
+              };
+            })()`
+          })
+          const evalTabsRes = await cdp('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `(() => {
+              const feedTab = document.querySelector('[data-cmd-tab="feed"]');
+              const alertTab = document.querySelector('[data-cmd-tab="alerts"]');
+              const jobsTab = document.querySelector('[data-cmd-tab="jobs"]');
 
-            jobsTab.click();
-            return {
-              feedCount: feedItems.length,
-              minFeedHeight,
-              feedScrollable,
-              feedOverflowErrors,
-              alertCount: alertCards.length,
-              alertButtonCount: alertButtons.length,
-              crushedButtons,
-              alertScrollable,
-              alertOverflowErrors
-            };
-          })()`
-        })
-        const tabs = (evalTabsRes.result as { value: Record<string, unknown> }).value as {
-          feedCount: number
-          minFeedHeight: number
-          feedScrollable: boolean
-          feedOverflowErrors: string[]
-          alertCount: number
-          alertButtonCount: number
-          crushedButtons: string[]
-          alertScrollable: boolean
-          alertOverflowErrors: string[]
+              feedTab.click();
+              const feedList = document.getElementById('opsFeedView');
+              const feedItems = [...feedList.querySelectorAll('.feed-item')];
+              const minFeedHeight = feedItems.reduce((m, el) => Math.min(m, el.getBoundingClientRect().height), Infinity);
+              const feedOverflowErrors = [];
+              if (feedList.scrollWidth > feedList.clientWidth + 1) {
+                feedOverflowErrors.push('opsFeedView scrollWidth(' + feedList.scrollWidth + ') > clientWidth(' + feedList.clientWidth + ')');
+              }
+              for (const el of feedList.querySelectorAll('.feed-item, .feed-msg')) {
+                if (el.scrollWidth > el.clientWidth + 1) {
+                  feedOverflowErrors.push(el.className + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+                }
+              }
+              const feedScrollable = feedList.scrollHeight > feedList.clientHeight;
+
+              alertTab.click();
+              const alertList = document.getElementById('alertDeskView');
+              const alertCards = [...alertList.querySelectorAll('.alert-card')];
+              const alertOverflowErrors = [];
+              if (alertList.scrollWidth > alertList.clientWidth + 1) {
+                alertOverflowErrors.push('alertDeskView scrollWidth(' + alertList.scrollWidth + ') > clientWidth(' + alertList.clientWidth + ')');
+              }
+              for (const el of alertList.querySelectorAll('.alert-card, .alert-title, .alert-top, .alert-sub')) {
+                if (el.scrollWidth > el.clientWidth + 1) {
+                  alertOverflowErrors.push(el.className + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+                }
+                const card = el.closest('.alert-card');
+                if (card && el.getBoundingClientRect().right > card.getBoundingClientRect().right + 1) {
+                  alertOverflowErrors.push(el.className + ' right > card.right');
+                }
+              }
+              const alertButtons = [...alertList.querySelectorAll('.alert-btn')];
+              const crushedButtons = [];
+              for (const btn of alertButtons) {
+                const r = btn.getBoundingClientRect();
+                const cardR = btn.closest('.alert-card').getBoundingClientRect();
+                if (r.height < 20 || r.width < 20) crushedButtons.push(btn.textContent + ' size=' + r.width + 'x' + r.height);
+                if (r.bottom > cardR.bottom + 1 || r.right > cardR.right + 1) crushedButtons.push(btn.textContent + ' clipped in card');
+              }
+              const alertScrollable = alertList.scrollHeight > alertList.clientHeight;
+
+              jobsTab.click();
+              return {
+                feedCount: feedItems.length,
+                minFeedHeight,
+                feedScrollable,
+                feedOverflowErrors,
+                alertCount: alertCards.length,
+                alertButtonCount: alertButtons.length,
+                crushedButtons,
+                alertScrollable,
+                alertOverflowErrors
+              };
+            })()`
+          })
+          const tabs = (evalTabsRes.result as { value: Record<string, unknown> }).value as {
+            feedCount: number
+            minFeedHeight: number
+            feedScrollable: boolean
+            feedOverflowErrors: string[]
+            alertCount: number
+            alertButtonCount: number
+            crushedButtons: string[]
+            alertScrollable: boolean
+            alertOverflowErrors: string[]
+          }
+          const jobs = (evalRes.result as { value: Record<string, unknown> }).value as {
+            innerWidth: number
+            docScrollWidth: number
+            gridWidth: number
+            gridScrollWidth: number
+            deckStageRect: { left: number; right: number; width: number }
+            gridRect: { left: number; right: number; width: number }
+            brainRect: { left: number; right: number; width: number }
+            meshRect: { left: number; right: number; width: number }
+            commandRect: { left: number; right: number; width: number }
+            isDensityCompact: boolean
+            localDoneToggleText: string | null
+            tacBarSingleRow: boolean
+            localHostWorkers: number
+            botTaskClamp: string | null
+            botTaskHeight: number
+            botTaskLineHeight: number
+            stallPills: Array<{ text: string; rects: number; height: number }>
+            tallPills: Array<{ cls: string; text: string; height: number }>
+            overflowErrors: string[]
+            slotOverlaps: string[]
+          }
+          return { ...jobs, tabs }
         }
 
-        const jobs = (evalRes.result as { value: Record<string, unknown> }).value as {
-          innerWidth: number
-          docScrollWidth: number
-          gridWidth: number
-          gridScrollWidth: number
-          deckStageRect: { left: number; right: number; width: number }
-          gridRect: { left: number; right: number; width: number }
-          brainRect: { left: number; right: number; width: number }
-          meshRect: { left: number; right: number; width: number }
-          commandRect: { left: number; right: number; width: number }
-          tacBarSingleRow: boolean
-          localHostWorkers: number
-          botTaskClamp: string | null
-          botTaskHeight: number
-          botTaskLineHeight: number
-          stallPills: Array<{ text: string; rects: number; height: number }>
-          tallPills: Array<{ cls: string; text: string; height: number }>
-          overflowErrors: string[]
-          slotOverlaps: string[]
-        }
-        return { ...jobs, tabs }
+        const initialMetrics = await collectMetrics()
+        return { ...initialMetrics, collectMetrics }
       }
 
       const assertTabsHealthy = (m: Awaited<ReturnType<typeof inspectViewport>>, label: string) => {
@@ -5396,26 +5413,61 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
         assert.deepEqual(m.tabs.alertOverflowErrors, [], `${label}: Alert Desk zero horizontal overflow / wrapping`)
       }
 
-      // 1. 1920px Desktop (normal mode + wall-mode)
+      // 1. 1920px Desktop (normal mode + wall-mode): test BOTH FIT 1080P default and FULL VIEW toggle
       for (const isWall of [false, true]) {
-        const m1920 = await inspectViewport(1920, 1080, isWall)
-        assert.ok(m1920.brainRect.width >= 380 && m1920.brainRect.width <= 480, `1920px (wall=${isWall}) brainBay width=${m1920.brainRect.width} must be in [380, 480]`)
-        assert.ok(m1920.commandRect.width >= 760 && m1920.commandRect.width <= 840, `1920px (wall=${isWall}) commandBay width=${m1920.commandRect.width} must be in [760, 840]`)
-        assert.ok(m1920.meshRect.width >= 580, `1920px (wall=${isWall}) meshLane width=${m1920.meshRect.width} must be >= 580px`)
-        assert.ok(m1920.commandRect.width > m1920.meshRect.width, `1920px (wall=${isWall}) Hosts must be wider than mesh`)
-        assert.ok(m1920.commandRect.right <= m1920.deckStageRect.right + 1, `1920px (wall=${isWall}) commandBay right must stay inside deckStage`)
-        assert.equal(m1920.tacBarSingleRow, true, `1920px (wall=${isWall}) .tac-right controls must stay on one single row`)
-        assert.ok(m1920.docScrollWidth <= m1920.innerWidth + 1, `1920px (wall=${isWall}) zero doc horizontal overflow`)
-        assert.ok(m1920.gridScrollWidth <= m1920.gridWidth + 1, `1920px (wall=${isWall}) zero grid horizontal overflow`)
-        assert.equal(m1920.localHostWorkers, 5, 'All 5 local host workers must render')
-        assert.deepEqual(m1920.overflowErrors, [], `1920px (wall=${isWall}) overflowErrors`)
-        assert.deepEqual(m1920.slotOverlaps, [], `1920px (wall=${isWall}) slotOverlaps`)
-        assert.deepEqual(m1920.tallPills, [], `1920px (wall=${isWall}) tallPills`)
-        if (!isWall) assertTabsHealthy(m1920, '1920px')
+        const m1920Compact = await inspectViewport(1920, 1080, isWall, 'compact')
+        assert.equal(m1920Compact.isDensityCompact, true, `1920px (wall=${isWall}) must default to FIT 1080P (density-compact)`)
+        assert.equal(m1920Compact.localHostWorkers, 3, `1920px (wall=${isWall}) FIT 1080P must show 3 live workers on local host`)
+        assert.match(m1920Compact.localDoneToggleText || '', /2 COMPLETED \/ IDLE/)
+        assert.ok(m1920Compact.brainRect.width >= 380 && m1920Compact.brainRect.width <= 480, `1920px (wall=${isWall}) brainBay width=${m1920Compact.brainRect.width} must be in [380, 480]`)
+        assert.ok(m1920Compact.commandRect.width >= 760 && m1920Compact.commandRect.width <= 840, `1920px (wall=${isWall}) commandBay width=${m1920Compact.commandRect.width} must be in [760, 840]`)
+        assert.ok(m1920Compact.meshRect.width >= 580, `1920px (wall=${isWall}) meshLane width=${m1920Compact.meshRect.width} must be >= 580px`)
+        assert.ok(m1920Compact.commandRect.width > m1920Compact.meshRect.width, `1920px (wall=${isWall}) Hosts must be wider than mesh`)
+        assert.ok(m1920Compact.commandRect.right <= m1920Compact.deckStageRect.right + 1, `1920px (wall=${isWall}) commandBay right must stay inside deckStage`)
+        assert.equal(m1920Compact.tacBarSingleRow, true, `1920px (wall=${isWall}) .tac-right controls must stay on one single row`)
+        assert.ok(m1920Compact.docScrollWidth <= m1920Compact.innerWidth + 1, `1920px (wall=${isWall}) zero doc horizontal overflow`)
+        assert.ok(m1920Compact.gridScrollWidth <= m1920Compact.gridWidth + 1, `1920px (wall=${isWall}) zero grid horizontal overflow`)
+        assert.deepEqual(m1920Compact.overflowErrors, [], `1920px (wall=${isWall}) compact overflowErrors`)
+        assert.deepEqual(m1920Compact.slotOverlaps, [], `1920px (wall=${isWall}) compact slotOverlaps`)
+        assert.deepEqual(m1920Compact.tallPills, [], `1920px (wall=${isWall}) compact tallPills`)
+        if (!isWall) assertTabsHealthy(m1920Compact, '1920px compact')
+
+        // Interactive .hw-done-toggle expand -> 5 workers, fold -> 3 workers (without toggling Host Spotlight)
+        const toggleCheck = await cdp('Runtime.evaluate', {
+          returnByValue: true,
+          expression: `(() => {
+            const btn1 = document.querySelector('.host-pod[data-host-pod="local"] .hw-done-toggle');
+            btn1?.click();
+            const expandedCnt = document.querySelectorAll('.host-pod[data-host-pod="local"] .worker-slot').length;
+            const spotAfterExpand = Boolean(document.querySelector('.host-pod[data-host-pod="local"]')?.classList.contains('hi'));
+            const btn2 = document.querySelector('.host-pod[data-host-pod="local"] .hw-done-toggle');
+            btn2?.click();
+            const foldedCnt = document.querySelectorAll('.host-pod[data-host-pod="local"] .worker-slot').length;
+            return { expandedCnt, spotAfterExpand, foldedCnt };
+          })()`
+        })
+        const tv = (toggleCheck.result as { value: { expandedCnt: number; spotAfterExpand: boolean; foldedCnt: number } }).value
+        assert.equal(tv.expandedCnt, 5, 'Clicking .hw-done-toggle must reveal all 5 local workers')
+        assert.equal(tv.spotAfterExpand, false, 'Clicking .hw-done-toggle must not toggle Host Spotlight')
+        assert.equal(tv.foldedCnt, 3, 'Clicking .hw-done-toggle again must fold back to 3 live workers')
+
+        // Press 'd' to toggle into FULL VIEW -> all 5 local workers render immediately
+        await cdp('Runtime.evaluate', {
+          returnByValue: true,
+          expression: `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }))`
+        })
+        const m1920 = await m1920Compact.collectMetrics()
+        assert.equal(m1920.isDensityCompact, false, `1920px (wall=${isWall}) key 'd' must switch to FULL VIEW`)
+        assert.equal(m1920.localHostWorkers, 5, 'All 5 local host workers must render immediately in FULL VIEW')
+        assert.equal(m1920.tacBarSingleRow, true, `1920px FULL VIEW (wall=${isWall}) .tac-right controls must stay on one single row`)
+        assert.deepEqual(m1920.overflowErrors, [], `1920px FULL VIEW (wall=${isWall}) overflowErrors`)
+        assert.deepEqual(m1920.slotOverlaps, [], `1920px FULL VIEW (wall=${isWall}) slotOverlaps`)
+        assert.deepEqual(m1920.tallPills, [], `1920px FULL VIEW (wall=${isWall}) tallPills`)
+        if (!isWall) assertTabsHealthy(m1920, '1920px full')
       }
 
       // 1b. 2560x1080 Ultrawide Wallboard (Right Host lane capped at <= 845px)
-      const m2560 = await inspectViewport(2560, 1080, true)
+      const m2560 = await inspectViewport(2560, 1080, true, 'full')
       assert.ok(m2560.brainRect.width >= 380 && m2560.brainRect.width <= 480, `2560px (wall=true) brainBay width=${m2560.brainRect.width} must be in [380, 480]`)
       assert.ok(m2560.commandRect.width >= 760 && m2560.commandRect.width <= 845, `2560px (wall=true) commandBay width=${m2560.commandRect.width} must be capped <= 845px`)
       assert.ok(m2560.meshRect.width >= 1150, `2560px (wall=true) meshLane width=${m2560.meshRect.width} must be >= 1150px`)
@@ -5485,7 +5537,7 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
       assertTabsHealthy(m320, '320px')
 
       // 4. Interactive #matrixToggleBtn (click + 'm' key), hotkeys '1'/'2'/'3', Ctrl+/ guard, and modal guard at 1920x1080
-      await inspectViewport(1920, 1080, false)
+      await inspectViewport(1920, 1080, false, 'compact')
       const uiEval = await cdp('Runtime.evaluate', {
         returnByValue: true,
         expression: `(() => {
@@ -6585,4 +6637,512 @@ test('v0.6.2 R1 P1/P2 regression: runtime:env:folder selector_not_found guard, C
   )
   assert.equal(folderMapOut.get('hub-mac::home'), 'folder:group-alpha-1')
   assert.equal(folderMapOut.has('home'), false, 'Remote displayName "Home" must never populate bare host-unscoped folderWorkspaceByTitle')
+})
+
+test('v0.6.4: Large-Fleet (22 Bots · 6 Squads · 5 Hosts · 20 Workers) 1920x1080 Cockpit Fit, folding, 2-col adaptive host grid, and scroll-aware radar', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const findBrowserBinary = async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser'
+    )
+    for (const c of candidates) {
+      try {
+        await fs.access(c)
+        return c
+      } catch {}
+    }
+    return null
+  }
+
+  const browserBin = await findBrowserBinary()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.6.4 large-fleet CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const squadDefs = [
+    { id: 'sq_1', name: 'Command Ops', color: 'cyan', count: 4 },
+    { id: 'sq_2', name: 'Core Engine', color: 'magenta', count: 4 },
+    { id: 'sq_3', name: 'Frontend UI', color: 'emerald', count: 4 },
+    { id: 'sq_4', name: 'GPU Pipeline', color: 'amber', count: 4 },
+    { id: 'sq_5', name: 'QA Matrix', color: 'violet', count: 3 },
+    { id: 'sq_6', name: 'Infra Mesh', color: 'sky', count: 3 }
+  ]
+  const agents = ['antigravity', 'codex', 'claude', 'opencode', 'cursor']
+  const hostIds = ['local', 'node-alpha', 'node-beta', 'node-gamma', 'gpu-box']
+  const bots: Array<Record<string, unknown>> = []
+  const squads: Array<Record<string, unknown>> = []
+  const items: Array<Record<string, unknown>> = []
+  let botSeq = 0
+  for (const sq of squadDefs) {
+    const botKeys: string[] = []
+    for (let i = 0; i < sq.count; i++) {
+      botSeq += 1
+      const name = `Fleet Bot ${String(botSeq).padStart(2, '0')}`
+      botKeys.push(name)
+      const isWorking = botSeq <= 6
+      const isNeed = botSeq === 7
+      const isUnread = botSeq === 8
+      const targetH = isWorking ? (botSeq % 2 === 0 ? 'gpu-box' : 'local') : hostIds[botSeq % hostIds.length]
+      bots.push({
+        id: `bot_${botSeq}`,
+        name,
+        shortName: `Bot-${botSeq}`,
+        role: 'worker',
+        squad: sq.id,
+        agent: agents[botSeq % agents.length],
+        state: isWorking ? 'working' : isNeed ? 'unread' : isUnread ? 'unread' : 'idle',
+        activeToolName: isWorking ? 'Bash' : null,
+        activeSessionTitle: `Synthetic large-fleet task summary #${botSeq} verifying 2-line active display vs compact idle hiding`,
+        activeDispatchCount: isWorking ? 2 : 0,
+        unreadCount: isUnread ? 1 : 0,
+        needsYouCount: isNeed ? 1 : 0,
+        needsYouSummary: isNeed ? '#91 Approve synthetic large-fleet batch' : null,
+        progressPct: isWorking ? (40 + botSeq * 7) % 95 : null,
+        botHost: 'local',
+        primaryHost: targetH,
+        secondaryHost: null,
+        targetHosts: ['local', targetH],
+        activeHosts: isWorking ? [targetH] : [],
+        recentHosts: !isWorking ? [targetH] : [],
+        workspaceId: `ws-bot-${botSeq}`,
+        workspacePath: `/work/bot-${botSeq}`
+      })
+    }
+    squads.push({ id: sq.id, name: sq.name, color: sq.color, collapsed: false, botKeys })
+    items.push({ kind: 'squad', squadId: sq.id })
+  }
+
+  const workers: Array<Record<string, unknown>> = []
+  const pushWorker = (host: string, state: 'working' | 'succeeded' | 'idle', idx: number) => {
+    const bot = bots[idx % bots.length]
+    workers.push({
+      id: `wk_${workers.length + 1}`,
+      title: `feat/large-fleet-${host}-${workers.length + 1}`,
+      host,
+      bot: bot.name,
+      squad: bot.squad,
+      state,
+      stalled: false,
+      progressPct: state === 'working' ? 64 : state === 'succeeded' ? 100 : null,
+      agent: agents[workers.length % agents.length],
+      branch: `feat/large-fleet-${workers.length + 1}`,
+      sessionTitle: `Worker ${workers.length + 1} (${state}) running on ${host}`,
+      dispatchId: `disp_${workers.length + 1}`,
+      workspaceId: `ws_wk_${workers.length + 1}`,
+      workspacePath: `/work/wk_${workers.length + 1}`,
+      lastActivityAt: now - workers.length * 45_000
+    })
+  }
+  // 20 workers exact: 11 working + 5 succeeded + 4 idle across 5 hosts (node-beta has 0W)
+  for (let i = 0; i < 3; i++) pushWorker('local', 'working', i)
+  pushWorker('local', 'succeeded', 3)
+  pushWorker('node-alpha', 'working', 4)
+  pushWorker('node-gamma', 'succeeded', 5)
+  pushWorker('node-gamma', 'succeeded', 6)
+  pushWorker('node-gamma', 'idle', 7)
+  for (let i = 0; i < 7; i++) pushWorker('gpu-box', 'working', 8 + i)
+  for (let i = 0; i < 2; i++) pushWorker('gpu-box', 'succeeded', 15 + i)
+  for (let i = 0; i < 3; i++) pushWorker('gpu-box', 'idle', 17 + i)
+
+  const mockSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'HUB-CTRL-01',
+    summary: { totalBots: 22, workingBots: 6, onlineHosts: 5, activeWorkers: 11, needsYouCount: 1 },
+    hosts: [
+      {
+        id: 'local', label: 'HUB-CTRL-01', role: 'LOCAL CONTROL PLANE', specs: '12C · 32GB · macOS',
+        endpoint: 'ws://100.64.0.1:6768', online: true, offlineSince: null, isControlPlane: true,
+        activeWorkers: 3, totalWorkspaces: 4,
+        metrics: { cpuPct: 48, ramPct: 61, ramUsedGb: 19.5, ramTotalGb: 32, diskPct: 52, diskFreeGb: 210, load1: 2.8, cores: 12, osName: 'macOS', gpu: null }
+      },
+      {
+        id: 'node-alpha', label: 'NODE-ALPHA', role: 'BUILD COMPUTE NODE', specs: '16C · 32GB · Linux',
+        endpoint: 'ws://100.64.0.2:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 33, ramPct: 44, ramUsedGb: 14.0, ramTotalGb: 32, diskPct: 41, diskFreeGb: 320, load1: 1.5, cores: 16, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'node-beta', label: 'NODE-BETA', role: 'STANDBY COMPUTE NODE', specs: '8C · 16GB · Linux',
+        endpoint: 'ws://100.64.0.3:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 0, totalWorkspaces: 0,
+        metrics: { cpuPct: 8, ramPct: 29, ramUsedGb: 4.6, ramTotalGb: 16, diskPct: 36, diskFreeGb: 180, load1: 0.4, cores: 8, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'node-gamma', label: 'NODE-GAMMA', role: 'QA COMPUTE NODE', specs: '8C · 16GB · Linux',
+        endpoint: 'ws://100.64.0.4:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 0, totalWorkspaces: 3,
+        metrics: { cpuPct: 12, ramPct: 35, ramUsedGb: 5.6, ramTotalGb: 16, diskPct: 45, diskFreeGb: 140, load1: 0.6, cores: 8, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'gpu-box', label: 'GPU-NODE-01', role: 'GPU COMPUTE NODE', specs: '24C · 64GB · RTX 4090',
+        endpoint: 'ws://100.64.0.5:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 7, totalWorkspaces: 12,
+        metrics: {
+          cpuPct: 72, ramPct: 68, ramUsedGb: 43.5, ramTotalGb: 64, diskPct: 58, diskFreeGb: 480, load1: 6.2, cores: 24, osName: 'Linux',
+          gpu: { name: 'RTX 4090', utilPct: 81, vramUsedMiB: 18200, vramTotalMiB: 24564, tempC: 69, powerW: 295 }
+        }
+      }
+    ],
+    bots,
+    workers,
+    needsYou: [
+      {
+        id: 'ny-91', kind: 'item', number: 91, bot: 'Fleet Bot 07', host: 'local',
+        title: 'Approve synthetic large-fleet batch', question: 'Proceed with 22-bot sweep?',
+        replyCount: 2, updatedAt: now - 90_000
+      }
+    ],
+    events: [
+      { ts: now, kind: 'system', message: 'LARGE-FLEET COCKPIT FIT VERIFICATION ACTIVE' },
+      { ts: now - 15_000, kind: 'worker', message: 'GPU-NODE-01: 7 live workers active in 2-col grid' },
+      { ts: now - 30_000, kind: 'bot', message: '6 Squads · 22 Bots · 5 Compute Nodes synced' }
+    ],
+    opsFeed: [],
+    layout: { version: 1, sfxEnabled: false, squads, items }
+  }
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1')
+    if (reqUrl.pathname === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(mockSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  const baseUrl = `http://127.0.0.1:${addr.port}`
+
+  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v064-cdp-'))
+  const session = await openHeadlessCdpSession(browserBin, userDataDir).catch(async (err) => {
+    server.close()
+    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = session
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || 'error')));
+        window.addEventListener('unhandledrejection', (e) => window.__pageErrors.push(String(e.reason || 'unhandledrejection')));
+        const origConsoleError = console.error.bind(console);
+        console.error = (...args) => {
+          window.__consoleErrors.push(args.map((x) => String(x)).join(' '));
+          origConsoleError(...args);
+        };
+        window.orca = {
+          plugin: {
+            on() {},
+            async request(name) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `${baseUrl}/` })
+    for (let i = 0; i < 40; i++) {
+      const chk = await cdp('Runtime.evaluate', {
+        expression: `(() => ({ hosts: document.querySelectorAll('.host-pod').length, bots: document.querySelectorAll('.bot-node').length }))()`,
+        returnByValue: true
+      })
+      const v = (chk.result as { value?: { hosts?: number; bots?: number } })?.value
+      if ((v?.hosts || 0) >= 5 && (v?.bots || 0) >= 22) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 150))
+
+    const fitEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const ticker = document.querySelector('.box.ticker');
+        const tickerRect = ticker ? ticker.getBoundingClientRect() : null;
+        const stageRect = document.getElementById('deckStage')?.getBoundingClientRect() || null;
+        const radarMetrics = typeof window.__hqLayoutMetrics === 'function' ? window.__hqLayoutMetrics() : null;
+        const radarViewportY = (stageRect && radarMetrics) ? (stageRect.top + radarMetrics.cy) : null;
+
+        const podLocal = document.querySelector('.host-pod[data-host-pod="local"]');
+        const podAlpha = document.querySelector('.host-pod[data-host-pod="node-alpha"]');
+        const podBeta = document.querySelector('.host-pod[data-host-pod="node-beta"]');
+        const podGamma = document.querySelector('.host-pod[data-host-pod="node-gamma"]');
+        const podGpu = document.querySelector('.host-pod[data-host-pod="gpu-box"]');
+
+        const halfPods = [...document.querySelectorAll('.host-pod.host-half')].map((el) => ({
+          id: el.getAttribute('data-host-pod'),
+          rect: el.getBoundingClientRect()
+        }));
+        const halfRowCounts = new Map();
+        for (const hp of halfPods) {
+          const key = Math.round(hp.rect.top / 4) * 4;
+          halfRowCounts.set(key, (halfRowCounts.get(key) || 0) + 1);
+        }
+        const orphanHalfRows = [...halfRowCounts.values()].filter((c) => c !== 2);
+
+        const idleBotTaskDisplay = getComputedStyle(document.querySelector('.bot-node:not(.working):not(.needs-you):not(.unread) .bot-task')).display;
+        const workBotTaskDisplay = getComputedStyle(document.querySelector('.bot-node.working .bot-task')).display;
+
+        const overflowErrors = [];
+        for (const sel of ['.host-header', '.host-pod', '.worker-slot', '.bot-node', '.host-hdr', '.host-meta', '.gauge']) {
+          for (const el of document.querySelectorAll(sel)) {
+            if (el.scrollWidth > el.clientWidth + 1) {
+              overflowErrors.push(sel + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+            }
+          }
+        }
+        for (const pod of document.querySelectorAll('.host-pod')) {
+          if (pod.scrollHeight > pod.clientHeight + 2) {
+            overflowErrors.push('.host-pod[' + pod.getAttribute('data-host-pod') + '] vertically squashed: sh(' + pod.scrollHeight + ') > ch(' + pod.clientHeight + ')');
+          }
+        }
+
+        return {
+          densityCompact: document.body.classList.contains('density-compact'),
+          docScrollHeight: document.documentElement.scrollHeight,
+          docScrollWidth: document.documentElement.scrollWidth,
+          tickerBottom: tickerRect ? tickerRect.bottom : 9999,
+          tickerTop: tickerRect ? tickerRect.top : -1,
+          radarViewportY,
+          radarCyLocal: radarMetrics ? radarMetrics.cy : null,
+          localWide: podLocal?.classList.contains('host-wide'),
+          localTwoCol: podLocal?.querySelector('.host-workers')?.classList.contains('two-col'),
+          localWorkersCount: podLocal?.querySelectorAll('.worker-slot').length,
+          localDoneText: podLocal?.querySelector('.hw-done-toggle')?.textContent,
+          alphaHalf: podAlpha?.classList.contains('host-half'),
+          betaHalf: podBeta?.classList.contains('host-half'),
+          betaStandbyCompact: podBeta?.classList.contains('host-standby-compact'),
+          betaHasSpark: Boolean(podBeta?.querySelector('.spark-wrap')),
+          betaStandbyFoot: podBeta?.querySelector('.hw-standby-foot')?.textContent,
+          gammaPromotedWide: podGamma?.classList.contains('host-wide'),
+          gpuWide: podGpu?.classList.contains('host-wide'),
+          gpuTwoCol: podGpu?.querySelector('.host-workers')?.classList.contains('two-col'),
+          gpuWorkersCount: podGpu?.querySelectorAll('.worker-slot').length,
+          gpuDoneText: podGpu?.querySelector('.hw-done-toggle')?.textContent,
+          orphanHalfRows,
+          idleBotTaskDisplay,
+          workBotTaskDisplay,
+          overflowErrors
+        };
+      })()`
+    })
+    const fit = (fitEval.result as { value: Record<string, unknown> }).value as {
+      densityCompact: boolean
+      docScrollHeight: number
+      docScrollWidth: number
+      tickerBottom: number
+      tickerTop: number
+      radarViewportY: number | null
+      radarCyLocal: number | null
+      localWide: boolean
+      localTwoCol: boolean
+      localWorkersCount: number
+      localDoneText: string
+      alphaHalf: boolean
+      betaHalf: boolean
+      betaStandbyCompact: boolean
+      betaHasSpark: boolean
+      betaStandbyFoot: string
+      gammaPromotedWide: boolean
+      gpuWide: boolean
+      gpuTwoCol: boolean
+      gpuWorkersCount: number
+      gpuDoneText: string
+      orphanHalfRows: number[]
+      idleBotTaskDisplay: string
+      workBotTaskDisplay: string
+      overflowErrors: string[]
+    }
+
+    assert.equal(fit.densityCompact, true)
+    assert.ok(fit.docScrollHeight <= 1081, `1920x1080 scrollHeight=${fit.docScrollHeight} must be <= 1081 (zero whole-page vertical scroll)`)
+    assert.ok(fit.docScrollWidth <= 1921, `1920x1080 scrollWidth=${fit.docScrollWidth} must be <= 1921 (zero horizontal scroll)`)
+    assert.ok(fit.tickerTop > 0 && fit.tickerBottom <= 1080, `Bottom .ticker (${fit.tickerTop}..${fit.tickerBottom}) must sit completely above y=1080`)
+    assert.ok(fit.radarViewportY !== null && fit.radarViewportY >= 120 && fit.radarViewportY <= 880, `Radar cy=${fit.radarViewportY} must lie inside [120, 880]`)
+    assert.equal(fit.localWide, true)
+    assert.equal(fit.localTwoCol, true)
+    assert.equal(fit.localWorkersCount, 3)
+    assert.match(fit.localDoneText, /1 COMPLETED \/ IDLE/)
+    assert.equal(fit.alphaHalf, true)
+    assert.equal(fit.betaHalf, true)
+    assert.equal(fit.betaStandbyCompact, true)
+    assert.equal(fit.betaHasSpark, false)
+    assert.equal(fit.betaStandbyFoot, 'STANDBY · 0W · CLICK → SESSION')
+    assert.equal(fit.gammaPromotedWide, true, 'Odd contiguous host-half node-gamma must be promoted to host-wide')
+    assert.equal(fit.gpuWide, true)
+    assert.equal(fit.gpuTwoCol, true)
+    assert.equal(fit.gpuWorkersCount, 7)
+    assert.match(fit.gpuDoneText, /5 COMPLETED \/ IDLE/)
+    assert.deepEqual(fit.orphanHalfRows, [], 'Zero orphan half-width holes allowed')
+    assert.equal(fit.idleBotTaskDisplay, 'none', 'Idle bot .bot-task must hide in density-compact')
+    assert.notEqual(fit.workBotTaskDisplay, 'none', 'Working bot .bot-task must stay visible in density-compact')
+    assert.deepEqual(fit.overflowErrors, [])
+
+    // Click .hw-done-toggle on gpu-box -> expands 7 -> 12 without triggering Host Spotlight
+    await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.querySelector('.host-pod[data-host-pod="gpu-box"] .hw-done-toggle')?.click();
+      })()`
+    })
+    const gpuToggleEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const podGpu = document.querySelector('.host-pod[data-host-pod="gpu-box"]');
+        return {
+          gpuExpandedCount: podGpu?.querySelectorAll('.worker-slot').length || 0,
+          gpuSpotHi: Boolean(podGpu?.classList.contains('hi'))
+        };
+      })()`
+    })
+    const gtg = (gpuToggleEval.result as { value: { gpuExpandedCount: number; gpuSpotHi: boolean } }).value
+    assert.equal(gtg.gpuExpandedCount, 12, 'gpu-box done toggle must expand 7 -> 12 workers')
+    assert.equal(gtg.gpuSpotHi, false, 'gpu-box done toggle must not trigger Host Spotlight')
+
+    // Resize to 1920x760 (still >= 960px locked cockpit) and expand remaining done toggles to guarantee independent bay scroll + edgeClamped conduits
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 760, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const afterToggleEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        for (const hid of ['local', 'node-gamma']) {
+          document.querySelector('.host-pod[data-host-pod="' + hid + '"] .hw-done-toggle')?.click();
+        }
+        const computeBay = document.getElementById('computeBay');
+        const brainBay = document.getElementById('brainBay');
+        const computeScrollable = Boolean(computeBay && computeBay.scrollHeight > computeBay.clientHeight);
+        const brainScrollable = Boolean(brainBay && brainBay.scrollHeight > brainBay.clientHeight);
+        if (computeBay) computeBay.scrollTop = 260;
+        if (brainBay) brainBay.scrollTop = 220;
+        return {
+          computeScrollable,
+          computeSH: computeBay ? computeBay.scrollHeight : -1,
+          computeCH: computeBay ? computeBay.clientHeight : -1,
+          brainScrollable,
+          brainSH: brainBay ? brainBay.scrollHeight : -1,
+          brainCH: brainBay ? brainBay.clientHeight : -1,
+          docScrollHeight760: document.documentElement.scrollHeight
+        };
+      })()`
+    })
+    await new Promise((r) => setTimeout(r, 80))
+    const scrollMetricsEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `typeof window.__hqLayoutMetrics === 'function' ? window.__hqLayoutMetrics() : null`
+    })
+
+    // Restore 1920x1080 and verify 'd' key guards + FULL VIEW <-> FIT 1080P toggle + localStorage persistence
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const afterScrollEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const densityBtn = document.getElementById('densityToggleBtn');
+        const searchEl = document.getElementById('hqSearchInput');
+
+        // Guards: Ctrl+d, typing in search input, and open modal must NOT toggle density
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, bubbles: true }));
+        const afterCtrlD = document.body.classList.contains('density-compact');
+
+        searchEl.focus();
+        searchEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        const afterTypingD = document.body.classList.contains('density-compact');
+        searchEl.blur();
+
+        document.getElementById('railNewSquadBtn')?.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        const afterModalD = document.body.classList.contains('density-compact');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+        // Genuine 'd' toggles to FULL VIEW -> localStorage 'full', all 20 workers rendered
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        const fullCompact = document.body.classList.contains('density-compact');
+        const fullLS = window.localStorage.getItem('hqRadarDensityMode');
+        const fullBtnText = densityBtn?.textContent;
+        const fullWorkerCount = document.querySelectorAll('.worker-slot').length;
+        const fullScrollHeight = document.documentElement.scrollHeight;
+
+        // Genuine 'd' again toggles back to FIT 1080P -> localStorage 'compact'
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        const backCompact = document.body.classList.contains('density-compact');
+        const backLS = window.localStorage.getItem('hqRadarDensityMode');
+        const backBtnText = densityBtn?.textContent;
+
+        return {
+          afterCtrlD,
+          afterTypingD,
+          afterModalD,
+          fullCompact,
+          fullLS,
+          fullBtnText,
+          fullWorkerCount,
+          fullScrollHeight,
+          backCompact,
+          backLS,
+          backBtnText,
+          pageErrors: window.__pageErrors || [],
+          consoleErrors: window.__consoleErrors || []
+        };
+      })()`
+    })
+
+    const tg = (afterToggleEval.result as { value: Record<string, unknown> }).value
+    const sm = (scrollMetricsEval.result as { value: { clampedCount?: number } | null }).value
+    assert.equal(tg.computeScrollable, true, `computeBay must scroll independently (sh=${tg.computeSH}, ch=${tg.computeCH})`)
+    assert.equal(tg.brainScrollable, true, `brainBay must scroll independently (sh=${tg.brainSH}, ch=${tg.brainCH})`)
+    assert.ok(Number(tg.docScrollHeight760) <= 761, `1920x760 locked cockpit scrollHeight=${tg.docScrollHeight760} must stay <= 761`)
+
+    const sc = (afterScrollEval.result as { value: Record<string, unknown> }).value
+    assert.ok(Number(sm?.clampedCount || 0) >= 1, `Scrolled bays must produce edge-clamped priority conduits (got ${sm?.clampedCount})`)
+    assert.equal(sc.afterCtrlD, true, 'Ctrl+d must NOT toggle density')
+    assert.equal(sc.afterTypingD, true, 'Typing d in input must NOT toggle density')
+    assert.equal(sc.afterModalD, true, 'Pressing d with modal open must NOT toggle density')
+    assert.equal(sc.fullCompact, false)
+    assert.equal(sc.fullLS, 'full')
+    assert.equal(sc.fullBtnText, 'FULL VIEW')
+    assert.equal(sc.fullWorkerCount, 20, 'FULL VIEW must render all 20 workers immediately')
+    assert.ok(Number(sc.fullScrollHeight) > 1081, 'FULL VIEW expands beyond 1080px with normal page scroll')
+    assert.equal(sc.backCompact, true)
+    assert.equal(sc.backLS, 'compact')
+    assert.equal(sc.backBtnText, 'FIT 1080P')
+    assert.deepEqual(sc.pageErrors, [], `Zero pageErrors expected: ${JSON.stringify(sc.pageErrors)}`)
+    assert.deepEqual(sc.consoleErrors, [], `Zero consoleErrors expected: ${JSON.stringify(sc.consoleErrors)}`)
+  } finally {
+    await session.close()
+    server.close()
+    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+  }
 })
