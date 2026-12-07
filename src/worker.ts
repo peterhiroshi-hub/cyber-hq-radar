@@ -25,6 +25,8 @@ import type {
   HqSquadColor,
   InspectSessionInput,
   InspectSessionOutput,
+  NeedsYouInspectDetail,
+  NeedsYouInspectOption,
   NeedsYouItem,
   OpenNeedsYouInput,
   OpenNeedsYouOutput,
@@ -137,6 +139,7 @@ export type HubRelayInspectPayload = {
   workspacePath?: string | null
   terminalId?: string | null
   botName?: string | null
+  itemNumber?: number | null
 }
 
 export type HubRelayInspectResponse = {
@@ -145,6 +148,7 @@ export type HubRelayInspectResponse = {
   terminalTail?: string[]
   terminalStatus?: string | null
   botChats?: BotChatPreview[]
+  needsYouDetail?: NeedsYouInspectDetail | null
   worktreeExists?: boolean | null
 }
 
@@ -1569,6 +1573,179 @@ function mapBotChatsPreview(raw: unknown): BotChatPreview[] {
       if (typeof c.home === 'boolean') item.home = c.home
       return item
     })
+}
+
+function extractNeedsYouDetailFromItemShow(
+  rawShow: unknown,
+  fallbackHost: HostId,
+  fallbackBotName?: string | null,
+  fallbackItem?: NeedsYouItem | null
+): NeedsYouInspectDetail | null {
+  const obj = rawShow && typeof rawShow === 'object' ? (rawShow as Record<string, unknown>) : null
+  if (!obj) return null
+  const item = obj.item && typeof obj.item === 'object' ? (obj.item as Record<string, unknown>) : obj
+  const hasIdentity =
+    typeof item.number === 'number' ||
+    typeof item.title === 'string' ||
+    typeof item.uid === 'string' ||
+    typeof item.id === 'string'
+  if (!hasIdentity) return null
+
+  const events = Array.isArray(obj.events) ? obj.events : []
+  const options: NeedsYouInspectOption[] = []
+  let questionText: string | null = null
+
+  const rawQ = item.question
+  let targetEventId: string | null = null
+  if (typeof rawQ === 'string' && rawQ.trim()) {
+    questionText = truncateInspectText(rawQ, 900)
+  } else if (rawQ && typeof rawQ === 'object') {
+    const qObj = rawQ as Record<string, unknown>
+    if (typeof qObj.eventId === 'string' && qObj.eventId) targetEventId = qObj.eventId
+    const decisions = Array.isArray(qObj.decisions) ? qObj.decisions : []
+    const firstDec = decisions[0] && typeof decisions[0] === 'object' ? (decisions[0] as Record<string, unknown>) : null
+    if (firstDec) {
+      if (typeof firstDec.question === 'string' && firstDec.question.trim()) {
+        questionText = truncateInspectText(firstDec.question, 900)
+      }
+      const replies = Array.isArray(firstDec.replies) ? firstDec.replies : []
+      for (const rep of replies) {
+        if (!rep || typeof rep !== 'object') continue
+        const r = rep as Record<string, unknown>
+        const label = typeof r.label === 'string' ? r.label.trim() : ''
+        if (!label) continue
+        const detail = typeof r.detail === 'string' && r.detail.trim()
+          ? truncateInspectText(r.detail, 260)
+          : (typeof r.description === 'string' && r.description.trim() ? truncateInspectText(r.description, 260) : null)
+        options.push({
+          label,
+          ...(detail ? { detail } : {}),
+          ...(r.recommended === true ? { recommended: true } : {})
+        })
+      }
+    }
+    if (!questionText) {
+      if (typeof qObj.text === 'string' && qObj.text.trim()) {
+        questionText = truncateInspectText(qObj.text, 900)
+      } else if (typeof qObj.gist === 'string' && qObj.gist.trim()) {
+        questionText = truncateInspectText(qObj.gist, 900)
+      }
+    }
+  }
+
+  let matchedAsk: Record<string, unknown> | null = null
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i]
+    if (!ev || typeof ev !== 'object') continue
+    const eObj = ev as Record<string, unknown>
+    const data = eObj.data && typeof eObj.data === 'object' ? (eObj.data as Record<string, unknown>) : null
+    const ask = data?.ask && typeof data.ask === 'object' ? (data.ask as Record<string, unknown>) : null
+    if (!ask) continue
+    if (targetEventId && eObj.id === targetEventId) {
+      matchedAsk = ask
+      break
+    }
+    if (!matchedAsk) matchedAsk = ask
+  }
+
+  if (matchedAsk) {
+    const askQs = Array.isArray(matchedAsk.questions) ? matchedAsk.questions : []
+    const firstAskQ = askQs[0] && typeof askQs[0] === 'object' ? (askQs[0] as Record<string, unknown>) : null
+    if (!questionText) {
+      if (typeof firstAskQ?.question === 'string' && firstAskQ.question.trim()) {
+        questionText = truncateInspectText(firstAskQ.question, 900)
+      } else if (typeof matchedAsk.question === 'string' && matchedAsk.question.trim()) {
+        questionText = truncateInspectText(matchedAsk.question, 900)
+      } else if (typeof matchedAsk.text === 'string' && matchedAsk.text.trim()) {
+        questionText = truncateInspectText(matchedAsk.text, 900)
+      }
+    }
+    const rawAskOpts = Array.isArray(firstAskQ?.options)
+      ? firstAskQ.options
+      : (Array.isArray(firstAskQ?.replies) ? firstAskQ.replies : [])
+    if (options.length === 0) {
+      for (const opt of rawAskOpts) {
+        if (!opt || typeof opt !== 'object') continue
+        const o = opt as Record<string, unknown>
+        const label = typeof o.label === 'string'
+          ? o.label.trim()
+          : (typeof o.title === 'string' ? o.title.trim() : '')
+        if (!label) continue
+        const detail = typeof o.description === 'string' && o.description.trim()
+          ? truncateInspectText(o.description, 260)
+          : (typeof o.detail === 'string' && o.detail.trim() ? truncateInspectText(o.detail, 260) : null)
+        options.push({
+          label,
+          ...(detail ? { detail } : {}),
+          ...(o.recommended === true ? { recommended: true } : {})
+        })
+      }
+    } else if (rawAskOpts.length > 0) {
+      for (const existing of options) {
+        if (existing.detail) continue
+        const matchOpt = rawAskOpts.find((opt) => {
+          if (!opt || typeof opt !== 'object') return false
+          const o = opt as Record<string, unknown>
+          const lbl = typeof o.label === 'string' ? o.label.trim() : (typeof o.title === 'string' ? o.title.trim() : '')
+          return lbl.toLowerCase() === existing.label.toLowerCase()
+        }) as Record<string, unknown> | undefined
+        if (matchOpt) {
+          const det = typeof matchOpt.description === 'string' && matchOpt.description.trim()
+            ? truncateInspectText(matchOpt.description, 260)
+            : (typeof matchOpt.detail === 'string' && matchOpt.detail.trim() ? truncateInspectText(matchOpt.detail, 260) : null)
+          if (det) existing.detail = det
+        }
+      }
+    }
+  }
+
+  const chatObj = item.chat && typeof item.chat === 'object' ? (item.chat as Record<string, unknown>) : null
+  const ownerObj = item.owner && typeof item.owner === 'object' ? (item.owner as Record<string, unknown>) : null
+  const bot =
+    (typeof item.bot === 'string' && item.bot.trim())
+      ? item.bot.trim()
+      : (typeof ownerObj?.name === 'string' && ownerObj.name.trim())
+        ? ownerObj.name.trim()
+        : (fallbackItem?.bot || fallbackBotName || 'Bot')
+  const num = typeof item.number === 'number' ? item.number : (fallbackItem?.number ?? null)
+  const id = String(item.uid || item.id || fallbackItem?.id || (num !== null ? `item-${num}` : `${bot}-item`))
+  const title = truncateInspectText(item.title, 180) || fallbackItem?.title || 'Needs your decision'
+  const doneMeans = typeof item.doneMeans === 'string' && item.doneMeans.trim()
+    ? truncateInspectText(item.doneMeans, 420)
+    : null
+  const chatId =
+    (typeof item.chatId === 'string' && item.chatId) ||
+    (typeof chatObj?.id === 'string' && chatObj.id) ||
+    fallbackItem?.chatId ||
+    null
+  const chatTitle =
+    (typeof item.chatTitle === 'string' && item.chatTitle) ||
+    (typeof chatObj?.title === 'string' && chatObj.title) ||
+    fallbackItem?.chatTitle ||
+    null
+  const updatedAt =
+    typeof item.updatedAt === 'number'
+      ? item.updatedAt
+      : (typeof item.lastActivityAt === 'number' ? item.lastActivityAt : (fallbackItem?.updatedAt ?? null))
+  const replyCount = options.length > 0
+    ? options.length
+    : (typeof item.replyCount === 'number' ? item.replyCount : (fallbackItem?.replyCount ?? 0))
+
+  return {
+    id,
+    kind: 'item',
+    number: num,
+    bot,
+    host: fallbackItem?.host || fallbackHost,
+    title,
+    question: questionText ?? fallbackItem?.question ?? null,
+    ...(doneMeans ? { doneMeans } : {}),
+    chatId,
+    chatTitle,
+    replyCount,
+    ...(options.length > 0 ? { options } : {}),
+    updatedAt
+  }
 }
 
 function extractTerminalTail(termRes: unknown): { terminalStatus: string | null; terminalTail: string[] } {
@@ -3066,7 +3243,7 @@ export async function collectHqSnapshot(
     const chatWorkspaceId = chatTitleLower
       ? (folderWorkspaceByHostTitle.get(`${sourceHost}::${chatTitleLower}`) ||
           folderWorkspaceByHostTitle.get(`${sourceHost.toLowerCase()}::${chatTitleLower}`) ||
-          folderWorkspaceByTitle.get(chatTitleLower) ||
+          (sourceHost === 'local' ? folderWorkspaceByTitle.get(chatTitleLower) : null) ||
           null)
       : null
     upsertNeedsYou({
@@ -3807,21 +3984,24 @@ export default function activate(
   ): ListedWorkspace | null => {
     if (allWorkspaces.length === 0) return null
     if (candidateId) {
-      const exact = allWorkspaces.find((w) => w.id === candidateId)
-      if (exact) return exact
-      const suffix = allWorkspaces.find(
+      const exactHost = allWorkspaces.find((w) => w.id === candidateId && hostMatches(w.hostId, targetHost))
+      if (exactHost) return exactHost
+      const suffixHost = allWorkspaces.find(
         (w) =>
-          w.id.endsWith(`:${candidateId}`) ||
-          w.id.endsWith(`::${candidateId}`) ||
-          candidateId.endsWith(`:${w.id}`)
+          hostMatches(w.hostId, targetHost) &&
+          (w.id.endsWith(`:${candidateId}`) ||
+            w.id.endsWith(`::${candidateId}`) ||
+            candidateId.endsWith(`:${w.id}`))
       )
-      if (suffix) return suffix
+      if (suffixHost) return suffixHost
     }
     if (candidatePath) {
       const byPathHost = allWorkspaces.find((w) => w.path === candidatePath && hostMatches(w.hostId, targetHost))
       if (byPathHost) return byPathHost
-      const byPath = allWorkspaces.find((w) => w.path === candidatePath)
-      if (byPath) return byPath
+      if (targetHost === 'local') {
+        const byPath = allWorkspaces.find((w) => w.path === candidatePath && hostMatches(w.hostId, 'local'))
+        if (byPath) return byPath
+      }
     }
     if (candidateBotName) {
       const lowerBot = candidateBotName.toLowerCase()
@@ -3829,8 +4009,6 @@ export default function activate(
         (w) => w.kind === 'folder' && w.name.toLowerCase() === lowerBot && hostMatches(w.hostId, targetHost)
       )
       if (byBotHost) return byBotHost
-      const byBot = allWorkspaces.find((w) => w.kind === 'folder' && w.name.toLowerCase() === lowerBot)
-      if (byBot) return byBot
     }
     if (candidateTitle) {
       const cleanTitle = candidateTitle.includes(' / ')
@@ -3849,15 +4027,26 @@ export default function activate(
   const openResolvedWorkspace = async (
     resolvedWsId: string,
     label: string,
-    preferredTermId: string | null
+    preferredTermId: string | null,
+    options?: { verifiedInWorkspaceList?: boolean; host?: string }
   ): Promise<OpenSessionOutput | null> => {
     const opened = await orca.host.call('workspace.open', { workspaceId: resolvedWsId }).catch((err) => {
       orca.log(`workspace.open(${resolvedWsId}) failed: ${err instanceof Error ? err.message : String(err)}`)
       return null
     })
+    let agentsListOk = false
     let targetTerm = preferredTermId && preferredTermId.startsWith('term_') ? preferredTermId : null
+    const agentsRes = await orca.host
+      .call('agents.list', { workspaceId: resolvedWsId })
+      .then((res) => {
+        agentsListOk = true
+        return res
+      })
+      .catch((err) => {
+        orca.log(`agents.list(${resolvedWsId}) failed: ${err instanceof Error ? err.message : String(err)}`)
+        return null
+      })
     if (!targetTerm) {
-      const agentsRes = await orca.host.call('agents.list', { workspaceId: resolvedWsId }).catch(() => null)
       const activeAgent = agentsRes?.agents?.find((a) => a.terminalId && a.state === 'working')
         || agentsRes?.agents?.find((a) => a.terminalId)
       if (activeAgent?.terminalId) targetTerm = activeAgent.terminalId
@@ -3870,6 +4059,21 @@ export default function activate(
       }
     }
     if (opened?.opened) {
+      if (resolvedWsId.startsWith('folder:')) {
+        const verified = Boolean(options?.verifiedInWorkspaceList)
+        const optHost = options?.host
+        if (!verified && !agentsListOk) {
+          return null
+        }
+        if (verified && !agentsListOk && optHost && optHost !== 'local') {
+          return null
+        }
+        const canOpenFolder =
+          (verified && (agentsListOk || !optHost || optHost === 'local')) || agentsListOk
+        if (!canOpenFolder) {
+          return null
+        }
+      }
       pushLog('workspace', `OPENED WORKSPACE :: ${label}`)
       return { opened: true, mode: 'opened', detail: `Opened ${label} in Orca` }
     }
@@ -3891,13 +4095,23 @@ export default function activate(
     // 1. Try resolving directly against this Orca window's workspace.list (works for local AND directly paired remote workspaces)
     const matched = findWorkspaceInList(allWorkspaces, wsId, wsPath, botName, title, host)
     if (matched) {
-      const res = await openResolvedWorkspace(matched.id, matched.name || wsPath || matched.id, host === 'local' ? termId : null)
+      const res = await openResolvedWorkspace(
+        matched.id,
+        matched.name || wsPath || matched.id,
+        host === 'local' ? termId : null,
+        { verifiedInWorkspaceList: true, host }
+      )
       if (res) return res
     }
 
-    // 2. Direct workspace.open attempt (for local workspaces or folder workspaces that CLI activate cannot open)
-    if (wsId && (host === 'local' || wsId.startsWith('folder:'))) {
-      const direct = await openResolvedWorkspace(wsId, botName || wsPath || wsId, host === 'local' ? termId : null)
+    // 2. Direct workspace.open attempt ONLY on local host (never blindly on unverified remote folder:... IDs)
+    if (wsId && host === 'local' && (!wsId.startsWith('folder:') || host === 'local')) {
+      const direct = await openResolvedWorkspace(
+        wsId,
+        botName || wsPath || wsId,
+        termId,
+        { verifiedInWorkspaceList: false, host }
+      )
       if (direct) return direct
     }
 
@@ -3937,14 +4151,17 @@ export default function activate(
       }
     }
 
-    // 5. Fallback to opening the dispatching parent Bot in this Orca window (always helpful for relayed workers not directly paired locally)
+    // 5. Fallback to opening a verified dispatching parent Bot in this Orca window
     if (fallbackWs || (!matched && botName)) {
       const fbMatch = findWorkspaceInList(allWorkspaces, fallbackWs, null, botName, null, host)
-      const fbId = fbMatch?.id || fallbackWs
+      const fbId = fbMatch?.id || (host === 'local' ? fallbackWs : null)
       if (fbId) {
-        const fb = await orca.host.call('workspace.open', { workspaceId: fbId }).catch(() => null)
-        if (fb?.opened) {
-          const fbLabel = fbMatch?.name || botName || fbId
+        const fbLabel = fbMatch?.name || botName || fbId
+        const fbRes = await openResolvedWorkspace(fbId, fbLabel, null, {
+          verifiedInWorkspaceList: Boolean(fbMatch),
+          host
+        })
+        if (fbRes) {
           pushLog('workspace', `OPENED PARENT BOT :: ${fbLabel}`)
           return {
             opened: true,
@@ -4043,12 +4260,42 @@ export default function activate(
           null)
       : null
 
+    const matchedSnapshotItems = (latestSnapshot?.needsYou || [])
+      .filter((ny) => {
+        if (input?.itemNumber != null && ny.number === input.itemNumber) return true
+        if (kind === 'bot') {
+          return Boolean(botName && ny.bot.toLowerCase() === botName.toLowerCase())
+        }
+        if (ny.kind === 'permission') {
+          if (terminalId && ny.terminalId === terminalId) return true
+          if (workspaceId && ny.workspaceId === workspaceId) return true
+          if (botName && ny.bot.toLowerCase() === botName.toLowerCase() && state === 'permission') return true
+        }
+        return false
+      })
+      .sort((a, b) => {
+        const score = (x: NeedsYouItem) => {
+          let s = 0
+          if (input?.itemNumber != null && x.number === input.itemNumber) s += 4
+          if (input?.chatId && x.chatId === input.chatId) s += 2
+          if (input?.chatTitle && x.chatTitle && x.chatTitle.toLowerCase() === input.chatTitle.toLowerCase()) s += 1
+          return s
+        }
+        return score(b) - score(a) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+      })
+    const topSnapNeed = matchedSnapshotItems[0] || null
+    const targetItemNum: number | null =
+      typeof input?.itemNumber === 'number' && Number.isFinite(input.itemNumber)
+        ? input.itemNumber
+        : (topSnapNeed?.kind === 'item' && typeof topSnapNeed.number === 'number' ? topSnapNeed.number : null)
+
     let workerShow: WorkerShowDetail | null = null
     let terminalTail: string[] = []
     let terminalStatus: string | null = null
     let botChats: BotChatPreview[] = []
     let worktreeExists: boolean | null = null
     let botHubQueried = false
+    let relayedNeedsYouDetail: NeedsYouInspectDetail | null = null
 
     if (kind === 'worker' && workerHub && hubRelayClient.inspectSession) {
       if (botHub === workerHub) botHubQueried = true
@@ -4059,7 +4306,8 @@ export default function activate(
           workspaceId,
           workspacePath,
           terminalId,
-          botName: botHub === workerHub ? botName : null
+          botName: botHub === workerHub ? botName : null,
+          ...(targetItemNum !== null && botHub === workerHub ? { itemNumber: targetItemNum } : {})
         })
         .catch(() => null)
       if (relayed) {
@@ -4067,6 +4315,7 @@ export default function activate(
         terminalTail = Array.isArray(relayed.terminalTail) ? relayed.terminalTail : []
         terminalStatus = relayed.terminalStatus ?? null
         if (Array.isArray(relayed.botChats)) botChats = relayed.botChats
+        if (relayed.needsYouDetail) relayedNeedsYouDetail = relayed.needsYouDetail
         worktreeExists = typeof relayed.worktreeExists === 'boolean' ? relayed.worktreeExists : null
       }
     } else if (kind === 'bot' && botHub && hubRelayClient.inspectSession) {
@@ -4074,11 +4323,13 @@ export default function activate(
       const relayed = await hubRelayClient
         .inspectSession(botHub, {
           host: botHost || host,
-          botName
+          botName,
+          ...(targetItemNum !== null ? { itemNumber: targetItemNum } : {})
         })
         .catch(() => null)
-      if (relayed && Array.isArray(relayed.botChats)) {
-        botChats = relayed.botChats
+      if (relayed) {
+        if (Array.isArray(relayed.botChats)) botChats = relayed.botChats
+        if (relayed.needsYouDetail) relayedNeedsYouDetail = relayed.needsYouDetail
       }
     } else {
       if (kind === 'worker' && dispatchId) {
@@ -4125,10 +4376,15 @@ export default function activate(
     if (botName && botChats.length === 0) {
       if (!botHubQueried && botHub && botHub !== workerHub && hubRelayClient.inspectSession) {
         const botRelayed = await hubRelayClient
-          .inspectSession(botHub, { host: botHost || 'local', botName })
+          .inspectSession(botHub, {
+            host: botHost || 'local',
+            botName,
+            ...(targetItemNum !== null ? { itemNumber: targetItemNum } : {})
+          })
           .catch(() => null)
-        if (botRelayed && Array.isArray(botRelayed.botChats)) {
-          botChats = botRelayed.botChats
+        if (botRelayed) {
+          if (Array.isArray(botRelayed.botChats)) botChats = botRelayed.botChats
+          if (botRelayed.needsYouDetail && !relayedNeedsYouDetail) relayedNeedsYouDetail = botRelayed.needsYouDetail
         }
       } else if (!botHub && (botHost === 'local' || directPairedHosts.has(botHost.toLowerCase()))) {
         const chatArgs = botHost === 'local'
@@ -4139,10 +4395,68 @@ export default function activate(
       }
     }
 
+    if (
+      targetItemNum !== null &&
+      !relayedNeedsYouDetail &&
+      !botHub &&
+      (botHost === 'local' || directPairedHosts.has(botHost.toLowerCase()))
+    ) {
+      const showArgs = botHost === 'local'
+        ? ['bot', 'item', 'show', String(targetItemNum), '--json']
+        : ['bot', 'item', 'show', String(targetItemNum), '--environment', botHost, '--json']
+      const rawShow = await cli(showArgs).catch(() => null)
+      relayedNeedsYouDetail = extractNeedsYouDetailFromItemShow(rawShow, botHost, botName, topSnapNeed)
+    }
+
+    const needsYouItems: NeedsYouInspectDetail[] = matchedSnapshotItems.map((ny) => ({
+      id: ny.id,
+      kind: ny.kind,
+      number: ny.number,
+      bot: ny.bot,
+      host: ny.host,
+      title: ny.title,
+      question: ny.question,
+      chatId: ny.chatId,
+      chatTitle: ny.chatTitle,
+      replyCount: ny.replyCount,
+      updatedAt: ny.updatedAt
+    }))
+    if (relayedNeedsYouDetail) {
+      const idx = needsYouItems.findIndex(
+        (x) =>
+          (relayedNeedsYouDetail!.number !== null && x.number === relayedNeedsYouDetail!.number) ||
+          x.id === relayedNeedsYouDetail!.id
+      )
+      if (idx >= 0) {
+        const base = needsYouItems[idx]
+        needsYouItems[idx] = {
+          ...base,
+          ...relayedNeedsYouDetail,
+          host: base.host || relayedNeedsYouDetail.host,
+          question: relayedNeedsYouDetail.question ?? base.question,
+          chatId: relayedNeedsYouDetail.chatId ?? base.chatId,
+          chatTitle: relayedNeedsYouDetail.chatTitle ?? base.chatTitle,
+          replyCount: Math.max(base.replyCount, relayedNeedsYouDetail.replyCount),
+          updatedAt: relayedNeedsYouDetail.updatedAt ?? base.updatedAt
+        }
+      } else {
+        needsYouItems.unshift(relayedNeedsYouDetail)
+      }
+    }
+
     const effectiveState = (workerShow?.state || state || '').toLowerCase()
     let reason: InspectSessionOutput['reason']
     let reasonText: string
-    if (kind === 'bot') {
+    if (kind === 'bot' && needsYouItems.length > 0) {
+      reason = 'bot_chat_unavailable'
+      const topNeed = needsYouItems[0]
+      const effHost = topNeed.host || botHost || host
+      if (effHost !== 'local') {
+        reasonText = `Remote Bot "${botName || 'Bot'}" (@${effHost}) is waiting on ${needsYouItems.length} item(s). Cross-host Bot chats open in Orca's left BOTS sidebar${topNeed.chatTitle ? ` -> "${topNeed.chatTitle}"` : ''} — inspect full details or copy the CLI command below.`
+      } else {
+        reasonText = `Bot "${botName || 'Bot'}" is waiting on ${needsYouItems.length} item(s)${topNeed.chatTitle ? ` in "${topNeed.chatTitle}"` : ''}. Review prompt details below or copy the CLI command.`
+      }
+    } else if (kind === 'bot') {
       reason = 'bot_chat_unavailable'
       reasonText = 'Bot conversations live in the Orca Bots sidebar (not exposed in workspace.list). Showing latest chat activity.'
     } else if (
@@ -4163,13 +4477,33 @@ export default function activate(
     }
 
     const effDispatchId = workerShow?.dispatchId || dispatchId
-    const cliHint = effDispatchId
-      ? (host === 'local'
-          ? `orca orchestration worker-show --dispatch ${effDispatchId}`
-          : `orca orchestration worker-show --environment ${host} --dispatch ${effDispatchId}`)
-      : botName
-        ? `orca bot chats --bot "${botName.replace(/"/g, '')}"`
-        : null
+    const safeBot = botName ? botName.replace(/"/g, '') : ''
+    const topNeedItemNum = needsYouItems.length > 0 ? needsYouItems[0].number : null
+    const effBotHost = (needsYouItems[0]?.host && needsYouItems[0].host !== 'local' ? needsYouItems[0].host : null) || botHost
+    let cliHint: string | null = null
+    if (kind === 'bot' || (topNeedItemNum !== null && input?.itemNumber != null)) {
+      if (topNeedItemNum !== null) {
+        cliHint = effBotHost === 'local'
+          ? `orca bot item show ${topNeedItemNum}`
+          : `orca bot item show ${topNeedItemNum} --environment ${effBotHost}`
+      } else if (safeBot) {
+        cliHint = effBotHost === 'local'
+          ? `orca bot chats --bot "${safeBot}"`
+          : `orca bot chats --environment ${effBotHost} --bot "${safeBot}"`
+      }
+    } else if (effDispatchId) {
+      cliHint = host === 'local'
+        ? `orca orchestration worker-show --dispatch ${effDispatchId}`
+        : `orca orchestration worker-show --environment ${host} --dispatch ${effDispatchId}`
+    } else if (topNeedItemNum !== null) {
+      cliHint = effBotHost === 'local'
+        ? `orca bot item show ${topNeedItemNum}`
+        : `orca bot item show ${topNeedItemNum} --environment ${effBotHost}`
+    } else if (safeBot) {
+      cliHint = effBotHost === 'local'
+        ? `orca bot chats --bot "${safeBot}"`
+        : `orca bot chats --environment ${effBotHost} --bot "${safeBot}"`
+    }
 
     return {
       ok: true,
@@ -4191,6 +4525,7 @@ export default function activate(
       terminalTail,
       terminalStatus,
       botChats,
+      needsYouItems,
       cliHint,
       progressPct: snapWorker?.progressPct ?? snapBot?.progressPct ?? null,
       progressSource: snapWorker?.progressSource ?? snapBot?.progressSource ?? null
@@ -4218,11 +4553,12 @@ export default function activate(
     const botName = input?.botName || null
     const wsId = input?.workspaceId || null
     const wsPath = input?.workspacePath || null
+    const chatId = input?.chatId || null
     const chatTitle = input?.chatTitle || null
     const termId = input?.terminalId || null
     const kind = input?.kind || 'item'
 
-    // 1. Permission-blocked worker with live terminal -> focus directly first
+    // 1. Permission-blocked worker -> focus terminal, open session, or fall back to Orca Agent Dashboard
     if (kind === 'permission') {
       if (termId && termId.startsWith('term_')) {
         const foc = await orca.host.call('terminal.focus', { terminalId: termId }).catch(() => null)
@@ -4239,6 +4575,9 @@ export default function activate(
         terminalId: termId
       })
       if (sess.opened) return sess
+      const boardRes = await handleOpenTasksView()
+      if (boardRes.opened) return boardRes
+      return { opened: false, mode: 'inspector', reason: 'permission_inspector', detail: 'Opening permission inspector' }
     }
 
     const snapBot = botName
@@ -4250,7 +4589,7 @@ export default function activate(
       (lowerChat
         ? (folderWorkspaceByTitle.get(`${host}::${lowerChat}`) ||
             folderWorkspaceByTitle.get(`${host.toLowerCase()}::${lowerChat}`) ||
-            folderWorkspaceByTitle.get(lowerChat) ||
+            (host === 'local' ? folderWorkspaceByTitle.get(lowerChat) : null) ||
             null)
         : null)
     const resolvedBotWsId = wsId || snapBot?.workspaceId || null
@@ -4258,13 +4597,12 @@ export default function activate(
     const listRes = await orca.host.call('workspace.list', { includeStatus: false }).catch(() => null)
     const allWorkspaces = (listRes?.workspaces ?? []) as ListedWorkspace[]
 
-    // 2. Exact Group Chat Session — workspace.list match OR direct workspace.open for folder:...
+    // Strictly host-scoped chat & bot matches in workspace.list
     let matchedChat: ListedWorkspace | null = null
     if (allWorkspaces.length > 0) {
       if (resolvedChatWsId) {
         matchedChat =
           allWorkspaces.find((w) => w.id === resolvedChatWsId && hostMatches(w.hostId, host)) ||
-          allWorkspaces.find((w) => w.id === resolvedChatWsId) ||
           null
       }
       if (!matchedChat && lowerChat) {
@@ -4272,81 +4610,124 @@ export default function activate(
           allWorkspaces.find(
             (w) => w.kind === 'folder' && w.name.toLowerCase() === lowerChat && hostMatches(w.hostId, host)
           ) ||
-          allWorkspaces.find((w) => w.kind === 'folder' && w.name.toLowerCase() === lowerChat) ||
           null
       }
     }
+    const matchedBot = findWorkspaceInList(allWorkspaces, resolvedBotWsId, wsPath, botName, null, host)
+
+    // 2. Local Bot needs_you item -> focus exact chat via CLI first, then verified workspace.list / agents.list
+    if (host === 'local') {
+      if (chatId && botName) {
+        const chatOpened = await cli(['bot', 'chats', 'open', chatId, '--bot', botName, '--focus', '--json']).catch(() => null)
+        const chatObj = chatOpened && typeof chatOpened === 'object' ? (chatOpened as Record<string, unknown>) : null
+        const chatOpenSucceeded = Boolean(
+          chatObj &&
+          chatObj.ok !== false &&
+          (chatObj.focused === true || typeof chatObj.chatId === 'string' || chatObj.ok === true)
+        )
+        if (chatOpenSucceeded) {
+          if (matchedBot) {
+            await orca.host.call('workspace.open', { workspaceId: matchedBot.id }).catch(() => null)
+          }
+          pushLog('workspace', `FOCUSED BOT CHAT :: ${botName} · ${chatTitle || chatId}`)
+          return { opened: true, mode: 'focused', detail: `Focused ${chatTitle || botName} in Orca` }
+        }
+      }
+
+      if (matchedChat) {
+        const res = await openResolvedWorkspace(
+          matchedChat.id,
+          matchedChat.name || chatTitle || botName || matchedChat.id,
+          termId,
+          { verifiedInWorkspaceList: true, host: 'local' }
+        )
+        if (res) return res
+      }
+      if (matchedBot) {
+        const res = await openResolvedWorkspace(
+          matchedBot.id,
+          matchedBot.name || botName || matchedBot.id,
+          termId,
+          { verifiedInWorkspaceList: true, host: 'local' }
+        )
+        if (res) return res
+      }
+
+      if (resolvedChatWsId && resolvedChatWsId !== matchedChat?.id && resolvedChatWsId.startsWith('folder:')) {
+        const directChat = await openResolvedWorkspace(
+          resolvedChatWsId,
+          chatTitle || botName || resolvedChatWsId,
+          null,
+          { verifiedInWorkspaceList: false, host: 'local' }
+        )
+        if (directChat) {
+          return {
+            opened: true,
+            mode: 'opened',
+            detail: `Opened ${chatTitle || 'group chat'} in Orca`
+          }
+        }
+      }
+
+      if (resolvedBotWsId && resolvedBotWsId !== matchedBot?.id && resolvedBotWsId !== resolvedChatWsId) {
+        const directBot = await openResolvedWorkspace(
+          resolvedBotWsId,
+          botName || resolvedBotWsId,
+          termId,
+          { verifiedInWorkspaceList: false, host: 'local' }
+        )
+        if (directBot) return directBot
+      }
+
+      const isNonFolderTarget = Boolean(
+        (resolvedBotWsId && !resolvedBotWsId.startsWith('folder:')) ||
+        (!resolvedBotWsId && wsPath)
+      )
+      if (isNonFolderTarget) {
+        const sess = await handleOpenSession({
+          workspaceId: resolvedBotWsId,
+          workspacePath: wsPath,
+          botName,
+          host: 'local',
+          terminalId: termId
+        })
+        if (sess.opened) return sess
+      }
+
+      return {
+        opened: false,
+        mode: 'inspector',
+        reason: 'bot_item_inspector',
+        detail: `Opening ${botName || 'Bot'} Needs You inspector`
+      }
+    }
+
+    // 3. Remote Bot needs_you item -> only open when verified in workspace.list + agents.list; never call workspace.openBoard
     if (matchedChat) {
       const res = await openResolvedWorkspace(
         matchedChat.id,
         matchedChat.name || chatTitle || botName || matchedChat.id,
-        host === 'local' ? termId : null
+        null,
+        { verifiedInWorkspaceList: true, host }
       )
       if (res) return res
     }
-    if (
-      resolvedChatWsId &&
-      resolvedChatWsId !== matchedChat?.id &&
-      resolvedChatWsId.startsWith('folder:')
-    ) {
-      const directChat = await openResolvedWorkspace(
-        resolvedChatWsId,
-        chatTitle || botName || resolvedChatWsId,
-        null
-      )
-      if (directChat) {
-        return {
-          opened: true,
-          mode: 'opened',
-          detail: `Opened ${chatTitle || 'group chat'} in Orca`
-        }
-      }
-    }
-
-    // 3. Exact Bot Session — workspace.list match OR direct workspace.open for folder:...
-    const matchedBot = findWorkspaceInList(allWorkspaces, resolvedBotWsId, wsPath, botName, null, host)
     if (matchedBot) {
       const res = await openResolvedWorkspace(
         matchedBot.id,
         matchedBot.name || botName || matchedBot.id,
-        host === 'local' ? termId : null
+        null,
+        { verifiedInWorkspaceList: true, host }
       )
       if (res) return res
     }
-    if (
-      resolvedBotWsId &&
-      resolvedBotWsId !== matchedBot?.id &&
-      resolvedBotWsId !== resolvedChatWsId &&
-      (host === 'local' || resolvedBotWsId.startsWith('folder:'))
-    ) {
-      const directBot = await openResolvedWorkspace(
-        resolvedBotWsId,
-        botName || resolvedBotWsId,
-        host === 'local' ? termId : null
-      )
-      if (directBot) return directBot
-    }
 
-    // 4. Non-folder session fallback via handleOpenSession
-    const isNonFolderTarget = Boolean(
-      (resolvedBotWsId && !resolvedBotWsId.startsWith('folder:')) ||
-      (!resolvedBotWsId && wsPath)
-    )
-    if (isNonFolderTarget) {
-      const sess = await handleOpenSession({
-        workspaceId: resolvedBotWsId,
-        workspacePath: wsPath,
-        botName,
-        host,
-        terminalId: termId
-      })
-      if (sess.opened) return sess
+    return {
+      opened: false,
+      mode: 'inspector',
+      reason: 'remote_bot_item',
+      detail: `Remote Bot @${host} — opening Needs You inspector`
     }
-
-    // 5. Orca Agent Dashboard fallback (never GitHub PRs Tasks view)
-    const boardRes = await handleOpenTasksView()
-    if (boardRes.opened) return boardRes
-    return { opened: false, mode: 'none', detail: 'Unable to open session — opening inspector' }
   }
 
   const pendingVideoUploads = new Map<

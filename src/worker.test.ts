@@ -2078,7 +2078,7 @@ test('hq.openNeedsYou opens matching group-chat/Bot folder, focuses permission t
   assert.equal(permJump.mode, 'focused')
   assert.equal(focusedTerms[0], 'term_blocked_1')
 
-  // 4. Remote Bot whose folder:... cannot be opened -> falls back to commands.run({ action: 'workspace.openBoard' })
+  // 4. Remote Bot item whose folder:... cannot be verified -> returns inspector mode (NEVER calls workspace.openBoard)
   const remoteFallback = await worker.request('hq.openNeedsYou', {
     host: 'hub-mac',
     botName: 'Remote Beta Bot',
@@ -2087,9 +2087,21 @@ test('hq.openNeedsYou opens matching group-chat/Bot folder, focuses permission t
     itemNumber: 501,
     kind: 'item'
   })
-  assert.equal(remoteFallback.opened, true)
-  assert.equal(remoteFallback.mode, 'tasks')
-  assert.equal(remoteFallback.detail, 'Opened Orca Agent Dashboard')
+  assert.equal(remoteFallback.opened, false)
+  assert.equal(remoteFallback.mode, 'inspector')
+  assert.equal(remoteFallback.reason, 'remote_bot_item')
+  assert.equal(ranCommands.length, 0)
+
+  // 4b. Remote permission worker STILL falls back to commands.run({ action: 'workspace.openBoard' })
+  const remotePermFallback = await worker.request('hq.openNeedsYou', {
+    host: 'hub-mac',
+    botName: 'Remote Beta Bot',
+    workspaceId: 'r1::/work/perm',
+    kind: 'permission'
+  })
+  assert.equal(remotePermFallback.opened, true)
+  assert.equal(remotePermFallback.mode, 'tasks')
+  assert.equal(remotePermFallback.detail, 'Opened Orca Agent Dashboard')
   assert.equal(ranCommands[0]?.action, 'workspace.openBoard')
 
   // 5. Direct hq.openTasksView invokes commands.run({ action: 'workspace.openBoard' })
@@ -2129,8 +2141,8 @@ test('hq.openNeedsYou opens matching group-chat/Bot folder, focuses permission t
 
   const wallNy = await postWall('/api/open-needs-you', { host: 'hub-mac', botName: 'Unpaired Remote Bot', kind: 'item' })
   assert.equal(wallNy.status, 200)
-  assert.equal(wallNy.json.opened, true)
-  assert.equal(wallNy.json.mode, 'tasks')
+  assert.equal(wallNy.json.opened, false)
+  assert.equal(wallNy.json.mode, 'inspector')
 
   const wallTasks = await postWall('/api/open-tasks-view', {})
   assert.equal(wallTasks.status, 200)
@@ -2558,7 +2570,7 @@ test('hq.inspectSession works via HTTP Hub Relay (archived worker, live relayed 
   assert.equal(inspLive.terminalStatus, 'running')
   assert.deepEqual(inspLive.terminalTail, ['[qa] running integration suite...', '[qa] 14/14 passing'])
 
-  // 4. Inspect Bot card -> bot_chat_unavailable + botChats + bot CLI hint
+  // 4. Inspect Bot card -> bot_chat_unavailable + botChats + --environment bot CLI hint
   const inspBot = await worker.request('hq.inspectSession', {
     kind: 'bot',
     host: 'hub-mac',
@@ -2567,7 +2579,7 @@ test('hq.inspectSession works via HTTP Hub Relay (archived worker, live relayed 
   assert.equal(inspBot.ok, true)
   assert.equal(inspBot.reason, 'bot_chat_unavailable')
   assert.equal(inspBot.botChats.length, 1)
-  assert.equal(inspBot.cliHint, 'orca bot chats --bot "Alpha Delivery"')
+  assert.equal(inspBot.cliHint, 'orca bot chats --environment hub-mac --bot "Alpha Delivery"')
 
   // 4b. Cross-hub Bot Chats: direct-paired compute server without relay STILL fetches parent Bot chats from hub-mac relay
   const inspCrossHub = await worker.request('hq.inspectSession', {
@@ -3440,23 +3452,19 @@ test('panel.html contract includes connectWallSse, self-healing EventSource.CLOS
   assert.match(panelHtml, /document\.body\.classList\.toggle\('wall-offline'/)
 })
 
-test('collectHqSnapshot resolves chatWorkspaceId from worktree ps folder rows and hq.openNeedsYou opens remote folder directly before workspace.openBoard', async () => {
+test('collectHqSnapshot resolves chatWorkspaceId from worktree ps folder rows and hq.openNeedsYou guards unverified remote folders', async () => {
   const openedIds: string[] = []
   const ranCommands: Array<{ action?: string }> = []
-  let failChatFolder = false
-  let failBotFolder = false
+  let listedWorkspaces: Array<Record<string, unknown>> = []
   let failOpenBoard = false
 
   const host = mockHost({
     results: {
       'settings.get': { settings: { showLocalHost: false } },
-      // Simulate viewing laptop whose workspace.list omits remote Bot/Group folders
-      'workspace.list': { workspaces: [], truncated: false },
+      'workspace.list': () => ({ workspaces: listedWorkspaces, truncated: false }),
       'workspace.open': (params: unknown) => {
         const id = (params as { workspaceId?: string })?.workspaceId
         if (id) openedIds.push(id)
-        if (failChatFolder && id === 'folder:group-alpha-1') return { opened: false }
-        if (failBotFolder && id === 'folder:alpha-del') return { opened: false }
         return { opened: true }
       },
       'agents.list': { agents: [] },
@@ -3566,8 +3574,8 @@ test('collectHqSnapshot resolves chatWorkspaceId from worktree ps folder rows an
   assert.equal(snap.needsYou?.[1].chatTitle, 'Beta Ops')
   assert.equal(snap.needsYou?.[1].chatWorkspaceId, 'folder:group-beta-2')
 
-  // 2. Direct open of remote chatWorkspaceId even when workspace.list is [] (and even if caller omits chatWorkspaceId)
-  const directChat = await worker.request('hq.openNeedsYou', {
+  // 2. When workspace.list omits remote folders, hq.openNeedsYou MUST NOT blindly call workspace.open or workspace.openBoard
+  const unverifiedRemote = await worker.request('hq.openNeedsYou', {
     host: 'hub-mac',
     botName: 'Alpha Delivery',
     workspaceId: 'folder:alpha-del',
@@ -3576,84 +3584,47 @@ test('collectHqSnapshot resolves chatWorkspaceId from worktree ps folder rows an
     itemNumber: 701,
     kind: 'item'
   })
-  assert.equal(directChat.opened, true)
-  assert.equal(directChat.mode, 'opened')
-  assert.equal(directChat.detail, 'Opened Alpha Team in Orca')
-  assert.deepEqual(openedIds, ['folder:group-alpha-1'])
+  assert.equal(unverifiedRemote.opened, false)
+  assert.equal(unverifiedRemote.mode, 'inspector')
+  assert.equal(unverifiedRemote.reason, 'remote_bot_item')
+  assert.deepEqual(openedIds, [])
   assert.equal(ranCommands.length, 0)
 
-  // Also works when caller omits chatWorkspaceId (resolved via folderWorkspaceByTitle map)
-  openedIds.length = 0
-  const inferredChat = await worker.request('hq.openNeedsYou', {
+  // 3. When remote folder IS verified in workspace.list with matching hostId and agents.list succeeds, opens cleanly
+  listedWorkspaces = [
+    {
+      id: 'runtime:env-hub:folder:group-alpha-1',
+      kind: 'folder',
+      name: 'Alpha Team',
+      path: '/Users/hub/.orca/chats/group-alpha-team',
+      hostId: 'runtime:env-hub'
+    }
+  ]
+  const verifiedRemote = await worker.request('hq.openNeedsYou', {
     host: 'hub-mac',
     botName: 'Alpha Delivery',
     chatTitle: 'Alpha Team',
     itemNumber: 701,
     kind: 'item'
   })
-  assert.equal(inferredChat.opened, true)
-  assert.equal(inferredChat.mode, 'opened')
-  assert.deepEqual(openedIds, ['folder:group-alpha-1'])
+  assert.equal(verifiedRemote.opened, true)
+  assert.equal(verifiedRemote.mode, 'opened')
+  assert.deepEqual(openedIds, ['runtime:env-hub:folder:group-alpha-1'])
   assert.equal(ranCommands.length, 0)
 
-  // 3. When chatWorkspaceId fails to open, falls through to Bot's own folder:... BEFORE workspace.openBoard
-  openedIds.length = 0
-  failChatFolder = true
-  const botFallback = await worker.request('hq.openNeedsYou', {
-    host: 'hub-mac',
-    botName: 'Alpha Delivery',
-    workspaceId: 'folder:alpha-del',
-    chatTitle: 'Alpha Team',
-    chatWorkspaceId: 'folder:group-alpha-1',
-    itemNumber: 701,
-    kind: 'item'
-  })
-  assert.equal(botFallback.opened, true)
-  assert.equal(botFallback.mode, 'opened')
-  assert.deepEqual(openedIds, ['folder:group-alpha-1', 'folder:alpha-del'])
-  assert.equal(ranCommands.length, 0)
-
-  // 4. When both chatWorkspaceId and Bot folder:... fail -> falls back to workspace.openBoard (NEVER view.tasks)
-  openedIds.length = 0
-  failBotFolder = true
-  const boardFallback = await worker.request('hq.openNeedsYou', {
-    host: 'hub-mac',
-    botName: 'Alpha Delivery',
-    workspaceId: 'folder:alpha-del',
-    chatTitle: 'Alpha Team',
-    chatWorkspaceId: 'folder:group-alpha-1',
-    itemNumber: 701,
-    kind: 'item'
-  })
-  assert.equal(boardFallback.opened, true)
-  assert.equal(boardFallback.mode, 'tasks')
-  assert.equal(boardFallback.detail, 'Opened Orca Agent Dashboard')
-  assert.deepEqual(openedIds, ['folder:group-alpha-1', 'folder:alpha-del'])
-  assert.deepEqual(ranCommands, [{ action: 'workspace.openBoard' }])
-
-  // Direct hq.openTasksView also calls workspace.openBoard and never view.tasks
+  // Direct hq.openTasksView still calls workspace.openBoard and never view.tasks
   const directBoard = await worker.request('hq.openTasksView')
   assert.equal(directBoard.opened, true)
   assert.equal(directBoard.mode, 'tasks')
   assert.equal(directBoard.detail, 'Opened Orca Agent Dashboard')
-  assert.equal(ranCommands[1]?.action, 'workspace.openBoard')
+  assert.equal(ranCommands[0]?.action, 'workspace.openBoard')
   assert.equal(ranCommands.some((c) => c.action === 'view.tasks'), false)
 
-  // When workspace.openBoard fails too, returns opened:false so panel opens Session Inspector
+  // When workspace.openBoard fails, direct hq.openTasksView returns opened:false cleanly
   failOpenBoard = true
-  const inspectorFallback = await worker.request('hq.openNeedsYou', {
-    host: 'hub-mac',
-    botName: 'Alpha Delivery',
-    workspaceId: 'folder:alpha-del',
-    chatTitle: 'Alpha Team',
-    chatWorkspaceId: 'folder:group-alpha-1',
-    itemNumber: 701,
-    kind: 'item'
-  })
-  assert.equal(inspectorFallback.opened, false)
-  assert.equal(inspectorFallback.mode, 'none')
-  assert.equal(inspectorFallback.detail, 'Unable to open session — opening inspector')
-  assert.equal(ranCommands.some((c) => c.action === 'view.tasks'), false)
+  const failedBoard = await worker.request('hq.openTasksView')
+  assert.equal(failedBoard.opened, false)
+  assert.equal(failedBoard.mode, 'none')
 
   await worker.deactivate()
 })
@@ -5369,6 +5340,769 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       assert.deepEqual(m320.overflowErrors, [], '320px zero right-edge clipping')
       assert.deepEqual(m320.slotOverlaps, [], '320px zero worker slot element overlap')
       assertTabsHealthy(m320, '320px')
+    } finally {
+      ws.close()
+    }
+  } finally {
+    chromeProc.kill('SIGKILL')
+    server.close()
+    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+test('v0.6.2 NEED ME jump regression: rejects selector_not_found false-positive & cross-host Home collision, focuses local chat via CLI, and enriches Needs You inspector', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const relaySource = await fs.readFile(fileURLToPath(new URL('../scripts/hub-relay.mjs', import.meta.url).href), 'utf8')
+  assert.match(relaySource, /function extractNeedsYouDetailFromItemShow/)
+  assert.match(relaySource, /'bot', 'item', 'show', String\(itemNumber\), '--json'/)
+
+  const openedIds: string[] = []
+  const ranCommands: Array<{ action?: string }> = []
+  const cliCalls: string[] = []
+
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: {} },
+      // Only local workspaces are listed, including a local "Home" folder trap
+      'workspace.list': {
+        workspaces: [
+          {
+            id: 'folder:local-home',
+            kind: 'folder',
+            name: 'Home',
+            path: '/Users/dev/.orca/bots/local-home',
+            hostId: 'local'
+          },
+          {
+            id: 'folder:local-copilot',
+            kind: 'folder',
+            name: 'Local Copilot',
+            path: '/Users/dev/.orca/bots/local-copilot',
+            hostId: 'local'
+          }
+        ],
+        truncated: false
+      },
+      // Orca desktop runtime optimistically returns { opened: true } even when folder: is missing locally
+      'workspace.open': (params: unknown) => {
+        const id = (params as { workspaceId?: string })?.workspaceId
+        if (id) openedIds.push(id)
+        return { opened: true }
+      },
+      // agents.list rejects with selector_not_found for missing folder: workspaces
+      'agents.list': (params: unknown) => {
+        const id = (params as { workspaceId?: string })?.workspaceId || ''
+        if (id === 'folder:local-copilot') return { agents: [] }
+        throw new Error('selector_not_found')
+      },
+      'commands.run': (params: unknown) => {
+        ranCommands.push((params || {}) as { action?: string })
+        return { ran: true }
+      }
+    }
+  })
+
+  const now = Date.now()
+  const mockCli: CliRunner = async (args) => {
+    cliCalls.push(args.join(' '))
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return {
+        environments: [
+          { id: 'env-hub', name: 'hub-mac', endpoints: [{ endpoint: 'ws://100.64.0.10:6768' }] }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'list' && !args.includes('--environment')) {
+      return { bots: [] }
+    }
+    if (args[0] === 'bot' && args[1] === 'list' && args.includes('hub-mac')) {
+      return {
+        bots: [{ id: 'b-remote', name: 'Hub Copilot', agent: 'codex', chats: { count: 3 } }]
+      }
+    }
+    if (args[0] === 'worktree' && args[1] === 'ps' && args.includes('hub-mac')) {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'folder:remote-copilot',
+            hostId: 'local',
+            repo: 'Bots',
+            path: '/Users/hub/.orca/bots/hub-copilot',
+            bot: 'Hub Copilot',
+            botHome: true,
+            displayName: 'Home',
+            status: 'idle',
+            lastActivityAt: now - 1000
+          }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'item' && args[2] === 'list' && args.includes('hub-mac')) {
+      return {
+        items: [
+          {
+            uid: 'ny-817',
+            number: 817,
+            bot: 'Hub Copilot',
+            status: 'needs_you',
+            title: 'Approve Cyber HQ Radar v0.6.2 release plan',
+            question: 'Ship v0.6.2 click-jump fix?',
+            replyCount: 2,
+            chatId: '3dc27e02-remote-chat',
+            chatTitle: 'Home',
+            updatedAt: now - 500
+          }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'item' && args[2] === 'show' && args[3] === '817') {
+      return {
+        item: {
+          uid: 'ny-817',
+          number: 817,
+          owner: { botId: 'b-remote', name: 'Hub Copilot' },
+          title: 'Approve Cyber HQ Radar v0.6.2 release plan',
+          doneMeans: 'Click-jump opens Inspector when remote folder is absent locally',
+          chat: { id: '3dc27e02-remote-chat', title: 'Cyber HQ Radar Workspace' },
+          question: {
+            eventId: 'ev-817',
+            text: 'Choose deployment strategy for Cyber HQ Radar v0.6.2:',
+            decisions: [
+              {
+                question: 'Proceed with v0.6.2 Inspector fallback rollout?',
+                replies: [
+                  { label: 'Approve rollout', recommended: true },
+                  { label: 'Hold for review', recommended: false }
+                ]
+              }
+            ]
+          },
+          updatedAt: now - 500
+        },
+        events: [
+          {
+            id: 'ev-817',
+            type: 'ask',
+            data: {
+              ask: {
+                questions: [
+                  {
+                    question: 'Proceed with v0.6.2 Inspector fallback rollout?',
+                    options: [
+                      { label: 'Approve rollout', description: 'Deploy plugin update to fleet', recommended: true },
+                      { label: 'Hold for review', description: 'Wait for additional soak testing', recommended: false }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'chats' && args[2] === 'open' && args[3] === 'chat-local-focus') {
+      return {
+        chatId: 'chat-local-focus',
+        bot: 'Local Copilot',
+        title: 'Local Focus Thread',
+        focused: true
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'chats' && args.includes('Hub Copilot')) {
+      return {
+        chats: [
+          {
+            id: '3dc27e02-remote-chat',
+            title: 'Cyber HQ Radar Workspace',
+            lastActivityAt: now - 500,
+            lastAsked: 'Review v0.6.2 jump fix',
+            lastSaid: 'Waiting on your decision for #817'
+          }
+        ]
+      }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, async () => null, undefined, async () => true, async () => null, noopHubRelay),
+    deactivate: main.deactivate
+  }
+  const worker = await mountWorker(mod, { host })
+
+  try {
+    const snap = await worker.request('hq.getSnapshot')
+    const remoteNy = snap.needsYou?.find((x: { number?: number | null }) => x.number === 817)
+    assert.ok(remoteNy, 'Remote #817 item must exist in snapshot')
+    // Host-scoped lookup must NOT pick local "Home" folder for remote "Home" chatTitle
+    assert.notEqual(remoteNy?.chatWorkspaceId, 'folder:local-home')
+
+    // 1. hq.openNeedsYou with remote item #817 + chatTitle "Home" + missing remote folder -> MUST return opened:false, mode:'inspector'
+    const nyOut = await worker.request('hq.openNeedsYou', {
+      host: 'hub-mac',
+      botName: 'Hub Copilot',
+      workspaceId: 'folder:missing-remote-bot',
+      chatId: '3dc27e02-remote-chat',
+      chatTitle: 'Home',
+      itemNumber: 817,
+      kind: 'item'
+    })
+    assert.equal(nyOut.opened, false)
+    assert.equal(nyOut.mode, 'inspector')
+    assert.equal(nyOut.reason, 'remote_bot_item')
+    assert.equal(openedIds.includes('folder:local-home'), false, 'Must NEVER match local Home folder')
+    assert.equal(ranCommands.length, 0, 'Must NEVER invoke workspace.openBoard for Bot item')
+
+    // 2. Wallboard POST /api/open-needs-you must also return opened:false
+    const wall = await worker.request('hq.openFullscreenWall')
+    const parsedUrl = new URL(wall.url!)
+    const token = parsedUrl.searchParams.get('token') || ''
+    const http = await import('node:http')
+    const wallResp = await new Promise<{ status: number; json: { opened: boolean; mode: string } }>((resolve, reject) => {
+      const payload = JSON.stringify({
+        host: 'hub-mac',
+        botName: 'Hub Copilot',
+        workspaceId: 'folder:missing-remote-bot',
+        chatId: '3dc27e02-remote-chat',
+        chatTitle: 'Home',
+        itemNumber: 817,
+        kind: 'item'
+      })
+      const req = http.request(
+        `${parsedUrl.protocol}//${parsedUrl.host}/api/open-needs-you?token=${encodeURIComponent(token)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(payload, 'utf8')) } },
+        (res) => {
+          let raw = ''
+          res.on('data', (c) => { raw += String(c) })
+          res.on('end', () => resolve({ status: res.statusCode || 0, json: JSON.parse(raw) }))
+        }
+      )
+      req.on('error', reject)
+      req.write(payload)
+      req.end()
+    })
+    assert.equal(wallResp.status, 200)
+    assert.equal(wallResp.json.opened, false)
+    assert.equal(wallResp.json.mode, 'inspector')
+
+    // 3. hq.openSession with unverified remote folder OR local missing folder where agents.list throws selector_not_found -> opened:false
+    const openRemoteFolder = await worker.request('hq.openSession', {
+      host: 'hub-mac',
+      botName: 'Home',
+      workspaceId: 'folder:missing-remote-bot'
+    })
+    assert.equal(openRemoteFolder.opened, false)
+    assert.equal(openedIds.includes('folder:local-home'), false)
+
+    const openLocalMissingFolder = await worker.request('hq.openSession', {
+      host: 'local',
+      workspaceId: 'folder:nonexistent-local'
+    })
+    assert.equal(openLocalMissingFolder.opened, false)
+
+    // 4. Local hq.openNeedsYou with chatId invokes `bot chats open <chatId> --bot <name> --focus --json` -> opened:true, mode:'focused'
+    const localChatFocus = await worker.request('hq.openNeedsYou', {
+      host: 'local',
+      botName: 'Local Copilot',
+      chatId: 'chat-local-focus',
+      chatTitle: 'Local Focus Thread',
+      kind: 'item'
+    })
+    assert.equal(localChatFocus.opened, true)
+    assert.equal(localChatFocus.mode, 'focused')
+    assert.ok(cliCalls.some((c) => c === 'bot chats open chat-local-focus --bot Local Copilot --focus --json'))
+
+    // 5. hq.inspectSession populates needsYouItems (#817 title/question/options/doneMeans/chatTitle) + --environment cliHint
+    const insp = await worker.request('hq.inspectSession', {
+      kind: 'bot',
+      host: 'hub-mac',
+      botName: 'Hub Copilot',
+      chatId: '3dc27e02-remote-chat',
+      chatTitle: 'Cyber HQ Radar Workspace',
+      itemNumber: 817
+    })
+    assert.equal(insp.ok, true)
+    assert.equal(insp.cliHint, 'orca bot item show 817 --environment hub-mac')
+    assert.equal(insp.needsYouItems?.length, 1)
+    const det = insp.needsYouItems![0]
+    assert.equal(det.number, 817)
+    assert.equal(det.title, 'Approve Cyber HQ Radar v0.6.2 release plan')
+    assert.equal(det.question, 'Proceed with v0.6.2 Inspector fallback rollout?')
+    assert.equal(det.doneMeans, 'Click-jump opens Inspector when remote folder is absent locally')
+    assert.equal(det.chatTitle, 'Cyber HQ Radar Workspace')
+    assert.equal(det.options?.length, 2)
+    assert.equal(det.options?.[0].label, 'Approve rollout')
+    assert.equal(det.options?.[0].recommended, true)
+    assert.equal(det.options?.[0].detail, 'Deploy plugin update to fleet')
+
+    // 6. Hub Relay inspectSession forwards itemNumber and merges needsYouDetail cleanly
+    let relayedItemNum: number | null | undefined = null
+    const relayHost = mockHost({
+      results: {
+        'settings.get': { settings: { hubRelays: 'hub-mac=http://100.64.0.10:19768#tok' } },
+        'workspace.list': { workspaces: [], truncated: false }
+      }
+    })
+    const relayMockCli: CliRunner = async (args) => {
+      if (args[0] === 'environment' && args[1] === 'list') {
+        return { environments: [{ id: 'env-hub', name: 'hub-mac', endpoints: [{ endpoint: 'ws://100.64.0.10:6768' }] }] }
+      }
+      return { bots: [], workers: [], worktrees: [], items: [] }
+    }
+    const relayClient: HubRelayClient = {
+      async fetchSnapshot() {
+        return {
+          ok: true,
+          host: {
+            hostname: 'hub-mac',
+            metrics: null,
+            bots: [{ id: 'b-remote', name: 'Hub Copilot', agent: 'codex' }],
+            worktrees: [],
+            dispatches: [],
+            needsYou: [
+              {
+                id: 'ny-817',
+                number: 817,
+                bot: 'Hub Copilot',
+                status: 'needs_you',
+                title: 'Approve Cyber HQ Radar v0.6.2 release plan',
+                question: 'Proceed?',
+                chatId: '3dc27e02-remote-chat',
+                chatTitle: 'Cyber HQ Radar Workspace',
+                updatedAt: now - 500
+              }
+            ]
+          },
+          children: []
+        }
+      },
+      async activateWorktree() { return false },
+      async inspectSession(_target, payload) {
+        relayedItemNum = payload.itemNumber
+        return {
+          ok: true,
+          botChats: [],
+          needsYouDetail: {
+            id: 'ny-817',
+            kind: 'item',
+            number: 817,
+            bot: 'Hub Copilot',
+            host: 'hub-mac',
+            title: 'Approve Cyber HQ Radar v0.6.2 release plan',
+            question: 'Relayed full prompt for #817',
+            doneMeans: 'Relayed doneMeans verified',
+            chatId: '3dc27e02-remote-chat',
+            chatTitle: 'Cyber HQ Radar Workspace',
+            replyCount: 2,
+            options: [{ label: 'Ship now', recommended: true }],
+            updatedAt: now - 500
+          }
+        }
+      }
+    }
+    const relayWorker = await mountWorker({
+      default: (orca: Parameters<typeof main.default>[0]) =>
+        main.default(orca, relayMockCli, async () => null, undefined, async () => true, undefined, relayClient),
+      deactivate: main.deactivate
+    }, { host: relayHost })
+    try {
+      await relayWorker.request('hq.getSnapshot')
+      const relayInsp = await relayWorker.request('hq.inspectSession', {
+        kind: 'bot',
+        host: 'hub-mac',
+        botName: 'Hub Copilot',
+        itemNumber: 817
+      })
+      assert.equal(relayedItemNum, 817)
+      assert.equal(relayInsp.needsYouItems?.length, 1)
+      assert.equal(relayInsp.needsYouItems?.[0].question, 'Relayed full prompt for #817')
+      assert.equal(relayInsp.needsYouItems?.[0].doneMeans, 'Relayed doneMeans verified')
+      assert.equal(relayInsp.needsYouItems?.[0].options?.[0].label, 'Ship now')
+    } finally {
+      await relayWorker.deactivate()
+    }
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('v0.6.2 headless Chromium CDP: clicking .bot-node.needs-you, .ny-pill, and Alert Desk JUMP opens NEED YOU Inspector cleanly at 320px and 1920px', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { spawn } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+
+  const findBrowserBinary = async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser'
+    )
+    for (const c of candidates) {
+      try {
+        await fs.access(c)
+        return c
+      } catch {}
+    }
+    return null
+  }
+
+  const browserBin = await findBrowserBinary()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.6.2 CDP Inspector verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const mockSnap = {
+    generatedAt: now,
+    controlHostId: 'hub-mac',
+    controlHostLabel: 'HUB-MAC',
+    summary: {
+      totalBots: 1,
+      workingBots: 0,
+      onlineHosts: 1,
+      activeWorkers: 0,
+      recentWorkers: 0,
+      needsYouCount: 1
+    },
+    hosts: [
+      {
+        id: 'hub-mac',
+        label: 'HUB-MAC',
+        role: 'BOT CONTROL HUB',
+        specs: '10C · 32GB · macOS',
+        endpoint: 'ws://100.64.0.10:6768',
+        online: true,
+        offlineSince: null,
+        isControlPlane: true,
+        activeWorkers: 0,
+        totalWorkspaces: 1,
+        metrics: { cpuPct: 24, ramPct: 48, ramUsedGb: 15.3, ramTotalGb: 32, diskPct: 40, diskFreeGb: 200, load1: 1.1, cores: 10, osName: 'macOS', gpu: null }
+      }
+    ],
+    bots: [
+      {
+        id: 'b-hub',
+        name: 'Hub Copilot',
+        shortName: 'HubCopilot',
+        role: 'copilot',
+        squad: 'command',
+        botHost: 'hub-mac',
+        primaryHost: 'hub-mac',
+        secondaryHost: null,
+        targetHosts: ['hub-mac'],
+        agent: 'codex',
+        state: 'unread',
+        chatsCount: 3,
+        workspaceId: 'folder:hub-copilot',
+        workspacePath: '/Users/hub/.orca/bots/hub-copilot',
+        activeDispatchCount: 0,
+        activeSessionTitle: null,
+        activeToolName: null,
+        lastActivityAt: now - 30_000,
+        needsYouCount: 1,
+        needsYouSummary: 'Proceed with v0.6.2 Inspector rollout?'
+      }
+    ],
+    workers: [],
+    needsYou: [
+      {
+        id: 'ny-817',
+        kind: 'item',
+        number: 817,
+        bot: 'Hub Copilot',
+        host: 'hub-mac',
+        title: 'Approve Cyber HQ Radar v0.6.2 rollout',
+        question: 'Proceed with v0.6.2 Inspector rollout?',
+        replyCount: 2,
+        chatId: '3dc27e02-remote-chat',
+        chatTitle: 'Cyber HQ Radar Workspace',
+        chatWorkspaceId: null,
+        workspaceId: 'folder:hub-copilot',
+        workspacePath: '/Users/hub/.orca/bots/hub-copilot',
+        terminalId: null,
+        updatedAt: now - 30_000
+      }
+    ],
+    events: [],
+    opsFeed: [],
+    layout: { version: 1, items: [{ kind: 'bot', botKey: 'Hub Copilot' }], squads: [], sfxEnabled: false }
+  }
+
+  const mockInspectRes = {
+    ok: true,
+    kind: 'bot',
+    host: 'hub-mac',
+    title: 'Cyber HQ Radar Workspace',
+    state: 'unread',
+    agent: 'codex',
+    botName: 'Hub Copilot',
+    branch: null,
+    workspaceId: 'folder:hub-copilot',
+    workspacePath: '/Users/hub/.orca/bots/hub-copilot',
+    dispatchId: null,
+    reason: 'bot_chat_unavailable',
+    reasonText: 'Remote Bot "Hub Copilot" (@hub-mac) is waiting on 1 item(s). Cross-host Bot chats open in Orca\'s left BOTS sidebar -> "Cyber HQ Radar Workspace" — inspect full details or copy the CLI command below.',
+    pairedLocally: true,
+    worktreeExists: null,
+    workerShow: null,
+    terminalTail: [],
+    terminalStatus: null,
+    botChats: [
+      {
+        id: '3dc27e02-remote-chat',
+        title: 'Cyber HQ Radar Workspace',
+        lastActivityAt: now - 30_000,
+        lastAsked: 'Review #817',
+        lastSaid: 'Waiting on approval'
+      }
+    ],
+    needsYouItems: [
+      {
+        id: 'ny-817',
+        kind: 'item',
+        number: 817,
+        bot: 'Hub Copilot',
+        host: 'hub-mac',
+        title: 'Approve Cyber HQ Radar v0.6.2 rollout',
+        question: 'Proceed with v0.6.2 Inspector rollout?',
+        doneMeans: 'Inspector shows options and copyable CLI command',
+        chatId: '3dc27e02-remote-chat',
+        chatTitle: 'Cyber HQ Radar Workspace',
+        replyCount: 2,
+        options: [
+          { label: 'Approve rollout', detail: 'Ship plugin update', recommended: true },
+          { label: 'Hold', detail: 'Wait for extra checks', recommended: false }
+        ],
+        updatedAt: now - 30_000
+      }
+    ],
+    cliHint: 'orca bot item show 817 --environment hub-mac'
+  }
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = req.url || '/'
+    const pathname = reqUrl.split('?')[0]
+    if (pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(panelHtml)
+      return
+    }
+    if (pathname === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(mockSnap))
+      return
+    }
+    if (pathname === '/mock-inspect') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(mockInspectRes))
+      return
+    }
+    res.writeHead(404)
+    res.end('not found')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  const baseUrl = `http://127.0.0.1:${addr.port}`
+
+  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-ny-cdp-'))
+  const chromeProc = spawn(
+    browserBin,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-crash-reporter',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${userDataDir}`,
+      'about:blank'
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  )
+
+  try {
+    const wsUrl = await new Promise<string>((resolve, reject) => {
+      let buf = ''
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for DevTools WebSocket URL. Output: ${buf}`)), 10_000)
+      const onData = (chunk: Uint8Array | string) => {
+        buf += String(chunk)
+        const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+        if (m?.[1]) {
+          clearTimeout(timer)
+          resolve(m[1])
+        }
+      }
+      chromeProc.stderr.on('data', onData)
+      chromeProc.stdout.on('data', onData)
+      chromeProc.on('exit', (code: number | null) => {
+        clearTimeout(timer)
+        reject(new Error(`Chrome exited early (${code}): ${buf}`))
+      })
+    })
+
+    const httpBase = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '')
+    let pageWsUrl: string | null = null
+    for (let i = 0; i < 40; i++) {
+      const targetsRes = await fetch(`${httpBase}/json/list`)
+      const targets = (await targetsRes.json()) as Array<{ webSocketDebuggerUrl?: string; type?: string }>
+      const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
+      if (pageTarget?.webSocketDebuggerUrl) {
+        pageWsUrl = pageTarget.webSocketDebuggerUrl
+        break
+      }
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    if (!pageWsUrl) throw new Error('No CDP page target appeared')
+
+    const ws = new WebSocket(pageWsUrl)
+    await new Promise<void>((resolve, reject) => {
+      ws.addEventListener('open', () => resolve(), { once: true })
+      ws.addEventListener('error', (err) => reject(err), { once: true })
+    })
+
+    let seq = 0
+    const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message?: string } }
+      if (typeof msg.id === 'number' && pending.has(msg.id)) {
+        const p = pending.get(msg.id)!
+        pending.delete(msg.id)
+        if (msg.error) p.reject(new Error(msg.error.message || 'CDP error'))
+        else p.resolve(msg.result)
+      }
+    })
+    const cdp = (method: string, params: Record<string, unknown> = {}) =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const id = ++seq
+        pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
+        ws.send(JSON.stringify({ id, method, params }))
+      })
+
+    try {
+      await cdp('Page.enable')
+      await cdp('Runtime.enable')
+      await cdp('Page.addScriptToEvaluateOnNewDocument', {
+        source: `
+          window.__openedNyCalls = [];
+          window.__inspectCalls = [];
+          window.orca = {
+            plugin: {
+              on() {},
+              async request(name, payload) {
+                if (name === 'hq.getSnapshot') {
+                  const r = await fetch('/mock-snap');
+                  return r.json();
+                }
+                if (name === 'hq.openNeedsYou') {
+                  window.__openedNyCalls.push(payload);
+                  return { opened: false, mode: 'inspector', reason: 'remote_bot_item', detail: 'Remote Bot @hub-mac — opening Needs You inspector' };
+                }
+                if (name === 'hq.inspectSession') {
+                  window.__inspectCalls.push(payload);
+                  const r = await fetch('/mock-inspect');
+                  return r.json();
+                }
+                return { ok: true };
+              }
+            }
+          };
+        `
+      })
+
+      const verifyClickFlow = async (width: number, height: number, triggerSelector: string, preSwitchTab = false) => {
+        await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+        await cdp('Page.navigate', { url: `${baseUrl}/` })
+        for (let i = 0; i < 40; i++) {
+          const chk = await cdp('Runtime.evaluate', {
+            expression: `document.querySelectorAll('.bot-node.needs-you').length`,
+            returnByValue: true
+          })
+          if (Number((chk.result as { value?: number })?.value || 0) >= 1) break
+          await new Promise((r) => setTimeout(r, 50))
+        }
+        if (preSwitchTab) {
+          await cdp('Runtime.evaluate', {
+            expression: `document.querySelector('[data-cmd-tab="alerts"]')?.click()`,
+            returnByValue: true
+          })
+        }
+        await cdp('Runtime.evaluate', {
+          expression: `document.querySelector(${JSON.stringify(triggerSelector)})?.click()`,
+          returnByValue: true
+        })
+        for (let i = 0; i < 40; i++) {
+          const chk = await cdp('Runtime.evaluate', {
+            expression: `document.querySelectorAll('#siOverlay.open .si-ny-card').length`,
+            returnByValue: true
+          })
+          if (Number((chk.result as { value?: number })?.value || 0) >= 1) break
+          await new Promise((r) => setTimeout(r, 50))
+        }
+        const evalRes = await cdp('Runtime.evaluate', {
+          returnByValue: true,
+          expression: `(() => {
+            const ov = document.getElementById('siOverlay');
+            const body = document.getElementById('siBody');
+            const pill = document.getElementById('siStatusPill');
+            return {
+              isOpen: Boolean(ov && ov.classList.contains('open')),
+              pillText: pill ? pill.textContent : '',
+              bodyText: body ? body.textContent : '',
+              hasCopyBtn: Boolean(document.querySelector('#siFooter [data-si-action="copy"]')),
+              docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+              bodyOverflow: body ? (body.scrollWidth <= body.clientWidth + 1) : false,
+              lastOpenPayload: window.__openedNyCalls[window.__openedNyCalls.length - 1] || null,
+              lastInspectPayload: window.__inspectCalls[window.__inspectCalls.length - 1] || null
+            };
+          })()`
+        })
+        const v = (evalRes.result as { value: {
+          isOpen: boolean
+          pillText: string
+          bodyText: string
+          hasCopyBtn: boolean
+          docOverflow: boolean
+          bodyOverflow: boolean
+          lastOpenPayload: { chatId?: string | null; itemNumber?: number | null } | null
+          lastInspectPayload: { chatId?: string | null; itemNumber?: number | null } | null
+        } }).value
+        assert.equal(v.isOpen, true, `${width}px ${triggerSelector}: #siOverlay must open`)
+        assert.equal(v.pillText, 'NEED YOU', `${width}px ${triggerSelector}: #siStatusPill must show NEED YOU`)
+        assert.match(v.bodyText, /Approve Cyber HQ Radar v0\.6\.2 rollout/)
+        assert.match(v.bodyText, /Approve rollout/)
+        assert.match(v.bodyText, /Cyber HQ Radar Workspace/)
+        assert.equal(v.hasCopyBtn, true, `${width}px ${triggerSelector}: COPY CLI CMD button must render`)
+        assert.equal(v.docOverflow, true, `${width}px ${triggerSelector}: document scrollWidth <= innerWidth`)
+        assert.equal(v.bodyOverflow, true, `${width}px ${triggerSelector}: #siBody scrollWidth <= clientWidth`)
+        assert.equal(v.lastOpenPayload?.chatId, '3dc27e02-remote-chat')
+        assert.equal(v.lastOpenPayload?.itemNumber, 817)
+        assert.equal(v.lastInspectPayload?.chatId, '3dc27e02-remote-chat')
+        assert.equal(v.lastInspectPayload?.itemNumber, 817)
+      }
+
+      await verifyClickFlow(1920, 1080, '.bot-node.needs-you', false)
+      await verifyClickFlow(1920, 1080, '.ny-pill', false)
+      await verifyClickFlow(1920, 1080, '.alert-card [data-ad-action="jump"]', true)
+      await verifyClickFlow(320, 720, '.bot-node.needs-you', false)
     } finally {
       ws.close()
     }

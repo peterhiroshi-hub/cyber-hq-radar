@@ -677,6 +677,159 @@ function mapBotChatsPreview(raw) {
     })
 }
 
+function extractNeedsYouDetailFromItemShow(rawShow, fallbackHost, fallbackBotName) {
+  if (!rawShow || typeof rawShow !== 'object') return null
+  const item = rawShow.item && typeof rawShow.item === 'object' ? rawShow.item : rawShow
+  const hasIdentity =
+    typeof item.number === 'number' ||
+    typeof item.title === 'string' ||
+    typeof item.uid === 'string' ||
+    typeof item.id === 'string'
+  if (!hasIdentity) return null
+
+  const events = Array.isArray(rawShow.events) ? rawShow.events : []
+  const options = []
+  let questionText = null
+
+  const rawQ = item.question
+  let targetEventId = null
+  if (typeof rawQ === 'string' && rawQ.trim()) {
+    questionText = truncateText(rawQ, 900)
+  } else if (rawQ && typeof rawQ === 'object') {
+    if (typeof rawQ.eventId === 'string' && rawQ.eventId) targetEventId = rawQ.eventId
+    const decisions = Array.isArray(rawQ.decisions) ? rawQ.decisions : []
+    const firstDec = decisions[0] && typeof decisions[0] === 'object' ? decisions[0] : null
+    if (firstDec) {
+      if (typeof firstDec.question === 'string' && firstDec.question.trim()) {
+        questionText = truncateText(firstDec.question, 900)
+      }
+      const replies = Array.isArray(firstDec.replies) ? firstDec.replies : []
+      for (const rep of replies) {
+        if (!rep || typeof rep !== 'object') continue
+        const label = typeof rep.label === 'string' ? rep.label.trim() : ''
+        if (!label) continue
+        const detail = typeof rep.detail === 'string' && rep.detail.trim()
+          ? truncateText(rep.detail, 260)
+          : (typeof rep.description === 'string' && rep.description.trim() ? truncateText(rep.description, 260) : null)
+        options.push({
+          label,
+          ...(detail ? { detail } : {}),
+          ...(rep.recommended === true ? { recommended: true } : {})
+        })
+      }
+    }
+    if (!questionText) {
+      if (typeof rawQ.text === 'string' && rawQ.text.trim()) {
+        questionText = truncateText(rawQ.text, 900)
+      } else if (typeof rawQ.gist === 'string' && rawQ.gist.trim()) {
+        questionText = truncateText(rawQ.gist, 900)
+      }
+    }
+  }
+
+  let matchedAsk = null
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i]
+    if (!ev || typeof ev !== 'object') continue
+    const ask = ev.data?.ask && typeof ev.data.ask === 'object' ? ev.data.ask : null
+    if (!ask) continue
+    if (targetEventId && ev.id === targetEventId) {
+      matchedAsk = ask
+      break
+    }
+    if (!matchedAsk) matchedAsk = ask
+  }
+
+  if (matchedAsk) {
+    const askQs = Array.isArray(matchedAsk.questions) ? matchedAsk.questions : []
+    const firstAskQ = askQs[0] && typeof askQs[0] === 'object' ? askQs[0] : null
+    if (!questionText) {
+      if (typeof firstAskQ?.question === 'string' && firstAskQ.question.trim()) {
+        questionText = truncateText(firstAskQ.question, 900)
+      } else if (typeof matchedAsk.question === 'string' && matchedAsk.question.trim()) {
+        questionText = truncateText(matchedAsk.question, 900)
+      } else if (typeof matchedAsk.text === 'string' && matchedAsk.text.trim()) {
+        questionText = truncateText(matchedAsk.text, 900)
+      }
+    }
+    const rawAskOpts = Array.isArray(firstAskQ?.options)
+      ? firstAskQ.options
+      : (Array.isArray(firstAskQ?.replies) ? firstAskQ.replies : [])
+    if (options.length === 0) {
+      for (const opt of rawAskOpts) {
+        if (!opt || typeof opt !== 'object') continue
+        const label = typeof opt.label === 'string'
+          ? opt.label.trim()
+          : (typeof opt.title === 'string' ? opt.title.trim() : '')
+        if (!label) continue
+        const detail = typeof opt.description === 'string' && opt.description.trim()
+          ? truncateText(opt.description, 260)
+          : (typeof opt.detail === 'string' && opt.detail.trim() ? truncateText(opt.detail, 260) : null)
+        options.push({
+          label,
+          ...(detail ? { detail } : {}),
+          ...(opt.recommended === true ? { recommended: true } : {})
+        })
+      }
+    } else if (rawAskOpts.length > 0) {
+      for (const existing of options) {
+        if (existing.detail) continue
+        const matchOpt = rawAskOpts.find((opt) => {
+          if (!opt || typeof opt !== 'object') return false
+          const lbl = typeof opt.label === 'string' ? opt.label.trim() : (typeof opt.title === 'string' ? opt.title.trim() : '')
+          return lbl.toLowerCase() === existing.label.toLowerCase()
+        })
+        if (matchOpt) {
+          const det = typeof matchOpt.description === 'string' && matchOpt.description.trim()
+            ? truncateText(matchOpt.description, 260)
+            : (typeof matchOpt.detail === 'string' && matchOpt.detail.trim() ? truncateText(matchOpt.detail, 260) : null)
+          if (det) existing.detail = det
+        }
+      }
+    }
+  }
+
+  const bot =
+    (typeof item.bot === 'string' && item.bot.trim())
+      ? item.bot.trim()
+      : (typeof item.owner?.name === 'string' && item.owner.name.trim())
+        ? item.owner.name.trim()
+        : (fallbackBotName || 'Bot')
+  const num = typeof item.number === 'number' ? item.number : null
+  const id = String(item.uid || item.id || (num !== null ? `item-${num}` : `${bot}-item`))
+  const title = truncateText(item.title, 180) || 'Needs your decision'
+  const doneMeans = typeof item.doneMeans === 'string' && item.doneMeans.trim() ? truncateText(item.doneMeans, 420) : null
+  const chatId =
+    (typeof item.chatId === 'string' && item.chatId) ||
+    (typeof item.chat?.id === 'string' && item.chat.id) ||
+    null
+  const chatTitle =
+    (typeof item.chatTitle === 'string' && item.chatTitle) ||
+    (typeof item.chat?.title === 'string' && item.chat.title) ||
+    null
+  const updatedAt =
+    typeof item.updatedAt === 'number'
+      ? item.updatedAt
+      : (typeof item.lastActivityAt === 'number' ? item.lastActivityAt : null)
+  const replyCount = options.length > 0 ? options.length : (typeof item.replyCount === 'number' ? item.replyCount : 0)
+
+  return {
+    id,
+    kind: 'item',
+    number: num,
+    bot,
+    host: fallbackHost || 'local',
+    title,
+    question: questionText,
+    ...(doneMeans ? { doneMeans } : {}),
+    chatId,
+    chatTitle,
+    replyCount,
+    ...(options.length > 0 ? { options } : {}),
+    updatedAt
+  }
+}
+
 function extractTerminalTail(termRes) {
   const terminalStatus = typeof termRes?.terminal?.status === 'string' ? termRes.terminal.status : null
   const rawTail = Array.isArray(termRes?.terminal?.tail)
@@ -823,6 +976,17 @@ const server = http.createServer((req, res) => {
           const workspaceId = body?.workspaceId ? String(body.workspaceId).trim() : ''
           const workspacePath = body?.workspacePath ? String(body.workspacePath).trim() : ''
           const botName = body?.botName ? String(body.botName).trim() : ''
+          const rawItemNum = body?.itemNumber
+          let itemNumber = null
+          if (rawItemNum !== undefined && rawItemNum !== null && rawItemNum !== '') {
+            const parsedNum = typeof rawItemNum === 'number' ? rawItemNum : Number(rawItemNum)
+            if (!Number.isInteger(parsedNum) || parsedNum <= 0 || parsedNum > 1_000_000_000) {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"ok":false,"error":"invalid_params"}')
+              return
+            }
+            itemNumber = parsedNum
+          }
 
           if (host && !/^[a-zA-Z0-9._-]+$/.test(host)) {
             res.writeHead(400, { 'Content-Type': 'application/json' })
@@ -850,7 +1014,7 @@ const server = http.createServer((req, res) => {
           )
           const isSelfHost = host === 'local' || host.toLowerCase() === ENV_HINT.toLowerCase() || !isKnownChild
 
-          const [workerShowRaw, botChatsRaw] = await Promise.all([
+          const [workerShowRaw, botChatsRaw, itemShowRaw] = await Promise.all([
             dispatchId
               ? runOrcaJson(
                   isSelfHost
@@ -861,11 +1025,17 @@ const server = http.createServer((req, res) => {
               : Promise.resolve(null),
             botName
               ? runOrcaJson(['bot', 'chats', '--bot', botName, '--json'], 7000)
+              : Promise.resolve(null),
+            itemNumber !== null
+              ? runOrcaJson(['bot', 'item', 'show', String(itemNumber), '--json'], 6000)
               : Promise.resolve(null)
           ])
 
           const workerShow = mapWorkerShowDetail(workerShowRaw)
           const botChats = mapBotChatsPreview(botChatsRaw)
+          const needsYouDetail = itemNumber !== null
+            ? extractNeedsYouDetailFromItemShow(itemShowRaw, host, botName)
+            : null
 
           let terminalTail = []
           let terminalStatus = null
@@ -909,6 +1079,7 @@ const server = http.createServer((req, res) => {
               terminalTail,
               terminalStatus,
               botChats,
+              needsYouDetail,
               worktreeExists
             })
           )

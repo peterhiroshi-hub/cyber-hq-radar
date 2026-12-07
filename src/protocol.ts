@@ -196,6 +196,7 @@ export type OpenNeedsYouInput = {
   botName?: string | null
   workspaceId?: string | null
   workspacePath?: string | null
+  chatId?: string | null
   chatTitle?: string | null
   chatWorkspaceId?: string | null
   terminalId?: string | null
@@ -205,8 +206,9 @@ export type OpenNeedsYouInput = {
 
 export type OpenNeedsYouOutput = {
   opened: boolean
-  mode: 'focused' | 'opened' | 'tasks' | 'activated' | 'fallback' | 'none'
+  mode: 'focused' | 'opened' | 'tasks' | 'activated' | 'fallback' | 'inspector' | 'none'
   detail: string
+  reason?: string
 }
 
 export type OpenSessionInput = {
@@ -250,6 +252,28 @@ export type WorkerShowDetail = {
   coordinatedFrom: string | null
 }
 
+export type NeedsYouInspectOption = {
+  label: string
+  detail?: string | null
+  recommended?: boolean
+}
+
+export type NeedsYouInspectDetail = {
+  id: string
+  kind: 'item' | 'permission'
+  number: number | null
+  bot: string
+  host: HostId
+  title: string
+  question: string | null
+  doneMeans?: string | null
+  chatId: string | null
+  chatTitle: string | null
+  replyCount: number
+  options?: NeedsYouInspectOption[]
+  updatedAt: number | null
+}
+
 export type InspectSessionInput = {
   kind?: 'worker' | 'bot'
   host?: HostId | null
@@ -263,6 +287,9 @@ export type InspectSessionInput = {
   agent?: string | null
   branch?: string | null
   sessionTitle?: string | null
+  chatId?: string | null
+  chatTitle?: string | null
+  itemNumber?: number | null
 }
 
 export type InspectSessionOutput = {
@@ -285,6 +312,7 @@ export type InspectSessionOutput = {
   terminalTail: string[]
   terminalStatus: string | null
   botChats: BotChatPreview[]
+  needsYouItems?: NeedsYouInspectDetail[]
   cliHint: string | null
   progressPct?: number | null
   progressSource?: string | null

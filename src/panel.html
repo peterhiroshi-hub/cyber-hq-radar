@@ -1264,6 +1264,8 @@
     width: min(460px, 92vw);
     max-height: 100vh;
     height: 100vh;
+    min-width: 0;
+    overflow-x: hidden;
     display: flex;
     flex-direction: column;
     background: linear-gradient(180deg, rgba(6, 13, 28, 0.98) 0%, rgba(4, 9, 20, 0.99) 100%);
@@ -1351,6 +1353,8 @@
   .si-body {
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
+    min-width: 0;
     padding: 11px 13px;
     display: flex;
     flex-direction: column;
@@ -1361,6 +1365,8 @@
     border-radius: 6px;
     font-size: 9.5px;
     line-height: 1.45;
+    min-width: 0;
+    overflow-wrap: anywhere;
     border: 1px solid rgba(0, 240, 255, 0.35);
     background: rgba(0, 240, 255, 0.08);
     color: #cdeeff;
@@ -1421,11 +1427,14 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
+    min-width: 0;
   }
   .si-sec-hdr {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
     font-size: 8.5px;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -1433,6 +1442,119 @@
     padding-bottom: 3px;
     border-bottom: 1px dashed rgba(0, 240, 255, 0.22);
   }
+  .si-sec-hdr.amber {
+    color: #ffd975;
+    border-bottom-color: rgba(255, 184, 0, 0.32);
+  }
+  .si-ny-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
+  .si-ny-card {
+    background: linear-gradient(180deg, rgba(36, 23, 6, 0.92), rgba(14, 14, 28, 0.94));
+    border: 1px solid rgba(255, 184, 0, 0.45);
+    border-left: 3px solid var(--amber);
+    border-radius: 6px;
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .si-ny-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .si-ny-num {
+    font-size: 8px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(255, 184, 0, 0.22);
+    border: 1px solid rgba(255, 184, 0, 0.65);
+    color: #ffe38e;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .si-ny-chat {
+    font-size: 8.5px;
+    font-weight: 700;
+    color: #9edfff;
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .si-ny-title {
+    font-size: 10px;
+    font-weight: 800;
+    color: #fff2cc;
+    line-height: 1.35;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .si-ny-q {
+    font-size: 9px;
+    line-height: 1.42;
+    color: #e6eefb;
+    white-space: pre-wrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .si-ny-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 2px;
+    min-width: 0;
+  }
+  .si-ny-opt {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: rgba(9, 18, 37, 0.85);
+    border: 1px solid rgba(0, 240, 255, 0.22);
+    font-size: 8.5px;
+    color: #cce8ff;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .si-ny-opt.rec {
+    border-color: rgba(0, 255, 157, 0.55);
+    background: rgba(0, 255, 157, 0.08);
+  }
+  .si-ny-opt-lbl { font-weight: 800; color: #f3f9ff; min-width: 0; overflow-wrap: anywhere; }
+  .si-ny-rec {
+    font-size: 7px;
+    font-weight: 800;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(0, 255, 157, 0.18);
+    border: 1px solid rgba(0, 255, 157, 0.52);
+    color: var(--emerald);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .si-ny-opt-det { color: #9ec0e6; font-size: 8.2px; min-width: 0; overflow-wrap: anywhere; }
+  .si-ny-meta { font-size: 8px; color: #ffd975; }
+  .si-ny-done {
+    font-size: 8.3px;
+    line-height: 1.38;
+    color: #b7d3f2;
+    padding-top: 3px;
+    border-top: 1px dashed rgba(255, 184, 0, 0.22);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .si-ny-done-k { font-weight: 800; color: #ffd975; letter-spacing: 0.04em; }
   .si-sec-sub { color: var(--muted); font-weight: 700; font-size: 7.8px; }
   .si-term-box {
     background: #02060d;
@@ -1463,6 +1585,8 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .si-chat-top {
     display: flex;
@@ -3188,6 +3312,7 @@
         'data-host="' + escapeHtml(it.host || 'local') + '" ' +
         'data-ws="' + escapeHtml(it.workspaceId || '') + '" ' +
         'data-wpath="' + escapeHtml(it.workspacePath || '') + '" ' +
+        'data-chat-id="' + escapeHtml(it.chatId || '') + '" ' +
         'data-chat-title="' + escapeHtml(it.chatTitle || '') + '" ' +
         'data-chat-ws="' + escapeHtml(it.chatWorkspaceId || '') + '" ' +
         'data-term="' + escapeHtml(it.terminalId || '') + '" ' +
@@ -3214,6 +3339,7 @@
 
   function renderBotCard(b, inSquadId) {
     const hasNeedsYou = (b.needsYouCount || 0) > 0;
+    const nyItem = hasNeedsYou ? ((snap?.needsYou || []).find((x) => x.bot === b.name) || null) : null;
     const cls = [
       'bot-node',
       inSquadId ? 'in-squad' : '',
@@ -3248,6 +3374,8 @@
     return '<div class="' + cls + '" draggable="true" data-rail-kind="bot" data-bot-name="' + escapeHtml(b.name) + '" data-bot-id="' + escapeHtml(b.id) + '" ' +
       'data-squad-id="' + escapeHtml(inSquadId || '') + '" ' +
       'data-bot-state="' + escapeHtml(b.state || '') + '" data-bot-agent="' + escapeHtml(b.agent || '') + '" ' +
+      'data-chat-id="' + escapeHtml(nyItem?.chatId || '') + '" data-chat-title="' + escapeHtml(nyItem?.chatTitle || '') + '" ' +
+      'data-ny-num="' + escapeHtml(nyItem?.number != null ? String(nyItem.number) : '') + '" ' +
       'data-ws="' + escapeHtml(b.workspaceId || '') + '" data-wpath="' + escapeHtml(b.workspacePath || '') + '" data-host="' + escapeHtml(b.botHost || 'local') + '">' +
       '<div class="bot-top">' +
         '<div class="bot-id">' +
@@ -3432,7 +3560,8 @@
       cards.push(
         '<div class="alert-card" data-ny-id="' + escapeHtml(ny.id) + '" data-bot-name="' + escapeHtml(ny.bot || '') + '" ' +
           'data-host="' + escapeHtml(ny.host || 'local') + '" data-ws="' + escapeHtml(ny.workspaceId || '') + '" ' +
-          'data-wpath="' + escapeHtml(ny.workspacePath || '') + '" data-chat-title="' + escapeHtml(ny.chatTitle || '') + '" ' +
+          'data-wpath="' + escapeHtml(ny.workspacePath || '') + '" data-chat-id="' + escapeHtml(ny.chatId || '') + '" ' +
+          'data-chat-title="' + escapeHtml(ny.chatTitle || '') + '" ' +
           'data-chat-ws="' + escapeHtml(ny.chatWorkspaceId || '') + '" data-term="' + escapeHtml(ny.terminalId || '') + '" ' +
           'data-num="' + escapeHtml(ny.number != null ? String(ny.number) : '') + '" data-kind="' + escapeHtml(ny.kind || 'item') + '">' +
           '<div class="alert-top">' +
@@ -3968,7 +4097,7 @@
       if (res?.opened) {
         showToast('✓ ' + (res.detail || 'Opened'));
       } else {
-        showToast('ⓘ ' + (res?.detail || 'Opening inspector'));
+        showToast('ⓘ ' + (res?.detail || 'Opening Needs You inspector'));
         const matchedBot = payload?.botName
           ? (snap?.bots || []).find((b) => b.name === payload.botName) || null
           : null;
@@ -3981,7 +4110,10 @@
           botName: payload?.botName || null,
           title: payload?.chatTitle || payload?.botName || label || 'Needs You',
           state: matchedBot?.state || null,
-          agent: matchedBot?.agent || null
+          agent: matchedBot?.agent || null,
+          chatId: payload?.chatId || null,
+          chatTitle: payload?.chatTitle || null,
+          itemNumber: payload?.itemNumber ?? null
         }, null);
       }
     } catch {
@@ -4009,6 +4141,7 @@
           botName: it.bot || null,
           workspaceId: it.workspaceId || null,
           workspacePath: it.workspacePath || null,
+          chatId: it.chatId || null,
           chatTitle: it.chatTitle || null,
           chatWorkspaceId: it.chatWorkspaceId || null,
           terminalId: it.terminalId || null,
@@ -4083,7 +4216,8 @@
     }
   }
 
-  function statusBadgeMeta(kind, state, reason) {
+  function statusBadgeMeta(kind, state, reason, hasNeedsYou) {
+    if (hasNeedsYou) return { cls: 'perm', label: 'NEED YOU' };
     if (kind === 'bot') return { cls: 'bot', label: 'BOT' };
     const st = String(state || '').toLowerCase();
     if (reason === 'archived_worktree') {
@@ -4096,9 +4230,9 @@
     return { cls: 'idle', label: (st || 'IDLE').toUpperCase() };
   }
 
-  function setInspectorHeader(titleText, kind, state, reason, hostId) {
+  function setInspectorHeader(titleText, kind, state, reason, hostId, hasNeedsYou) {
     if (siTitle) siTitle.textContent = titleText || 'SESSION INSPECTOR';
-    const badge = statusBadgeMeta(kind, state, reason);
+    const badge = statusBadgeMeta(kind, state, reason, hasNeedsYou);
     if (siStatusPill) {
       siStatusPill.className = 'pill ' + badge.cls;
       siStatusPill.textContent = badge.label;
@@ -4107,12 +4241,17 @@
   }
 
   function renderInspectorLoading(inspectInput) {
+    const hasNeeds = Boolean(
+      inspectInput?.itemNumber != null ||
+      (inspectInput?.botName && (snap?.needsYou || []).some((x) => x.bot === inspectInput.botName))
+    );
     setInspectorHeader(
       inspectInput.title || inspectInput.botName || 'Session',
       inspectInput.kind || 'worker',
       inspectInput.state || '',
       null,
-      inspectInput.host || 'local'
+      inspectInput.host || 'local',
+      hasNeeds
     );
     if (siBody) {
       siBody.innerHTML =
@@ -4131,15 +4270,18 @@
   }
 
   function renderInspectorResult(res) {
+    const nyItems = Array.isArray(res.needsYouItems) ? res.needsYouItems : [];
+    const hasNeedsYou = nyItems.length > 0;
     setInspectorHeader(
       res.title || res.botName || 'Session',
       res.kind || 'worker',
       res.state || '',
       res.reason || null,
-      res.host || 'local'
+      res.host || 'local',
+      hasNeedsYou
     );
 
-    const calloutCls = (res.reason === 'archived_worktree' || res.reason === 'not_paired_locally' || res.reason === 'unavailable')
+    const calloutCls = (hasNeedsYou || res.reason === 'archived_worktree' || res.reason === 'not_paired_locally' || res.reason === 'unavailable')
       ? 'amber'
       : 'cyan';
     let html = '<div class="si-callout ' + calloutCls + '">' + escapeHtml(res.reasonText || 'Session telemetry') + '</div>';
@@ -4174,6 +4316,38 @@
       html += '<div class="si-section">' +
         '<div class="si-sec-hdr"><span>LIVE TERMINAL TAIL</span><span class="si-sec-sub">' + escapeHtml(termMeta) + '</span></div>' +
         '<pre class="si-term-box" id="siTermBox">' + escapeHtml(tail.join('\n')) + '</pre>' +
+      '</div>';
+    }
+
+    if (nyItems.length > 0) {
+      html += '<div class="si-section">' +
+        '<div class="si-sec-hdr amber"><span>ACTION REQUIRED · NEEDS YOU</span><span class="si-sec-sub">' + nyItems.length + ' WAITING</span></div>' +
+        '<div class="si-ny-list">' + nyItems.map((ny) => {
+          const isPerm = ny.kind === 'permission';
+          const numBadge = isPerm ? '[PERM]' : (ny.number != null ? ('#' + ny.number) : 'ITEM');
+          const rel = fmtRelTime(ny.updatedAt);
+          const opts = Array.isArray(ny.options) ? ny.options : [];
+          const optsHtml = opts.length > 0
+            ? '<div class="si-ny-opts">' + opts.map((opt) =>
+                '<div class="si-ny-opt' + (opt.recommended ? ' rec' : '') + '">' +
+                  '<span class="si-ny-opt-lbl">' + escapeHtml(opt.label || '') + '</span>' +
+                  (opt.recommended ? '<span class="si-ny-rec">RECOMMENDED</span>' : '') +
+                  (opt.detail ? ('<span class="si-ny-opt-det">' + escapeHtml(opt.detail) + '</span>') : '') +
+                '</div>'
+              ).join('') + '</div>'
+            : (ny.replyCount > 0 ? ('<div class="si-ny-meta">' + ny.replyCount + ' reply option(s) available in Orca</div>') : '');
+          return '<div class="si-ny-card">' +
+            '<div class="si-ny-top">' +
+              '<span class="si-ny-num">' + escapeHtml(numBadge) + '</span>' +
+              (ny.chatTitle ? ('<span class="si-ny-chat" title="' + escapeHtml(ny.chatTitle) + '">' + escapeHtml(ny.chatTitle) + '</span>') : '') +
+              (rel ? ('<span class="si-chat-time">' + escapeHtml(rel) + '</span>') : '') +
+            '</div>' +
+            '<div class="si-ny-title">' + escapeHtml(ny.title || 'Needs your decision') + '</div>' +
+            (ny.question ? ('<div class="si-ny-q">' + escapeHtml(ny.question) + '</div>') : '') +
+            optsHtml +
+            (ny.doneMeans ? ('<div class="si-ny-done"><span class="si-ny-done-k">DONE MEANS:</span> ' + escapeHtml(ny.doneMeans) + '</div>') : '') +
+          '</div>';
+        }).join('') + '</div>' +
       '</div>';
     }
 
@@ -4302,6 +4476,9 @@
 
   function buildBotInspectInput(bEl) {
     const bName = bEl.getAttribute('data-bot-name') || 'Bot';
+    const nyItem = (snap?.needsYou || []).find((x) => x.bot === bName) || null;
+    const nyNumRaw = bEl.getAttribute('data-ny-num');
+    const itemNumber = nyItem?.number ?? (nyNumRaw ? Number(nyNumRaw) : null);
     return {
       kind: 'bot',
       host: bEl.getAttribute('data-host') || 'local',
@@ -4310,7 +4487,10 @@
       botName: bName,
       title: bName,
       state: bEl.getAttribute('data-bot-state') || null,
-      agent: bEl.getAttribute('data-bot-agent') || null
+      agent: bEl.getAttribute('data-bot-agent') || null,
+      chatId: nyItem?.chatId || bEl.getAttribute('data-chat-id') || null,
+      chatTitle: nyItem?.chatTitle || bEl.getAttribute('data-chat-title') || null,
+      itemNumber
     };
   }
 
@@ -4393,6 +4573,7 @@
         botName: bName,
         workspaceId: nyEl.getAttribute('data-ws') || null,
         workspacePath: nyEl.getAttribute('data-wpath') || null,
+        chatId: nyEl.getAttribute('data-chat-id') || null,
         chatTitle: nyEl.getAttribute('data-chat-title') || null,
         chatWorkspaceId: nyEl.getAttribute('data-chat-ws') || null,
         terminalId: nyEl.getAttribute('data-term') || null,
@@ -4434,7 +4615,8 @@
           botName: bName,
           workspaceId: nyItem?.workspaceId || ws,
           workspacePath: nyItem?.workspacePath || wpath,
-          chatTitle: nyItem?.chatTitle || null,
+          chatId: nyItem?.chatId || bEl.getAttribute('data-chat-id') || null,
+          chatTitle: nyItem?.chatTitle || bEl.getAttribute('data-chat-title') || null,
           chatWorkspaceId: nyItem?.chatWorkspaceId || null,
           terminalId: nyItem?.terminalId || null,
           itemNumber: nyItem?.number ?? null,
@@ -4618,6 +4800,7 @@
           host, botName: bName,
           workspaceId: card.getAttribute('data-ws') || null,
           workspacePath: card.getAttribute('data-wpath') || null,
+          chatId: card.getAttribute('data-chat-id') || null,
           chatTitle: card.getAttribute('data-chat-title') || null,
           chatWorkspaceId: card.getAttribute('data-chat-ws') || null,
           terminalId: card.getAttribute('data-term') || null,
@@ -4630,7 +4813,10 @@
           host, workspaceId: card.getAttribute('data-ws') || null,
           workspacePath: card.getAttribute('data-wpath') || null,
           terminalId: card.getAttribute('data-term') || null,
-          botName: bName, title: card.getAttribute('data-chat-title') || bName || 'Alert'
+          botName: bName, title: card.getAttribute('data-chat-title') || bName || 'Alert',
+          chatId: card.getAttribute('data-chat-id') || null,
+          chatTitle: card.getAttribute('data-chat-title') || null,
+          itemNumber: numRaw ? Number(numRaw) : null
         }, null);
       } else if (action === 'snooze' && nyId) {
         try {
