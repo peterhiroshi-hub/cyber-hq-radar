@@ -29,15 +29,34 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 
 ## Features
 
-- **All-in-One 3-Layer Live Topology**
-  - **Left Bay (Bot Brains)**: Every Orca Bot automatically grouped by squad (`COMMAND` + discovered squads), showing live status (`LIVE` / `UNREAD` / `READY`), active tool & task summary, and color-coded engine/model badges with custom inline SVG icons (`AGY`, `CODEX`, `OPENCODE`, `CLAUDE`, `CURSOR`).
-  - **Center Arena (Mesh Radar & Fiber Conduits)**: Zero-reflow 60fps holographic radar with real-time animated Bezier conduits, neon comet packets, arrival shockwaves, and live oscilloscope heartbeat linking each Bot straight to its active Workers across paired servers.
-  - **Right Bay (Compute Pods + Live Telemetry Gauges + Hosted Workers)**: Live SVG arc gauges (`CPU`, `RAM`, `DISK`, plus NVIDIA `GPU` / `VRAM` / Temp / Power via `nvidia-smi`), rolling `CPU/GPU WAVE` sparklines, and every Worker physically nested inside the machine executing it.
+- **All-in-One 3-Layer Live Topology (Rebalanced Wide Lanes)**
+  - **Left Bay (Bot Brains & Flat Squads)**: Every Orca Bot with live status (`LIVE` / `UNREAD` / `NEED ME` / `READY`), 2-line task & tool summary, color-coded engine/model badges with inline SVG icons (`AGY`, `CODEX`, `OPENCODE`, `CLAUDE`, `CURSOR`), and **iPhone-style flat 1-level Squads**: drag a Bot onto another Bot to merge into a Squad, drag to reorder, collapse/expand, rename inline, eject, or focus/isolate a Squad's conduits.
+  - **12-Color Squad Palette & Custom Hex Popover**: Click any Squad's color swatch to open an anchored popover featuring 12 tactical cyberpunk presets (`cyan`, `sky`, `cobalt`, `indigo`, `violet`, `magenta`, `rose`, `crimson`, `orange`, `amber`, `lime`, `emerald`) plus a custom `#RRGGBB` color wheel & hex input (with legacy `slate` preserved safely).
+  - **Center Arena (Compact Tailscale Mesh Radar & Fiber Conduits)**: Zero-reflow 60fps holographic radar scaled cleanly to a compact center corridor with animated Bezier conduits, neon comet packets, arrival shockwaves, and live oscilloscope heartbeat linking each Bot straight to its active Workers across paired servers.
+  - **Right Bay (War-Room Command Center · `LIVE JOBS` / `OPS FEED` / `ALERT DESK`)**:
+    - **`LIVE JOBS`**: Compute pods with live SVG arc gauges (`CPU`, `RAM`, `DISK`, plus NVIDIA `GPU` / `VRAM` / Temp / Power via `nvidia-smi`), rolling `CPU/GPU WAVE` sparklines, saturation warnings, offline timers, and up to 5 hosted Workers per host (plus all working workers) displaying unbroken status pills, progress bars, and 2-line task summaries.
+    - **`OPS FEED`**: Real-time transition stream tracking job starts/completions, Bot state changes, `NEED ME` escalations, and host online/offline deltas without startup noise.
+    - **`ALERT DESK` & Stall Radar**: Aggregates active `NEED ME` approvals, failed jobs, host saturation/offline alerts, and `STALLED` workers (inactive >= 30m) with one-click Jump, Session Inspector, and 15m Snooze controls.
+- **DEFCON Readiness HUD & Tactical Filter Bar**: Live readiness pill (`NOMINAL` / `ACTIVE OPS` / `DEFCON ALERT`), quick filter pills (`ALL`, `ACTIVE`, `ALERTS`, `STALLED`), `/` instant keyboard search across Bots/Squads/Jobs/Hosts, optional Web Audio alert chimes (`SFX`), and an average Fleet Progress chip.
+- **Universal Progress % Badges**: Parses explicit progress percentages (JSON fields, progress bars, and task/assistant percentage markers while rejecting unrelated CPU/RAM/confidence prose) into crisp inline progress bars on Bot, Squad, and Worker cards.
+- **Session Inspector & One-Click Jump to Orca Session**: Click `(i)` on any Bot or Worker to inspect live terminal tail, recent Bot chats, and dispatch metadata in a zero-shift slide-over drawer, or click any card to jump straight into its Orca workspace/session.
 - **Engine Mix Chart**: Real-time segmented distribution bar & icon counters across all Bots and Workers (with exact sub-model tags like `AGY·4-NEON`).
-- **One-Click Jump to Orca Session**: Click any Bot or Worker (local or remote paired server) to jump directly into its Orca workspace/session; click blank space or press `ESC` to clear focus.
 - **Fullscreen Wallboard (`⛶ FULLSCREEN`)**: Launches a dedicated loopback-only (`127.0.0.1` + random 128-bit per-session token) live SSE command wall scaled to `100vw × 100vh` for secondary monitors or TVs.
 - **One-Click 1080p Showcase Video Export (`● REC 1080P`)**: Records an 8-second `1920×1080 @ 30fps` cinema capture of your real live fleet directly to `~/Downloads`.
-- **Remote Console Mode (Zero Overhead on Your Control Host)**: Install Cyber HQ Radar on a separate monitoring laptop (e.g. an M4 MacBook Pro) to watch a remote Mac mini / Linux cluster over paired Orca environments + SSH without adding UI rendering load to your Bot host.
+- **Remote Console Mode (Zero Overhead on Your Control Host)**: Install Cyber HQ Radar on a separate monitoring laptop to watch a remote Mac mini / Linux cluster over paired Orca environments + SSH or Hub Relay without adding UI rendering load to your Bot host.
+
+---
+
+## Release Highlights
+
+- **v0.6.2 — Wider Bot & Host Lanes, Unbreakable Pills & Zero Clipping**:
+  - Rebalanced `.deck-grid` across wide sidebar (`960–1439px`) and 1080p/ultrawide (`>= 1440px`) breakpoints in both Orca panel and fullscreen wallboard modes, reclaiming excess center mesh void so Left `BOT BRAINS` and Right `HOSTS` display markedly more content.
+  - Enabled 2-line wrapped task summaries on Bot and Worker cards, raised Ops Feed / Alert Desk viewport height, lifted the 4-worker UI slice cap so all returned workers (5-per-host fairness + all working workers) render cleanly, and automatically recomputed conduits via `ResizeObserver`.
+  - Fixed pill line-wrapping (e.g., `STALLED 50m`) and right-edge card/header clipping across `320px`, `1175px`, and `1920px` viewports with `white-space: nowrap; flex-shrink: 0;` badges and resilient flex-wrap rows.
+- **v0.6.1 — Crisp SVG Controls, 12-Color Squad Popover & Host Spotlight**:
+  - Replaced blurry Unicode glyphs with crisp `14px`/`13.5px` inline SVG controls, expanded the Squad palette to 12 tactical presets + custom `#RRGGBB` popover with viewport clamping & interaction lock, added distinct Squad/Host banner hierarchy, and restored Host card click-to-pin Spotlight conduits.
+- **v0.6.0 — War-Room Command Center & Flat SpringBoard Squads**:
+  - Introduced iPhone-style flat 1-level Squad drag-and-drop, universal explicit progress % detection, `DEFCON` Readiness HUD, `LIVE JOBS` / `OPS FEED` / `ALERT DESK` tabs, 30m `STALLED` detection, `/` search filter, and Web Audio alert chimes.
 
 ---
 

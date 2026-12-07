@@ -4627,3 +4627,639 @@ test('v0.6.1 R1: preserves legacy slate squad color and patchSquad avoids concur
     await worker.deactivate()
   }
 })
+
+test('v0.6.2: panel.html rebalances Bot/Host lanes, supports 2-line summaries, unbroken pills, and zero 4-worker UI clip', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+
+  const scripts = panelHtml.match(/<script>([\s\S]*?)<\/script>/g) || []
+  assert.equal(scripts.length, 1)
+  const scriptSrc = (scripts[0] || '').replace(/^<script>/, '').replace(/<\/script>$/, '')
+  let parseErr: unknown = null
+  try {
+    new Function(scriptSrc)
+  } catch (err) {
+    parseErr = err
+  }
+  assert.equal(parseErr, null, 'panel.html inline script must parse cleanly')
+
+  // Wide & medium deck-grid breakpoints apply to both normal mode and wall-mode
+  assert.match(panelHtml, /@media\s*\(min-width:\s*960px\)\s*and\s*\(max-width:\s*1439px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid/)
+  assert.match(panelHtml, /@media\s*\(min-width:\s*1440px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid/)
+  assert.match(panelHtml, /@media\s*\(max-width:\s*760px\)[\s\S]*?body:not\(\.wall-mode\)\s+\.deck-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
+
+  // 2-line wrapped summaries on Bot and Worker cards
+  assert.match(panelHtml, /\.bot-task\s*\{[\s\S]*?-webkit-line-clamp:\s*2;[\s\S]*?line-height:\s*1\.35;/)
+  assert.match(panelHtml, /\.ws-task\s*\{[\s\S]*?-webkit-line-clamp:\s*2;[\s\S]*?line-height:\s*1\.35;/)
+
+  // Unbreakable pills/badges
+  assert.match(panelHtml, /\.pill\s*\{[\s\S]*?white-space:\s*nowrap;\s*flex-shrink:\s*0;/)
+  assert.match(panelHtml, /\.sat-pill\s*\{[\s\S]*?white-space:\s*nowrap;\s*flex-shrink:\s*0;/)
+  assert.match(panelHtml, /\.agent-badge\s*\{[\s\S]*?white-space:\s*nowrap;/)
+  assert.match(panelHtml, /\.route-tag\s*\{[\s\S]*?flex-shrink:\s*0;\s*white-space:\s*nowrap;/)
+
+  // UI renders all returned host workers (never artificially sliced at 4) and ResizeObserver watches columns
+  assert.equal(
+    /filter\(\(w\)\s*=>\s*w\.host\s*===\s*h\.id\s*&&\s*workerMatches\(w\)\)\.slice\(0,\s*4\)/.test(panelHtml),
+    false,
+    'panel.html must not slice host workers to 4'
+  )
+  assert.match(panelHtml, /ro\.observe\(brainBay\)/)
+  assert.match(panelHtml, /ro\.observe\(computeBay\)/)
+})
+
+test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, unbroken STALLED pill, and zero right-edge clipping at 320px, 1175px, 1180px, and 1920px', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { spawn } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+
+  const findBrowserBinary = async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser'
+    )
+    for (const c of candidates) {
+      try {
+        await fs.access(c)
+        return c
+      } catch {}
+    }
+    return null
+  }
+
+  const browserBin = await findBrowserBinary()
+  assert.ok(browserBin, 'Headless Chromium/Chrome binary is required for v0.6.2 CDP layout verification')
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const mockSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'DEV-HOST-M1',
+    summary: {
+      totalBots: 3,
+      workingBots: 2,
+      onlineHosts: 2,
+      activeWorkers: 3,
+      needsYouCount: 1
+    },
+    hosts: [
+      {
+        id: 'local',
+        label: 'DEV-HOST-M1',
+        role: 'LOCAL CONTROL PLANE',
+        specs: '10C · 32GB · macOS',
+        endpoint: 'ws://100.64.0.23:6768',
+        online: true,
+        offlineSince: null,
+        isControlPlane: true,
+        activeWorkers: 2,
+        totalWorkspaces: 5,
+        metrics: {
+          cpuPct: 42,
+          ramPct: 68,
+          ramUsedGb: 21.8,
+          ramTotalGb: 32,
+          diskPct: 89,
+          diskFreeGb: 55.2,
+          load1: 2.4,
+          cores: 10,
+          osName: 'macOS',
+          gpu: null
+        }
+      },
+      {
+        id: 'gpu-box',
+        label: 'GPU-NODE-01',
+        role: 'GPU COMPUTE NODE',
+        specs: '16C · 64GB · RTX 4090',
+        endpoint: 'ws://100.64.0.42:6768',
+        online: true,
+        offlineSince: null,
+        isControlPlane: false,
+        activeWorkers: 1,
+        totalWorkspaces: 1,
+        metrics: {
+          cpuPct: 61,
+          ramPct: 54,
+          ramUsedGb: 34.5,
+          ramTotalGb: 64,
+          diskPct: 48,
+          diskFreeGb: 412,
+          load1: 4.1,
+          cores: 16,
+          osName: 'Linux',
+          gpu: { name: 'RTX 4090', utilPct: 78, vramUsedMiB: 16400, vramTotalMiB: 24564, tempC: 66, powerW: 260 }
+        }
+      }
+    ],
+    bots: [
+      {
+        id: 'b1',
+        name: 'Orion Copilot',
+        shortName: 'Orion',
+        role: 'copilot',
+        squad: 'command',
+        agent: 'antigravity',
+        model: '4-NEON',
+        state: 'working',
+        activeToolName: 'Bash',
+        activeSessionTitle: 'Implement wider Bot & Host lanes with responsive two-line task summaries and unbroken status pills across all viewport sizes',
+        activeDispatchCount: 2,
+        unreadCount: 0,
+        needsYouCount: 0,
+        needsYouSummary: null,
+        progressPct: 85,
+        botHost: 'local',
+        primaryHost: 'local',
+        secondaryHost: 'gpu-box',
+        targetHosts: ['local', 'gpu-box'],
+        activeHosts: ['local'],
+        recentHosts: ['gpu-box'],
+        workspaceId: 'ws-b1',
+        workspacePath: '/work/cyber-hq-radar'
+      },
+      {
+        id: 'b2',
+        name: 'Alpha Delivery',
+        shortName: 'AlphaDev',
+        role: 'delivery',
+        squad: 'alpha',
+        agent: 'codex',
+        model: '5.3',
+        state: 'working',
+        activeToolName: 'Edit',
+        activeSessionTitle: 'Verify zero horizontal clipping on host headers, worker slots, and squad banners',
+        activeDispatchCount: 1,
+        unreadCount: 0,
+        needsYouCount: 1,
+        needsYouSummary: '#42 Approve camera keyframe export preset',
+        progressPct: 60,
+        botHost: 'local',
+        primaryHost: 'gpu-box',
+        secondaryHost: null,
+        targetHosts: ['gpu-box'],
+        activeHosts: ['gpu-box'],
+        recentHosts: [],
+        workspaceId: 'ws-b2',
+        workspacePath: '/work/alpha'
+      },
+      {
+        id: 'b3',
+        name: 'Alpha QA',
+        shortName: 'AlphaQA',
+        role: 'qa',
+        squad: 'alpha',
+        agent: 'claude',
+        model: null,
+        state: 'idle',
+        activeToolName: null,
+        activeSessionTitle: 'Ready for headless Chromium geometry verification across viewports',
+        activeDispatchCount: 0,
+        unreadCount: 0,
+        needsYouCount: 0,
+        needsYouSummary: null,
+        progressPct: null,
+        botHost: 'local',
+        primaryHost: 'local',
+        secondaryHost: null,
+        targetHosts: ['local'],
+        activeHosts: [],
+        recentHosts: ['local'],
+        workspaceId: 'ws-b3',
+        workspacePath: '/work/alpha-qa'
+      }
+    ],
+    workers: [
+      {
+        id: 'w1',
+        title: 'feat-3d-code-shots-world-camera',
+        host: 'local',
+        bot: 'Orion Copilot',
+        squad: 'command',
+        state: 'working',
+        stalled: true,
+        progressPct: 85,
+        progressSource: 'comment',
+        agent: 'antigravity',
+        model: '4-NEON',
+        branch: 'feat-3d-code-shots-world-camera',
+        sessionTitle: 'Render world-space camera keyframes and verify multi-line worker task summary layout without clipping',
+        activeToolName: 'Bash',
+        dispatchId: 'disp-1',
+        workspaceId: 'ws-1',
+        workspacePath: '/work/feat-3d-code-shots-world-camera',
+        lastActivityAt: now - 50 * 60_000
+      },
+      {
+        id: 'w2',
+        title: 'feat-v062-wider-bot-host-lanes',
+        host: 'local',
+        bot: 'Orion Copilot',
+        squad: 'command',
+        state: 'working',
+        stalled: false,
+        progressPct: 72,
+        agent: 'codex',
+        branch: 'feat-v062-wider-bot-host-lanes',
+        sessionTitle: 'Expand Bot Brains and Hosts columns while keeping center mesh proportional',
+        dispatchId: 'disp-2',
+        workspaceId: 'ws-2',
+        workspacePath: '/work/feat-v062-wider-bot-host-lanes',
+        lastActivityAt: now - 60_000
+      },
+      {
+        id: 'w3',
+        title: 'fix-pill-wrap-guard',
+        host: 'local',
+        bot: 'Alpha QA',
+        squad: 'alpha',
+        state: 'permission',
+        stalled: false,
+        progressPct: null,
+        agent: 'opencode',
+        branch: 'fix-pill-wrap-guard',
+        sessionTitle: 'Approve synthetic permission test prompt',
+        dispatchId: 'disp-3',
+        workspaceId: 'ws-3',
+        workspacePath: '/work/fix-pill-wrap-guard',
+        lastActivityAt: now - 120_000
+      },
+      {
+        id: 'w4',
+        title: 'chore-smoke-check-4',
+        host: 'local',
+        bot: 'Alpha QA',
+        squad: 'alpha',
+        state: 'succeeded',
+        stalled: false,
+        progressPct: 100,
+        agent: 'claude',
+        branch: 'chore-smoke-check-4',
+        sessionTitle: 'Smoke check completed cleanly',
+        dispatchId: 'disp-4',
+        workspaceId: 'ws-4',
+        workspacePath: '/work/chore-smoke-check-4',
+        lastActivityAt: now - 300_000
+      },
+      {
+        id: 'w5',
+        title: 'chore-fifth-worker-visible',
+        host: 'local',
+        bot: 'Alpha QA',
+        squad: 'alpha',
+        state: 'idle',
+        stalled: false,
+        progressPct: null,
+        agent: 'cursor',
+        branch: 'chore-fifth-worker-visible',
+        sessionTitle: 'Fifth worker on host must remain visible without 4-item clip',
+        dispatchId: 'disp-5',
+        workspaceId: 'ws-5',
+        workspacePath: '/work/chore-fifth-worker-visible',
+        lastActivityAt: now - 600_000
+      },
+      {
+        id: 'w6',
+        title: 'gpu-shader-bake',
+        host: 'gpu-box',
+        bot: 'Alpha Delivery',
+        squad: 'alpha',
+        state: 'working',
+        stalled: false,
+        progressPct: 60,
+        agent: 'codex',
+        branch: 'gpu-shader-bake',
+        sessionTitle: 'Bake GPU ambient lighting passes on RTX 4090',
+        dispatchId: 'disp-6',
+        workspaceId: 'ws-6',
+        workspacePath: '/work/gpu-shader-bake',
+        lastActivityAt: now - 30_000
+      }
+    ],
+    needsYou: [
+      {
+        id: 'ny-42',
+        kind: 'item',
+        number: 42,
+        bot: 'Alpha Delivery',
+        host: 'local',
+        title: 'Approve camera keyframe export preset',
+        question: 'Approve camera keyframe export preset?',
+        replyCount: 2,
+        updatedAt: now - 180_000
+      }
+    ],
+    events: [{ ts: now, kind: 'system', message: 'HEADLESS CDP GEOMETRY VERIFICATION ACTIVE' }],
+    opsFeed: [{ id: 'f1', ts: now, severity: 'warn', category: 'worker', message: 'DEV-HOST-M1: feat-3d-code-shots-world-camera STALLED 50m', host: 'local', bot: 'Orion Copilot', workerId: 'w1' }],
+    layout: {
+      version: 1,
+      sfxEnabled: false,
+      squads: [
+        { id: 'sq_alpha', name: 'Alpha Squad', color: 'cyan', collapsed: false, botKeys: ['Alpha Delivery', 'Alpha QA'] }
+      ],
+      items: [
+        { kind: 'bot', botKey: 'Orion Copilot' },
+        { kind: 'squad', squadId: 'sq_alpha' }
+      ]
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1')
+    if (reqUrl.pathname === '/api/snapshot' || reqUrl.pathname === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(mockSnap))
+      return
+    }
+    if (reqUrl.pathname === '/api/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      res.write(`event: snapshot\ndata: ${JSON.stringify(mockSnap)}\n\n`)
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as { port: number }
+  const baseUrl = `http://127.0.0.1:${addr.port}`
+
+  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-cdp-'))
+  const chromeProc = spawn(
+    browserBin,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${userDataDir}`,
+      'about:blank'
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  )
+
+  try {
+    const wsUrl = await new Promise<string>((resolve, reject) => {
+      let buf = ''
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for DevTools WebSocket URL. Output: ${buf}`)), 10_000)
+      const onData = (chunk: Buffer | string) => {
+        buf += String(chunk)
+        const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+        if (m?.[1]) {
+          clearTimeout(timer)
+          resolve(m[1])
+        }
+      }
+      chromeProc.stderr.on('data', onData)
+      chromeProc.stdout.on('data', onData)
+      chromeProc.on('exit', (code) => {
+        clearTimeout(timer)
+        reject(new Error(`Chrome exited early (${code}): ${buf}`))
+      })
+    })
+
+    const targetsRes = await fetch(`${wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '')}/json/list`)
+    const targets = (await targetsRes.json()) as Array<{ webSocketDebuggerUrl?: string; type?: string }>
+    const pageWsUrl = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl || wsUrl
+    const ws = new WebSocket(pageWsUrl)
+    await new Promise<void>((resolve, reject) => {
+      ws.addEventListener('open', () => resolve(), { once: true })
+      ws.addEventListener('error', (err) => reject(err), { once: true })
+    })
+
+    let seq = 0
+    const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message?: string } }
+      if (typeof msg.id === 'number' && pending.has(msg.id)) {
+        const p = pending.get(msg.id)!
+        pending.delete(msg.id)
+        if (msg.error) p.reject(new Error(msg.error.message || 'CDP error'))
+        else p.resolve(msg.result)
+      }
+    })
+    const cdp = (method: string, params: Record<string, unknown> = {}) =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const id = ++seq
+        pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
+        ws.send(JSON.stringify({ id, method, params }))
+      })
+
+    try {
+      await cdp('Page.enable')
+      await cdp('Runtime.enable')
+      await cdp('Page.addScriptToEvaluateOnNewDocument', {
+        source: `
+          if (!new URLSearchParams(location.search).has('wall')) {
+            window.orca = {
+              plugin: {
+                on() {},
+                async request(name) {
+                  if (name === 'hq.getSnapshot') {
+                    const r = await fetch('/mock-snap');
+                    return r.json();
+                  }
+                  return { ok: true };
+                }
+              }
+            };
+          }
+        `
+      })
+
+      const inspectViewport = async (width: number, height: number, wall = false) => {
+        await cdp('Emulation.setDeviceMetricsOverride', {
+          width,
+          height,
+          deviceScaleFactor: 1,
+          mobile: false
+        })
+        await cdp('Page.navigate', {
+          url: wall ? `${baseUrl}/?wall=1&token=test-tok` : `${baseUrl}/`
+        })
+        // Wait until worker slots render
+        for (let i = 0; i < 40; i++) {
+          const check = await cdp('Runtime.evaluate', {
+            expression: `document.querySelectorAll('.worker-slot').length`,
+            returnByValue: true
+          })
+          const cnt = Number((check.result as { value?: number })?.value || 0)
+          if (cnt >= 6) break
+          await new Promise((r) => setTimeout(r, 50))
+        }
+        await new Promise((r) => setTimeout(r, 120))
+
+        const evalRes = await cdp('Runtime.evaluate', {
+          returnByValue: true,
+          expression: `(() => {
+            const rect = (el) => {
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+            };
+            const overlaps = (a, b) => {
+              if (!a || !b) return false;
+              return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+            };
+            const deckGrid = document.getElementById('deckGrid');
+            const brainBay = document.getElementById('brainBay');
+            const meshLane = document.querySelector('.mesh-lane');
+            const commandBay = document.getElementById('commandBay');
+            const botTask = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .bot-task');
+            const botTaskStyle = botTask ? getComputedStyle(botTask) : null;
+            const localHostCard = document.querySelector('.host-pod[data-host-pod="local"]');
+            const localHostWorkers = localHostCard ? localHostCard.querySelectorAll('.worker-slot').length : 0;
+
+            const stallPills = [...document.querySelectorAll('.pill.stall')].map((el) => ({
+              text: el.textContent,
+              rects: el.getClientRects().length,
+              height: el.getBoundingClientRect().height
+            }));
+            const allPills = [...document.querySelectorAll('.pill, .sat-pill, .agent-badge, .route-tag, .prog-badge, .host-role-chip, .sq-hdr-pill')].map((el) => ({
+              cls: el.className,
+              text: el.textContent,
+              height: el.getBoundingClientRect().height
+            }));
+
+            const overflowErrors = [];
+            for (const sel of ['.host-header', '.host-card', '.worker-slot', '.bot-node', '.host-hdr', '.host-meta']) {
+              for (const el of document.querySelectorAll(sel)) {
+                if (el.scrollWidth > el.clientWidth + 1) {
+                  overflowErrors.push(sel + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+                }
+                const hostCard = el.closest('.host-card');
+                if (hostCard && el.getBoundingClientRect().right > hostCard.getBoundingClientRect().right + 1) {
+                  overflowErrors.push(sel + ' right(' + el.getBoundingClientRect().right + ') > hostCard.right(' + hostCard.getBoundingClientRect().right + ')');
+                }
+              }
+            }
+
+            const slotOverlaps = [];
+            for (const slot of document.querySelectorAll('.worker-slot')) {
+              const parts = [
+                { name: 'ws-title', r: rect(slot.querySelector('.ws-title')) },
+                { name: 'pill-state', r: rect(slot.querySelector('.ws-badges .pill:not(.stall)')) },
+                { name: 'pill-stall', r: rect(slot.querySelector('.ws-badges .pill.stall')) },
+                { name: 'ws-via', r: rect(slot.querySelector('.ws-via')) },
+                { name: 'agent-badge', r: rect(slot.querySelector('.agent-badge')) },
+                { name: 'ws-inspect', r: rect(slot.querySelector('.ws-inspect')) },
+                { name: 'ws-jump', r: rect(slot.querySelector('.ws-jump')) }
+              ].filter((p) => p.r && p.r.width > 0 && p.r.height > 0);
+              for (let i = 0; i < parts.length; i++) {
+                for (let j = i + 1; j < parts.length; j++) {
+                  if (overlaps(parts[i].r, parts[j].r)) {
+                    slotOverlaps.push(parts[i].name + ' overlaps ' + parts[j].name);
+                  }
+                }
+              }
+            }
+
+            return {
+              innerWidth: window.innerWidth,
+              docScrollWidth: document.documentElement.scrollWidth,
+              gridWidth: deckGrid ? deckGrid.clientWidth : 0,
+              gridScrollWidth: deckGrid ? deckGrid.scrollWidth : 0,
+              gridRect: rect(deckGrid),
+              brainRect: rect(brainBay),
+              meshRect: rect(meshLane),
+              commandRect: rect(commandBay),
+              localHostWorkers,
+              botTaskClamp: botTaskStyle ? botTaskStyle.webkitLineClamp : null,
+              botTaskHeight: botTask ? botTask.getBoundingClientRect().height : 0,
+              botTaskLineHeight: botTaskStyle ? parseFloat(botTaskStyle.lineHeight) : 0,
+              stallPills,
+              tallPills: allPills.filter((p) => p.height > 24),
+              overflowErrors,
+              slotOverlaps
+            };
+          })()`
+        })
+        return (evalRes.result as { value: Record<string, unknown> }).value as {
+          innerWidth: number
+          docScrollWidth: number
+          gridWidth: number
+          gridScrollWidth: number
+          gridRect: { left: number; right: number; width: number }
+          brainRect: { left: number; right: number; width: number }
+          meshRect: { left: number; right: number; width: number }
+          commandRect: { left: number; right: number; width: number }
+          localHostWorkers: number
+          botTaskClamp: string | null
+          botTaskHeight: number
+          botTaskLineHeight: number
+          stallPills: Array<{ text: string; rects: number; height: number }>
+          tallPills: Array<{ cls: string; text: string; height: number }>
+          overflowErrors: string[]
+          slotOverlaps: string[]
+        }
+      }
+
+      // 1. 1920px Desktop (normal mode + wall-mode)
+      for (const isWall of [false, true]) {
+        const m1920 = await inspectViewport(1920, 1080, isWall)
+        assert.ok(m1920.brainRect.width >= 380, `1920px (wall=${isWall}) brainBay width=${m1920.brainRect.width} must be >= 380px`)
+        assert.ok(m1920.commandRect.width >= 760, `1920px (wall=${isWall}) commandBay width=${m1920.commandRect.width} must be >= 760px`)
+        assert.ok(m1920.commandRect.width > m1920.meshRect.width, `1920px (wall=${isWall}) Hosts must be wider than mesh`)
+        assert.ok(m1920.brainRect.width > m1920.meshRect.width, `1920px (wall=${isWall}) Bots must be wider than mesh`)
+        assert.ok(m1920.docScrollWidth <= m1920.innerWidth + 1, `1920px (wall=${isWall}) zero doc horizontal overflow`)
+        assert.ok(m1920.gridScrollWidth <= m1920.gridWidth + 1, `1920px (wall=${isWall}) zero grid horizontal overflow`)
+        assert.equal(m1920.localHostWorkers, 5, 'All 5 local host workers must render')
+        assert.deepEqual(m1920.overflowErrors, [], `1920px (wall=${isWall}) overflowErrors`)
+        assert.deepEqual(m1920.slotOverlaps, [], `1920px (wall=${isWall}) slotOverlaps`)
+        assert.deepEqual(m1920.tallPills, [], `1920px (wall=${isWall}) tallPills`)
+      }
+
+      // 2. 1175px & 1180px Wide Orca Panel
+      for (const w of [1175, 1180]) {
+        const mMed = await inspectViewport(w, 900, false)
+        const combinedRatio = (mMed.brainRect.width + mMed.commandRect.width) / mMed.gridRect.width
+        assert.ok(combinedRatio > 0.75, `${w}px Bots+Hosts combined ratio=${combinedRatio.toFixed(3)} must be > 0.75`)
+        assert.ok(mMed.meshRect.left >= mMed.brainRect.right - 1, `${w}px mesh must not overlap brainBay`)
+        assert.ok(mMed.commandRect.left >= mMed.meshRect.right - 1, `${w}px commandBay must not overlap mesh`)
+        assert.equal(mMed.botTaskClamp, '2', `${w}px .bot-task must have -webkit-line-clamp: 2`)
+        assert.ok(mMed.botTaskHeight > mMed.botTaskLineHeight * 1.4, `${w}px long bot summary must wrap to 2 lines (h=${mMed.botTaskHeight}, lh=${mMed.botTaskLineHeight})`)
+        assert.equal(mMed.stallPills.length, 1)
+        assert.equal(mMed.stallPills[0]?.rects, 1, `${w}px STALLED 50m pill must render on 1 single line`)
+        assert.ok((mMed.stallPills[0]?.height || 0) <= 24, `${w}px STALLED 50m pill height <= 24`)
+        assert.deepEqual(mMed.tallPills, [], `${w}px no badge/pill may wrap`)
+        assert.deepEqual(mMed.overflowErrors, [], `${w}px zero right-edge clipping`)
+        assert.deepEqual(mMed.slotOverlaps, [], `${w}px zero worker slot element overlap`)
+      }
+
+      // 3. 320px Narrow Orca Sidebar
+      const m320 = await inspectViewport(320, 720, false)
+      assert.ok(m320.gridScrollWidth <= m320.gridWidth + 1, `320px gridScrollWidth(${m320.gridScrollWidth}) <= gridWidth(${m320.gridWidth})`)
+      assert.ok(m320.docScrollWidth <= m320.innerWidth + 1, `320px docScrollWidth(${m320.docScrollWidth}) <= innerWidth(${m320.innerWidth})`)
+      assert.equal(m320.stallPills.length, 1)
+      assert.equal(m320.stallPills[0]?.rects, 1, '320px STALLED 50m pill must render on 1 single line')
+      assert.ok((m320.stallPills[0]?.height || 0) <= 24, '320px STALLED 50m pill height <= 24')
+      assert.deepEqual(m320.tallPills, [], '320px no badge/pill may wrap')
+      assert.deepEqual(m320.overflowErrors, [], '320px zero right-edge clipping')
+      assert.deepEqual(m320.slotOverlaps, [], '320px zero worker slot element overlap')
+    } finally {
+      ws.close()
+    }
+  } finally {
+    chromeProc.kill('SIGKILL')
+    server.close()
+    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+  }
+})

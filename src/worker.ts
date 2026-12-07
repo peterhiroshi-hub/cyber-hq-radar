@@ -2400,7 +2400,7 @@ export async function collectHqSnapshot(
       if (/^─{3,}\s*From:/i.test(text)) continue
       const singleLine = text.replace(/\s+/g, ' ').trim()
       if (!singleLine) continue
-      return singleLine.length > 72 ? `${singleLine.slice(0, 71)}…` : singleLine
+      return singleLine.length > 120 ? `${singleLine.slice(0, 119)}…` : singleLine
     }
     return null
   }
