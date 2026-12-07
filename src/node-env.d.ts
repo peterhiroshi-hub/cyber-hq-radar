@@ -10,6 +10,8 @@ declare module 'node:child_process' {
   export interface ChildProcess {
     stdout: ChildProcessStream
     stderr: ChildProcessStream
+    exitCode?: number | null
+    signalCode?: string | null
     on(event: 'exit', listener: (code: number | null) => void): void
     kill(signal?: string): boolean
   }
@@ -34,6 +36,7 @@ declare module 'node:util' {
 
 declare const process: {
   env: Record<string, string | undefined>
+  execPath?: string
 }
 
 declare module 'node:os' {

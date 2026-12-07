@@ -4647,12 +4647,133 @@ test('v0.6.2: panel.html rebalances Bot/Host lanes, supports 2-line summaries, u
   assert.match(panelHtml, /\.alert-title\s*\{[\s\S]*?overflow-wrap:\s*anywhere;\s*word-break:\s*break-word;/)
 })
 
+async function openHeadlessCdpSession(browserBin: string, userDataDir: string) {
+  const { spawn } = await import('node:child_process')
+
+  const terminateProc = (proc: ReturnType<typeof spawn>) =>
+    new Promise<void>((resolve) => {
+      if (proc.exitCode != null || proc.signalCode != null) {
+        resolve()
+        return
+      }
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(sigkillTimer)
+        clearTimeout(hardTimer)
+        resolve()
+      }
+      proc.on('exit', done)
+      try { proc.kill('SIGTERM') } catch { done() }
+      const sigkillTimer = setTimeout(() => {
+        try { proc.kill('SIGKILL') } catch { done() }
+      }, 600)
+      const hardTimer = setTimeout(done, 1500)
+    })
+
+  let lastErr: Error | null = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const chromeProc = spawn(
+      browserBin,
+      [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-gpu',
+        '--disable-dev-shm-usage',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-crash-reporter',
+        '--remote-debugging-port=0',
+        `--user-data-dir=${userDataDir}`,
+        'about:blank'
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    )
+    let exitedEarlyNull = false
+    try {
+      const wsUrl = await new Promise<string>((resolve, reject) => {
+        let buf = ''
+        const timer = setTimeout(() => reject(new Error(`Timed out waiting for DevTools WebSocket URL. Output: ${buf}`)), 10_000)
+        const onData = (chunk: Uint8Array | string) => {
+          buf += String(chunk)
+          const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+          if (m?.[1]) {
+            clearTimeout(timer)
+            resolve(m[1])
+          }
+        }
+        chromeProc.stderr.on('data', onData)
+        chromeProc.stdout.on('data', onData)
+        chromeProc.on('exit', (code: number | null) => {
+          clearTimeout(timer)
+          if (code === null) exitedEarlyNull = true
+          reject(new Error(`Chrome exited early (${code}): ${buf}`))
+        })
+      })
+
+      const httpBase = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '')
+      let pageWsUrl: string | null = null
+      for (let i = 0; i < 40; i++) {
+        const targetsRes = await fetch(`${httpBase}/json/list`)
+        const targets = (await targetsRes.json()) as Array<{ webSocketDebuggerUrl?: string; type?: string }>
+        const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
+        if (pageTarget?.webSocketDebuggerUrl) {
+          pageWsUrl = pageTarget.webSocketDebuggerUrl
+          break
+        }
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      if (!pageWsUrl) throw new Error('No CDP page target appeared')
+
+      const ws = new WebSocket(pageWsUrl)
+      await new Promise<void>((resolve, reject) => {
+        ws.addEventListener('open', () => resolve(), { once: true })
+        ws.addEventListener('error', (err) => reject(err), { once: true })
+      })
+
+      let seq = 0
+      const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+      ws.addEventListener('message', (ev) => {
+        const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message?: string } }
+        if (typeof msg.id === 'number' && pending.has(msg.id)) {
+          const p = pending.get(msg.id)!
+          pending.delete(msg.id)
+          if (msg.error) p.reject(new Error(msg.error.message || 'CDP error'))
+          else p.resolve(msg.result)
+        }
+      })
+      const cdp = (method: string, params: Record<string, unknown> = {}) =>
+        new Promise<Record<string, unknown>>((resolve, reject) => {
+          const id = ++seq
+          pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
+          ws.send(JSON.stringify({ id, method, params }))
+        })
+
+      const close = async () => {
+        await cdp('Browser.close').catch(() => {})
+        try { ws.close() } catch {}
+        await terminateProc(chromeProc)
+      }
+      return { cdp, close }
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err))
+      await terminateProc(chromeProc)
+      if (attempt === 0 && exitedEarlyNull) {
+        await new Promise((r) => setTimeout(r, 150))
+        continue
+      }
+      throw lastErr
+    }
+  }
+  throw lastErr || new Error('Failed to launch headless CDP session')
+}
+
 test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, unbroken STALLED pill, and zero right-edge clipping at 320px, 1175px, 1180px, and 1920px', async () => {
   const fs = await import('node:fs/promises')
   const http = await import('node:http')
   const os = await import('node:os')
   const path = await import('node:path')
-  const { spawn } = await import('node:child_process')
   const { fileURLToPath } = await import('node:url')
 
   const findBrowserBinary = async (): Promise<string | null> => {
@@ -4991,83 +5112,16 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
   const baseUrl = `http://127.0.0.1:${addr.port}`
 
   const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-cdp-'))
-  const chromeProc = spawn(
-    browserBin,
-    [
-      '--headless=new',
-      '--no-sandbox',
-      '--disable-gpu',
-      '--disable-dev-shm-usage',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-crash-reporter',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${userDataDir}`,
-      'about:blank'
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
-  )
+  const session = await openHeadlessCdpSession(browserBin, userDataDir).catch(async (err) => {
+    server.close()
+    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = session
 
   try {
-    const wsUrl = await new Promise<string>((resolve, reject) => {
-      let buf = ''
-      const timer = setTimeout(() => reject(new Error(`Timed out waiting for DevTools WebSocket URL. Output: ${buf}`)), 10_000)
-      const onData = (chunk: Uint8Array | string) => {
-        buf += String(chunk)
-        const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/)
-        if (m?.[1]) {
-          clearTimeout(timer)
-          resolve(m[1])
-        }
-      }
-      chromeProc.stderr.on('data', onData)
-      chromeProc.stdout.on('data', onData)
-      chromeProc.on('exit', (code: number | null) => {
-        clearTimeout(timer)
-        reject(new Error(`Chrome exited early (${code}): ${buf}`))
-      })
-    })
-
-    const httpBase = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '')
-    let pageWsUrl: string | null = null
-    for (let i = 0; i < 40; i++) {
-      const targetsRes = await fetch(`${httpBase}/json/list`)
-      const targets = (await targetsRes.json()) as Array<{ webSocketDebuggerUrl?: string; type?: string }>
-      const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
-      if (pageTarget?.webSocketDebuggerUrl) {
-        pageWsUrl = pageTarget.webSocketDebuggerUrl
-        break
-      }
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    if (!pageWsUrl) throw new Error('No CDP page target appeared')
-    const ws = new WebSocket(pageWsUrl)
-    await new Promise<void>((resolve, reject) => {
-      ws.addEventListener('open', () => resolve(), { once: true })
-      ws.addEventListener('error', (err) => reject(err), { once: true })
-    })
-
-    let seq = 0
-    const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message?: string } }
-      if (typeof msg.id === 'number' && pending.has(msg.id)) {
-        const p = pending.get(msg.id)!
-        pending.delete(msg.id)
-        if (msg.error) p.reject(new Error(msg.error.message || 'CDP error'))
-        else p.resolve(msg.result)
-      }
-    })
-    const cdp = (method: string, params: Record<string, unknown> = {}) =>
-      new Promise<Record<string, unknown>>((resolve, reject) => {
-        const id = ++seq
-        pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
-        ws.send(JSON.stringify({ id, method, params }))
-      })
-
-    try {
-      await cdp('Page.enable')
-      await cdp('Runtime.enable')
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
       await cdp('Page.addScriptToEvaluateOnNewDocument', {
         source: `
           if (!new URLSearchParams(location.search).has('wall')) {
@@ -5351,15 +5405,8 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       assert.deepEqual(m320.overflowErrors, [], '320px zero right-edge clipping')
       assert.deepEqual(m320.slotOverlaps, [], '320px zero worker slot element overlap')
       assertTabsHealthy(m320, '320px')
-    } finally {
-      ws.close()
-    }
   } finally {
-    chromeProc.kill('SIGKILL')
-    await new Promise<void>((resolve) => {
-      const t = setTimeout(resolve, 1000)
-      chromeProc.on('exit', () => { clearTimeout(t); resolve() })
-    })
+    await session.close()
     server.close()
     await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
   }
@@ -5750,7 +5797,6 @@ test('v0.6.2 headless Chromium CDP: clicking .bot-node.needs-you, .ny-pill, and 
   const http = await import('node:http')
   const os = await import('node:os')
   const path = await import('node:path')
-  const { spawn } = await import('node:child_process')
   const { fileURLToPath } = await import('node:url')
 
   const findBrowserBinary = async (): Promise<string | null> => {
@@ -5939,84 +5985,16 @@ test('v0.6.2 headless Chromium CDP: clicking .bot-node.needs-you, .ny-pill, and 
   const baseUrl = `http://127.0.0.1:${addr.port}`
 
   const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-ny-cdp-'))
-  const chromeProc = spawn(
-    browserBin,
-    [
-      '--headless=new',
-      '--no-sandbox',
-      '--disable-gpu',
-      '--disable-dev-shm-usage',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-crash-reporter',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${userDataDir}`,
-      'about:blank'
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
-  )
+  const session = await openHeadlessCdpSession(browserBin, userDataDir).catch(async (err) => {
+    server.close()
+    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = session
 
   try {
-    const wsUrl = await new Promise<string>((resolve, reject) => {
-      let buf = ''
-      const timer = setTimeout(() => reject(new Error(`Timed out waiting for DevTools WebSocket URL. Output: ${buf}`)), 10_000)
-      const onData = (chunk: Uint8Array | string) => {
-        buf += String(chunk)
-        const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/)
-        if (m?.[1]) {
-          clearTimeout(timer)
-          resolve(m[1])
-        }
-      }
-      chromeProc.stderr.on('data', onData)
-      chromeProc.stdout.on('data', onData)
-      chromeProc.on('exit', (code: number | null) => {
-        clearTimeout(timer)
-        reject(new Error(`Chrome exited early (${code}): ${buf}`))
-      })
-    })
-
-    const httpBase = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '')
-    let pageWsUrl: string | null = null
-    for (let i = 0; i < 40; i++) {
-      const targetsRes = await fetch(`${httpBase}/json/list`)
-      const targets = (await targetsRes.json()) as Array<{ webSocketDebuggerUrl?: string; type?: string }>
-      const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
-      if (pageTarget?.webSocketDebuggerUrl) {
-        pageWsUrl = pageTarget.webSocketDebuggerUrl
-        break
-      }
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    if (!pageWsUrl) throw new Error('No CDP page target appeared')
-
-    const ws = new WebSocket(pageWsUrl)
-    await new Promise<void>((resolve, reject) => {
-      ws.addEventListener('open', () => resolve(), { once: true })
-      ws.addEventListener('error', (err) => reject(err), { once: true })
-    })
-
-    let seq = 0
-    const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message?: string } }
-      if (typeof msg.id === 'number' && pending.has(msg.id)) {
-        const p = pending.get(msg.id)!
-        pending.delete(msg.id)
-        if (msg.error) p.reject(new Error(msg.error.message || 'CDP error'))
-        else p.resolve(msg.result)
-      }
-    })
-    const cdp = (method: string, params: Record<string, unknown> = {}) =>
-      new Promise<Record<string, unknown>>((resolve, reject) => {
-        const id = ++seq
-        pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
-        ws.send(JSON.stringify({ id, method, params }))
-      })
-
-    try {
-      await cdp('Page.enable')
-      await cdp('Runtime.enable')
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
       await cdp('Page.addScriptToEvaluateOnNewDocument', {
         source: `
           window.__openedNyCalls = [];
@@ -6120,15 +6098,8 @@ test('v0.6.2 headless Chromium CDP: clicking .bot-node.needs-you, .ny-pill, and 
       await verifyClickFlow(1920, 1080, '.ny-pill', false)
       await verifyClickFlow(1920, 1080, '.alert-card [data-ad-action="jump"]', true)
       await verifyClickFlow(320, 720, '.bot-node.needs-you', false)
-    } finally {
-      ws.close()
-    }
   } finally {
-    chromeProc.kill('SIGKILL')
-    await new Promise<void>((resolve) => {
-      const t = setTimeout(resolve, 1000)
-      chromeProc.on('exit', () => { clearTimeout(t); resolve() })
-    })
+    await session.close()
     server.close()
     await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
   }
@@ -6340,14 +6311,14 @@ test('v0.6.2 R1 P1/P2 regression: runtime:env:folder selector_not_found guard, C
   const http = await import('node:http')
   const { spawn } = await import('node:child_process')
   const { fileURLToPath } = await import('node:url')
-  const probeSrv = http.createServer()
+  const probeSrv = http.createServer(() => {})
   await new Promise<void>((resolve) => probeSrv.listen(0, '127.0.0.1', () => resolve()))
   const relayPort = (probeSrv.address() as { port: number }).port
   await new Promise<void>((resolve) => probeSrv.close(() => resolve()))
 
   const relayPath = fileURLToPath(new URL('../scripts/hub-relay.mjs', import.meta.url).href)
   const relayProc = spawn(
-    process.execPath,
+    process.execPath || 'node',
     [relayPath, '--host', '127.0.0.1', '--port', String(relayPort), '--token', 'r1-test-tok', '--require-token'],
     { stdio: ['ignore', 'pipe', 'pipe'] }
   )
