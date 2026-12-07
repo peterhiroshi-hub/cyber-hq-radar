@@ -4790,10 +4790,12 @@
     const layout = normalizeClientLayout(snap.layout, snap.bots || []);
     const sq = layout.squads.find((s) => s.id === squadId);
     if (!sq) return;
+    const initialName = sq.name;
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'sq-rename-input';
-    input.value = sq.name;
+    input.value = initialName;
+    input.dataset.origName = initialName;
     input.maxLength = 40;
     inlineEditingSquadId = squadId;
     labelEl.replaceWith(input);
@@ -4808,7 +4810,7 @@
       const latestSnap = latestSnapshotForMutation() || snap;
       const latestLayout = normalizeClientLayout(latestSnap?.layout, latestSnap?.bots || []);
       const curSq = latestLayout.squads.find((s) => s.id === squadId) || sq;
-      if (save && nextName && nextName !== curSq.name) {
+      if (save && nextName && nextName !== initialName && nextName !== curSq.name) {
         const nextSq = latestLayout.squads.map((s) => s.id === squadId ? { ...s, name: nextName } : s);
         saveClientLayout(
           { ...latestLayout, squads: nextSq },

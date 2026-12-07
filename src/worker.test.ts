@@ -4523,6 +4523,7 @@ test('v0.6.1: panel.html enforces crisp SVG squad/card controls, 12-color popove
   assert.match(panelHtml, /closest\('#sqColorPopover, \[data-sq-action="color"\], #scanBtn/)
   assert.match(panelHtml, /function latestSnapshotForMutation\(\)/)
   assert.match(panelHtml, /kind:\s*'patchSquad'/)
+  assert.match(panelHtml, /initialName\s*=\s*sq\.name[\s\S]*?nextName !== initialName/)
   assert.match(panelHtml, /\.compute-bay\s*\{[\s\S]*?gap:\s*14px;[\s\S]*?background:\s*#040811;/)
   assert.match(panelHtml, /\.host-header\s*\{[\s\S]*?linear-gradient\(90deg,\s*var\(--host-bg-strong/)
   assert.match(panelHtml, /class="host-role-chip"/)
