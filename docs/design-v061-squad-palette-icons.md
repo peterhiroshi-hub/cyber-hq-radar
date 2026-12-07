@@ -29,6 +29,7 @@
   11. `lime` (`#a3e635`)
   12. `emerald` (`#34d399`)
 - Support valid 6-digit `#RRGGBB` custom hex strings in `normalizeLayoutConfig()` (normalized to lowercase `#rrggbb`) while rejecting arbitrary CSS injection strings and invalid color names, defaulting to `'cyan'`.
+- Preserve legacy `'slate'` (`#94a3b8` · Steel Slate) from `v0.6.0` in `normalizeSquadColor()`, `normalizeClientSquadColor()`, and `SQUAD_COLOR_MAP` so upgrading from `v0.6.0` never silently flips existing `'slate'` squads to `'cyan'`, while keeping the picker grid focused on the 12 vibrant presets.
 - Derive `--sq-accent`, `--sq-bg`, and `--sq-border` CSS custom properties solely from validated palette hexes and parsed RGB channels.
 - Update the `+ SQUAD` Builder modal to display all 12 tactical swatches plus a custom `<input type="color">` + hex selector.
 
@@ -45,6 +46,16 @@
 ### 1.5 Squad Header Visual Distinction Addendum
 - `.squad-box-hdr` renders a vibrant accent-tinted gradient banner (`linear-gradient(90deg, var(--sq-bg-strong) 0%, var(--sq-bg) 68%, rgba(12, 20, 36, 0.94) 100%)`) with a `3.5px` left accent bar, `1.5px` solid colored bottom divider, high-contrast title (`#f8fafc`, `letter-spacing: 0.04em`), and a compact `N BOTS` pill (plus `N RUN` when active).
 - `.squad-box-body` uses a recessed darker track (`rgba(4, 8, 16, 0.65)`, `padding: 7px 7px 7px 12px`) with a left vertical guide line (`--sq-guide`) so child Bot cards visually nest cleanly under the Squad banner.
+
+### 1.6 R1 Concurrency & Host/Squad Visual Hierarchy Polish
+- **Popover `SCAN` Interaction Lock (`P1-1`)**: Global outside-click handler exempts `#scanBtn`, `#sfxToggleBtn`, and `#sfxBtn`, keeping `#sqColorPopover` open and deferring `hq.refresh` results into `pendingSnapshot` until the user picks a swatch or dismisses the popover.
+- **Concurrent Cross-Surface Mutation Safety (`P1-2`)**:
+  - Client UI rebases all layout mutations on `latestSnapshotForMutation()` (`pendingSnapshot || snap`).
+  - `hq.saveLayout` and `POST /api/layout` support targeted `HqLayoutPatchInput` (`kind: 'patchSquad'`) inside `enqueueLayoutMutation`, applying only specified fields (`color`, `name`, `collapsed`) onto the worker's authoritative `savedLayout` so concurrent sidebar renames and wallboard color picks never clobber one another.
+- **Distinct Host Regions & Outer Separation**:
+  - `.compute-bay` separates Host cards with `gap: 14px` (`12px` in wall mode) over `#040811`.
+  - `.host-pod.host-card` uses a `1.5px` host-accent border, `4px` left accent bar, dark elevation shadow (`0 6px 20px rgba(0,0,0,0.45)`), an accent-tinted `.host-header` banner with role chip (`CONTROL` / `GPU NODE` / `QA NODE` / `CONSOLE` / `COMPUTE`) + `1.5px` solid divider, and a recessed `.host-workers` sub-deck (`rgba(4, 8, 16, 0.72)`) with a `2px` left guide rail.
+  - `.brain-bay` increases outer Squad spacing (`gap: 10px`, `8px` in wall mode) with `1.5px` outer borders and `4px` left accent bars on `.squad-box` and `.squad-card`.
 
 ---
 

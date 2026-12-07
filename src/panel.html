@@ -276,7 +276,7 @@
     grid-template-columns: minmax(255px, 325px) minmax(160px, 1fr) minmax(560px, 780px);
     gap: 10px;
   }
-  body.wall-mode .brain-bay { padding: 6px; gap: 2.5px; justify-content: flex-start; }
+  body.wall-mode .brain-bay { padding: 6px; gap: 8px; justify-content: flex-start; }
   body.wall-mode .bay-banner { padding: 2px 6px; font-size: 8.5px; }
   body.wall-mode .squad-hdr { padding: 2px 3px 0; margin-top: 2px; font-size: 8px; }
   body.wall-mode .bot-node { padding: 3px 9px 3px 7px; }
@@ -288,8 +288,10 @@
   body.wall-mode .ny-queue-btn { font-size: 8px; padding: 1.5px 6px; }
   body.wall-mode .route-tag { font-size: 8px; padding: 0.5px 4.5px; }
   body.wall-mode .mesh-lane { min-height: 360px; }
-  body.wall-mode .compute-bay { gap: 4px; justify-content: flex-start; }
-  body.wall-mode .host-pod { padding: 4px 8px 4px 10px; }
+  body.wall-mode .compute-bay { gap: 12px; justify-content: flex-start; }
+  body.wall-mode .host-pod { padding: 0; }
+  body.wall-mode .host-header { padding: 5px 8px 4px; }
+  body.wall-mode .host-body { padding: 5px 7px 6px; gap: 4px; }
   body.wall-mode .host-port-in { top: 14px; }
   body.wall-mode .host-hdr { font-size: 10.8px; }
   body.wall-mode .host-meta { font-size: 8.2px; margin-top: 0; }
@@ -405,10 +407,10 @@
     background: rgba(5, 11, 24, 0.90);
     border: 1px solid rgba(0, 240, 255, 0.24);
     border-radius: 7px;
-    padding: 5px;
+    padding: 6px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 10px;
     contain: layout style;
   }
   .bay-banner {
@@ -806,29 +808,35 @@
   .compute-bay {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 7px;
+    justify-content: flex-start;
+    gap: 14px;
+    background: #040811;
+    padding: 4px;
+    border-radius: 8px;
   }
 
   .host-pod {
     position: relative;
-    background: rgba(6, 12, 26, 0.94);
-    border: 1px solid rgba(0, 240, 255, 0.26);
-    border-radius: 7px;
-    padding: 6px 7px 6px 9px;
-    transition: border-color 0.16s, opacity 0.16s;
+    overflow: visible;
+    background: rgba(7, 13, 27, 0.96);
+    border: 1.5px solid var(--host-border, rgba(34, 211, 238, 0.44));
+    border-left: 4px solid var(--host-accent, var(--cyan));
+    border-radius: 8px;
+    padding: 0;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    transition: border-color 0.16s, box-shadow 0.16s, opacity 0.16s;
     contain: layout style;
   }
   .host-pod.active {
-    border-color: rgba(255, 42, 133, 0.72);
-    box-shadow: 0 0 18px rgba(255, 42, 133, 0.18);
+    border-color: rgba(255, 42, 133, 0.78);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.50), 0 0 18px rgba(255, 42, 133, 0.22);
   }
   .host-pod.dim { opacity: 0.38; }
-  .host-pod.hi { opacity: 1; border-color: var(--cyan); box-shadow: 0 0 16px rgba(0, 240, 255, 0.35); }
+  .host-pod.hi { opacity: 1; border-color: var(--cyan); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.48), 0 0 16px rgba(0, 240, 255, 0.35); }
 
   .host-port-in {
     position: absolute;
-    left: -4.5px;
+    left: -5px;
     top: 22px;
     width: 8px; height: 8px; border-radius: 50%;
     background: #071326;
@@ -842,21 +850,35 @@
     box-shadow: 0 0 10px var(--magenta);
   }
 
-  .host-hdr {
-    display: flex; justify-content: space-between; align-items: center; gap: 4px;
-    font-family: var(--mono); font-size: 10px; font-weight: 800;
+  .host-header {
+    padding: 7px 9px 6px;
+    border-radius: 5px 5px 0 0;
+    background: linear-gradient(90deg, var(--host-bg-strong, rgba(34, 211, 238, 0.22)) 0%, var(--host-bg, rgba(34, 211, 238, 0.08)) 72%, rgba(10, 18, 34, 0.94) 100%);
+    border-bottom: 1.5px solid var(--host-border, rgba(34, 211, 238, 0.45));
   }
-  .host-name { color: var(--text); letter-spacing: 0.04em; }
+  .host-hdr {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+    font-family: var(--mono); font-size: 10.2px; font-weight: 800;
+  }
+  .host-title-grp { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+  .host-name { color: #f8fafc; font-weight: 800; letter-spacing: 0.04em; }
+  .host-role-chip {
+    font-family: var(--mono); font-size: 7.2px; font-weight: 800; letter-spacing: 0.05em;
+    padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
+    color: var(--host-accent, var(--cyan));
+    background: var(--host-bg-strong, rgba(34, 211, 238, 0.18));
+    border: 1px solid var(--host-border, rgba(34, 211, 238, 0.48));
+  }
   .host-meta {
     display: flex; justify-content: space-between; align-items: center; gap: 4px;
     font-family: var(--mono); font-size: 8px; color: var(--muted);
-    margin-top: 1px;
+    margin-top: 2px;
   }
   .host-owner-line {
     font-family: var(--mono);
     font-size: 7.8px;
     color: rgba(0, 240, 255, 0.85);
-    margin: 3px 0 5px;
+    margin: 4px 0 0;
     padding: 2px 5px;
     border-radius: 3px;
     background: rgba(0, 240, 255, 0.07);
@@ -864,6 +886,12 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .host-body {
+    padding: 7px 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
   }
   .host-owner-line.gpu { color: #ffd46b; background: rgba(255, 184, 0, 0.08); border-left-color: var(--amber); }
   .host-owner-line.qa { color: #cbb2ff; background: rgba(167, 123, 255, 0.09); border-left-color: var(--violet); }
@@ -924,12 +952,24 @@
 
   /* Nested Hosted Workers Dock inside Each Machine Pod */
   .host-workers {
-    margin-top: 5px;
-    padding-top: 4px;
-    border-top: 1px dashed rgba(0, 240, 255, 0.18);
+    position: relative;
+    margin-top: 2px;
+    padding: 6px 8px 6px 12px;
+    background: rgba(4, 8, 16, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 6px;
     display: flex;
     flex-direction: column;
-    gap: 3.5px;
+    gap: 4px;
+  }
+  .host-workers::before {
+    content: "";
+    position: absolute;
+    left: 5px; top: 6px; bottom: 6px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--host-guide, rgba(34, 211, 238, 0.36));
+    pointer-events: none;
   }
   .hw-hdr {
     display: flex; justify-content: space-between; align-items: center;
@@ -1512,9 +1552,11 @@
   .squad-card {
     position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px;
     background: linear-gradient(135deg, var(--sq-bg, rgba(34, 211, 238, 0.10)), rgba(9, 18, 36, 0.94));
-    border: 1px solid var(--sq-border, rgba(34, 211, 238, 0.36));
-    border-left: 3px solid var(--sq-accent, var(--cyan)); border-radius: 6px;
-    padding: 5px 10px 5px 6px; cursor: pointer; transition: all 0.15s;
+    border: 1.5px solid var(--sq-border, rgba(34, 211, 238, 0.42));
+    border-left: 4px solid var(--sq-accent, var(--cyan)); border-radius: 7px;
+    padding: 5px 10px 5px 6px; cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    transition: all 0.15s;
   }
   .squad-card:hover { border-color: var(--sq-accent, var(--cyan)); box-shadow: 0 0 12px var(--sq-border, rgba(34, 211, 238, 0.32)); }
   .squad-card.focused {
@@ -1558,10 +1600,11 @@
   }
 
   .squad-box {
-    position: relative; display: flex; flex-direction: column; gap: 0; overflow: hidden;
+    position: relative; display: flex; flex-direction: column; gap: 0; overflow: visible;
     background: rgba(4, 8, 16, 0.72);
-    border: 1px solid var(--sq-border, rgba(34, 211, 238, 0.45));
-    border-left: 3.5px solid var(--sq-accent, var(--cyan)); border-radius: 7px; padding: 0;
+    border: 1.5px solid var(--sq-border, rgba(34, 211, 238, 0.45));
+    border-left: 4px solid var(--sq-accent, var(--cyan)); border-radius: 7px; padding: 0;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
     transition: border-color 0.15s, box-shadow 0.15s;
   }
   .squad-box.focused {
@@ -1570,7 +1613,7 @@
   }
   .squad-box-hdr {
     display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
-    padding: 6px 7px; margin: 0;
+    padding: 6px 7px; margin: 0; border-radius: 4px 5px 0 0;
     background: linear-gradient(90deg, var(--sq-bg-strong, rgba(34, 211, 238, 0.24)) 0%, var(--sq-bg, rgba(34, 211, 238, 0.10)) 68%, rgba(12, 20, 36, 0.94) 100%);
     border-bottom: 1.5px solid var(--sq-border, rgba(34, 211, 238, 0.45));
     cursor: grab;
@@ -1651,6 +1694,7 @@
   .squad-box-body {
     position: relative; display: flex; flex-direction: column; gap: 4px;
     background: rgba(4, 8, 16, 0.65); padding: 7px 7px 7px 12px;
+    border-radius: 0 0 6px 6px;
   }
   .squad-box-body::before {
     content: ""; position: absolute; left: 6px; top: 6px; bottom: 6px; width: 1.5px;
@@ -1949,7 +1993,13 @@
       display: none;
     }
     body:not(.wall-mode) .host-pod {
-      padding: 5px 6px;
+      padding: 0;
+    }
+    body:not(.wall-mode) .host-header {
+      padding: 6px 7px 5px;
+    }
+    body:not(.wall-mode) .host-body {
+      padding: 6px 6px 7px;
     }
     body:not(.wall-mode) .host-hdr,
     body:not(.wall-mode) .host-meta {
@@ -2603,7 +2653,8 @@
     orange: '#fb923c',
     amber: '#fbbf24',
     lime: '#a3e635',
-    emerald: '#34d399'
+    emerald: '#34d399',
+    slate: '#94a3b8'
   };
   const SQUAD_COLOR_LABELS = {
     cyan: 'Electric Cyan',
@@ -2879,15 +2930,16 @@
     return normalizeClientLayout({ version: 1, items: nextItems, squads: nextSquads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
   }
 
-  function saveClientLayout(nextLayout, toastMsg) {
-    if (!snap) return;
-    const norm = normalizeClientLayout(nextLayout, snap.bots || []);
-    pendingSnapshot = null;
-    snap.layout = norm;
+  function saveClientLayout(nextLayout, toastMsg, patchPayload) {
+    const baseSnap = latestSnapshotForMutation();
+    if (!baseSnap) return;
+    const norm = normalizeClientLayout(nextLayout, baseSnap.bots || []);
+    snap = { ...baseSnap, layout: norm };
+    if (!isInteractionLocked()) pendingSnapshot = null;
     lastRenderSig = '';
     renderDom(snap);
     if (toastMsg) showToast(toastMsg);
-    void apiRequest('hq.saveLayout', norm).then((updated) => {
+    void apiRequest('hq.saveLayout', patchPayload || norm).then((updated) => {
       if (updated && typeof updated === 'object' && !updated.error) {
         if (isInteractionLocked()) {
           pendingSnapshot = updated;
@@ -2899,6 +2951,45 @@
         renderDom(snap);
       }
     }).catch(() => {});
+  }
+
+  function latestSnapshotForMutation() {
+    return pendingSnapshot || snap;
+  }
+
+  function hostAccentMeta(h) {
+    const remotePalette = [
+      { hex: '#34d399', rgb: '52,211,153' },
+      { hex: '#818cf8', rgb: '129,140,248' },
+      { hex: '#38bdf8', rgb: '56,189,248' },
+      { hex: '#a78bfa', rgb: '167,139,250' }
+    ];
+    let pick = remotePalette[0];
+    let badge = 'COMPUTE';
+    if (h?.isControlPlane) {
+      pick = { hex: '#22d3ee', rgb: '34,211,238' };
+      badge = 'CONTROL';
+    } else if (h?.metrics?.gpu || /gpu/i.test(String(h?.role || ''))) {
+      pick = { hex: '#fbbf24', rgb: '251,191,36' };
+      badge = 'GPU NODE';
+    } else if (/qa|test/i.test(String(h?.role || '') + ' ' + String(h?.label || ''))) {
+      pick = { hex: '#a78bfa', rgb: '167,139,250' };
+      badge = 'QA NODE';
+    } else if (h?.id === 'local') {
+      pick = { hex: '#38bdf8', rgb: '56,189,248' };
+      badge = 'CONSOLE';
+    } else {
+      const idStr = String(h?.id || h?.label || 'host');
+      let hash = 0;
+      for (let i = 0; i < idStr.length; i++) hash = ((hash * 31) + idStr.charCodeAt(i)) >>> 0;
+      pick = remotePalette[hash % remotePalette.length];
+    }
+    const cssVars = '--host-accent:' + pick.hex +
+      ';--host-bg:rgba(' + pick.rgb + ',0.09)' +
+      ';--host-bg-strong:rgba(' + pick.rgb + ',0.22)' +
+      ';--host-border:rgba(' + pick.rgb + ',0.45)' +
+      ';--host-guide:rgba(' + pick.rgb + ',0.38)';
+    return { cssVars, badge };
   }
 
   function botSquadLabelFor(botName) {
@@ -3497,19 +3588,24 @@
       const offlineText = !h.online
         ? ('OFFLINE' + (h.offlineSince ? (' ' + fmtDurationShort(Date.now() - h.offlineSince)) : ''))
         : ('ONLINE · ' + h.activeWorkers + 'W');
+      const hostMeta = hostAccentMeta(h);
 
-      return '<div class="host-pod ' + (h.activeWorkers > 0 ? 'active ' : '') + satCls + '" data-host-pod="' + escapeHtml(h.id) + '">' +
+      return '<div class="host-pod host-card ' + (h.activeWorkers > 0 ? 'active ' : '') + satCls + '" style="' + hostMeta.cssVars + '" data-host-pod="' + escapeHtml(h.id) + '">' +
         '<span class="host-port-in"></span>' +
-        '<div class="host-hdr">' +
-          '<span class="host-name">' + escapeHtml(h.label) + '</span>' +
-          '<span>' + satBadge + ' <span class="pill ' + (h.online ? 'on' : 'off') + '"' + (!h.online && h.offlineSince ? (' data-elapsed-ts="' + Number(h.offlineSince) + '" data-elapsed-prefix="OFFLINE "') : '') + '>' + escapeHtml(offlineText) + '</span></span>' +
+        '<div class="host-header">' +
+          '<div class="host-hdr">' +
+            '<span class="host-title-grp"><span class="host-name">' + escapeHtml(h.label) + '</span><span class="host-role-chip">' + escapeHtml(hostMeta.badge) + '</span></span>' +
+            '<span>' + satBadge + ' <span class="pill ' + (h.online ? 'on' : 'off') + '"' + (!h.online && h.offlineSince ? (' data-elapsed-ts="' + Number(h.offlineSince) + '" data-elapsed-prefix="OFFLINE "') : '') + '>' + escapeHtml(offlineText) + '</span></span>' +
+          '</div>' +
+          '<div class="host-meta"><span>' + escapeHtml(h.specs) + '</span><span>' + escapeHtml(h.endpoint.replace(/^ws:\/\//, '')) + '</span></div>' +
+          '<div class="host-owner-line ' + owner.cls + '">' + escapeHtml(owner.text) + '</div>' +
         '</div>' +
-        '<div class="host-meta"><span>' + escapeHtml(h.specs) + '</span><span>' + escapeHtml(h.endpoint.replace(/^ws:\/\//, '')) + '</span></div>' +
-        '<div class="host-owner-line ' + owner.cls + '">' + escapeHtml(owner.text) + '</div>' +
-        gaugesHtml +
-        '<div class="host-workers">' +
-          '<div class="hw-hdr"><span>HOSTED WORKERS (' + hostWorkers.length + ')</span><span>CLICK → SESSION</span></div>' +
-          workerHtml +
+        '<div class="host-body">' +
+          gaugesHtml +
+          '<div class="host-workers">' +
+            '<div class="hw-hdr"><span>HOSTED WORKERS (' + hostWorkers.length + ')</span><span>CLICK → SESSION</span></div>' +
+            workerHtml +
+          '</div>' +
         '</div>' +
       '</div>';
     }).join('') : '<div class="hw-empty">NO MATCHING HOSTS OR JOBS</div>';
@@ -4147,11 +4243,9 @@
   document.addEventListener('click', async (ev) => {
     const target = ev.target;
     if (isColorPickerOpen()) {
-      if (target && target.closest && target.closest('#sqColorPopover')) return;
-      if (!(target && target.closest && target.closest('[data-sq-action="color"]'))) {
-        closeSquadColorPopover();
-        return;
-      }
+      if (target && target.closest && target.closest('#sqColorPopover, [data-sq-action="color"], #scanBtn, #sfxToggleBtn, #sfxBtn')) return;
+      closeSquadColorPopover();
+      return;
     }
     if (target && target.closest && target.closest('#siOverlay')) return;
 
@@ -4319,8 +4413,9 @@
 
   if (sfxToggleBtn) {
     sfxToggleBtn.addEventListener('click', () => {
-      if (!snap) return;
-      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const baseSnap = latestSnapshotForMutation();
+      if (!baseSnap) return;
+      const layout = normalizeClientLayout(baseSnap.layout, baseSnap.bots || []);
       const nextSfx = !layout.sfxEnabled;
       saveClientLayout({ ...layout, sfxEnabled: nextSfx }, nextSfx ? '♪ Alert chime enabled' : 'Alert chime muted');
       if (nextSfx) playAlertChime('needs_you');
@@ -4499,12 +4594,17 @@
     sqColorPopover.style.top = Math.round(top) + 'px';
   }
   function applySquadColor(squadId, rawColor) {
-    if (!snap || !squadId) return;
+    const baseSnap = latestSnapshotForMutation();
+    if (!baseSnap || !squadId) return;
     const cleanColor = normalizeClientSquadColor(rawColor);
-    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const layout = normalizeClientLayout(baseSnap.layout, baseSnap.bots || []);
     const nextSq = layout.squads.map((s) => s.id === squadId ? { ...s, color: cleanColor } : s);
     closeSquadColorPopover({ skipFlush: true });
-    saveClientLayout({ ...layout, squads: nextSq }, '✓ Squad color updated');
+    saveClientLayout(
+      { ...layout, squads: nextSq },
+      '✓ Squad color updated',
+      { kind: 'patchSquad', squadId, color: cleanColor }
+    );
   }
   function openSquadColorPopover(squadId, anchorBtn) {
     if (!sqColorPopover || !snap) return;
@@ -4657,13 +4757,14 @@
   document.getElementById('sqModalCancelBtn')?.addEventListener('click', closeSquadModal);
   sqModalOverlay?.addEventListener('click', (ev) => { if (ev.target === sqModalOverlay) closeSquadModal(); });
   document.getElementById('sqModalSaveBtn')?.addEventListener('click', () => {
-    if (!snap || !sqBotList) return;
+    const baseSnap = latestSnapshotForMutation();
+    if (!baseSnap || !sqBotList) return;
     const picked = [...sqBotList.querySelectorAll('input[type="checkbox"]:checked')].map((i) => i.value);
     if (picked.length < 2) {
       if (sqModalErr) sqModalErr.textContent = 'Select at least 2 Bots for a Squad.';
       return;
     }
-    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const layout = normalizeClientLayout(baseSnap.layout, baseSnap.bots || []);
     const nm = (sqNameInput?.value || '').trim() || inferClientSquadName(picked[0], picked[1], layout.squads);
     const sid = 'sq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
     let cur = layout;
@@ -4704,9 +4805,16 @@
       committed = true;
       inlineEditingSquadId = null;
       const nextName = input.value.trim();
-      if (save && nextName && nextName !== sq.name) {
-        const nextSq = layout.squads.map((s) => s.id === squadId ? { ...s, name: nextName } : s);
-        saveClientLayout({ ...layout, squads: nextSq }, '✓ Renamed Squad to "' + nextName + '"');
+      const latestSnap = latestSnapshotForMutation() || snap;
+      const latestLayout = normalizeClientLayout(latestSnap?.layout, latestSnap?.bots || []);
+      const curSq = latestLayout.squads.find((s) => s.id === squadId) || sq;
+      if (save && nextName && nextName !== curSq.name) {
+        const nextSq = latestLayout.squads.map((s) => s.id === squadId ? { ...s, name: nextName } : s);
+        saveClientLayout(
+          { ...latestLayout, squads: nextSq },
+          '✓ Renamed Squad to "' + nextName + '"',
+          { kind: 'patchSquad', squadId, name: nextName }
+        );
       } else if (pendingSnapshot) {
         flushPendingSnapshot();
       } else {
@@ -4727,7 +4835,8 @@
     if (target.closest?.('#railNewSquadBtn')) { ev.stopPropagation(); openSquadModal(); return; }
     if (target.closest?.('#railAutoGroupBtn')) {
       ev.stopPropagation();
-      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const baseSnap = latestSnapshotForMutation();
+      const layout = normalizeClientLayout(baseSnap?.layout, baseSnap?.bots || []);
       const generic = new Set(['the', 'my', 'orca', 'ai', 'bot', 'copilot', 'agent']);
       const buckets = new Map();
       for (const it of layout.items) {
@@ -4781,7 +4890,8 @@
       ev.stopPropagation();
       const bEl = ejectBtn.closest('.bot-node');
       const bk = bEl?.getAttribute('data-bot-name');
-      if (bk) saveClientLayout(clientEjectBot(normalizeClientLayout(snap.layout, snap.bots || []), bk), '✓ Ejected ' + bk);
+      const baseSnap = latestSnapshotForMutation();
+      if (bk) saveClientLayout(clientEjectBot(normalizeClientLayout(baseSnap?.layout, baseSnap?.bots || []), bk), '✓ Ejected ' + bk);
       return;
     }
 
@@ -4792,10 +4902,16 @@
       const sqId = box?.getAttribute('data-squad-id');
       if (!sqId) return;
       const action = sqActBtn.getAttribute('data-sq-action');
-      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const baseSnap = latestSnapshotForMutation();
+      const layout = normalizeClientLayout(baseSnap?.layout, baseSnap?.bots || []);
       if (action === 'toggle') {
-        const nextSq = layout.squads.map((s) => s.id === sqId ? { ...s, collapsed: !s.collapsed } : s);
-        saveClientLayout({ ...layout, squads: nextSq });
+        let nextCollapsed = false;
+        const nextSq = layout.squads.map((s) => {
+          if (s.id !== sqId) return s;
+          nextCollapsed = !s.collapsed;
+          return { ...s, collapsed: nextCollapsed };
+        });
+        saveClientLayout({ ...layout, squads: nextSq }, undefined, { kind: 'patchSquad', squadId: sqId, collapsed: nextCollapsed });
       } else if (action === 'color') {
         openSquadColorPopover(sqId, sqActBtn);
       } else if (action === 'focus') {
@@ -4816,9 +4932,10 @@
       ev.stopPropagation();
       const sqId = collapsedCard.getAttribute('data-squad-id');
       if (!sqId) return;
-      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const baseSnap = latestSnapshotForMutation();
+      const layout = normalizeClientLayout(baseSnap?.layout, baseSnap?.bots || []);
       const nextSq = layout.squads.map((s) => s.id === sqId ? { ...s, collapsed: false } : s);
-      saveClientLayout({ ...layout, squads: nextSq });
+      saveClientLayout({ ...layout, squads: nextSq }, undefined, { kind: 'patchSquad', squadId: sqId, collapsed: false });
     }
   });
 
@@ -4946,7 +5063,8 @@
     const src = dragState;
     dragState = null;
     clearDropIndicators();
-    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const baseSnap = latestSnapshotForMutation();
+    const layout = normalizeClientLayout(baseSnap?.layout, baseSnap?.bots || []);
 
     if (src.kind === 'bot') {
       if (drop.zone === 'merge' && drop.targetKind === 'bot') {

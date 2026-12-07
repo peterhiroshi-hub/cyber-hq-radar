@@ -689,12 +689,13 @@ export const SQUAD_COLORS = [
   'emerald'
 ] as const
 const VALID_SQUAD_COLORS = new Set<string>(SQUAD_COLORS)
+const LEGACY_SQUAD_COLORS = new Set<string>(['slate'])
 const SQUAD_HEX_COLOR_RE = /^#[0-9a-f]{6}$/
 
 export function normalizeSquadColor(raw: unknown): HqSquadColor {
   if (typeof raw !== 'string') return 'cyan'
   const c = raw.trim().toLowerCase()
-  if (VALID_SQUAD_COLORS.has(c)) return c as HqSquadColor
+  if (VALID_SQUAD_COLORS.has(c) || LEGACY_SQUAD_COLORS.has(c)) return c as HqSquadColor
   if (SQUAD_HEX_COLOR_RE.test(c)) return c as `#${string}`
   return 'cyan'
 }
@@ -3634,7 +3635,33 @@ export default function activate(
       await ensureStorageLoaded()
       const baseSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }))
       const knownBots = (baseSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
-      const normalized = normalizeLayoutConfig(rawInput, knownBots)
+      const rec = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? (rawInput as Record<string, unknown>)
+        : null
+      let candidateLayout: unknown = rawInput
+      if (rec?.kind === 'patchSquad') {
+        const squadId = typeof rec.squadId === 'string' ? rec.squadId.trim() : ''
+        const baseLayout = normalizeLayoutConfig(savedLayout || baseSnap.layout, knownBots)
+        if (!squadId) {
+          candidateLayout = baseLayout
+        } else {
+          candidateLayout = {
+            ...baseLayout,
+            squads: baseLayout.squads.map((sq) => {
+              if (sq.id !== squadId) return sq
+              const nextSq: HqSquad = { ...sq }
+              if (rec.color !== undefined) nextSq.color = normalizeSquadColor(rec.color)
+              if (typeof rec.name === 'string') {
+                const cleanedName = rec.name.replace(/\s+/g, ' ').trim().slice(0, 40)
+                if (cleanedName) nextSq.name = cleanedName
+              }
+              if (typeof rec.collapsed === 'boolean') nextSq.collapsed = rec.collapsed
+              return nextSq
+            })
+          }
+        }
+      }
+      const normalized = normalizeLayoutConfig(candidateLayout, knownBots)
       layoutRevision += 1
       savedLayout = normalized
       if (storageApi?.set) {

@@ -4516,4 +4516,113 @@ test('v0.6.1: panel.html enforces crisp SVG squad/card controls, 12-color popove
   assert.equal(client.normalizeClientSquadColor('orange; background:red'), 'cyan')
   assert.equal(client.squadColorCssVars('orange'), '--sq-accent:#fb923c;--sq-bg:rgba(251,146,60,0.10);--sq-bg-strong:rgba(251,146,60,0.24);--sq-border:rgba(251,146,60,0.45);--sq-guide:rgba(251,146,60,0.30)')
   assert.equal(client.squadColorCssVars('javascript:alert(1)'), '--sq-accent:#22d3ee;--sq-bg:rgba(34,211,238,0.10);--sq-bg-strong:rgba(34,211,238,0.24);--sq-border:rgba(34,211,238,0.45);--sq-guide:rgba(34,211,238,0.30)')
+  assert.equal(client.normalizeClientSquadColor('slate'), 'slate')
+  assert.equal(client.squadAccentHex('slate'), '#94a3b8')
+
+  // R1 P1-1, P1-2, and Host/Squad visual hierarchy contracts
+  assert.match(panelHtml, /closest\('#sqColorPopover, \[data-sq-action="color"\], #scanBtn/)
+  assert.match(panelHtml, /function latestSnapshotForMutation\(\)/)
+  assert.match(panelHtml, /kind:\s*'patchSquad'/)
+  assert.match(panelHtml, /\.compute-bay\s*\{[\s\S]*?gap:\s*14px;[\s\S]*?background:\s*#040811;/)
+  assert.match(panelHtml, /\.host-header\s*\{[\s\S]*?linear-gradient\(90deg,\s*var\(--host-bg-strong/)
+  assert.match(panelHtml, /class="host-role-chip"/)
+  assert.match(panelHtml, /\.host-workers\s*\{[\s\S]*?background:\s*rgba\(4,\s*8,\s*16,\s*0\.72\)/)
+})
+
+test('v0.6.1 R1: preserves legacy slate squad color and patchSquad avoids concurrent rename/color overwrite over hq.saveLayout and POST /api/layout', async () => {
+  const bots = ['Alpha Bot', 'Beta Bot']
+  const legacyOut = main.normalizeLayoutConfig(
+    {
+      version: 1,
+      squads: [{ id: 'sq_legacy', name: 'Legacy Slate', color: 'slate', botKeys: bots }],
+      items: [{ kind: 'squad', squadId: 'sq_legacy' }]
+    },
+    bots
+  )
+  assert.equal(legacyOut.squads[0]?.color, 'slate')
+  assert.equal(main.normalizeSquadColor('  SLATE '), 'slate')
+
+  const host = mockHost({
+    storage: {
+      [main.HQ_LAYOUT_STORAGE_KEY]: {
+        version: 1,
+        sfxEnabled: false,
+        squads: [{ id: 'sq_race', name: 'Old Name', color: 'cyan', collapsed: false, botKeys: bots }],
+        items: [{ kind: 'squad', squadId: 'sq_race' }]
+      }
+    },
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  const mockCli: CliRunner = async (args) => {
+    const key = args.slice(0, 3).join(' ')
+    if (key === 'environment list --json') return { environments: [] }
+    if (key === 'bot list --json') {
+      return {
+        bots: [
+          { id: 'b1', name: 'Alpha Bot', agent: 'codex', chats: { count: 1 } },
+          { id: 'b2', name: 'Beta Bot', agent: 'antigravity', chats: { count: 1 } }
+        ]
+      }
+    }
+    return { workers: [], worktrees: [], items: [] }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, async () => null, undefined, undefined, async () => null, noopHubRelay, undefined, { eagerWallServer: true }),
+    deactivate: main.deactivate
+  }
+
+  const worker = await mountWorker(mod, { host })
+  try {
+    await worker.request('hq.getSnapshot')
+    let wall = main.getWallServerState()
+    for (let i = 0; i < 40 && !wall; i++) {
+      await new Promise((r) => setTimeout(r, 15))
+      wall = main.getWallServerState()
+    }
+    assert.ok(wall)
+
+    // 1. Sidebar renames squad via patchSquad
+    const afterRename = await worker.request('hq.saveLayout', {
+      kind: 'patchSquad',
+      squadId: 'sq_race',
+      name: 'Renamed Squad'
+    })
+    assert.equal(afterRename.layout?.squads[0]?.name, 'Renamed Squad')
+    assert.equal(afterRename.layout?.squads[0]?.color, 'cyan')
+
+    // 2. Wallboard sends color patch via POST /api/layout without knowing about rename yet
+    const http = await import('node:http')
+    const baseUrl = `http://127.0.0.1:${wall!.port}`
+    const postRes = await new Promise<{ status: number; json: { layout?: HqLayoutConfig } }>((resolve, reject) => {
+      const body = JSON.stringify({ kind: 'patchSquad', squadId: 'sq_race', color: 'orange' })
+      const req = http.request(
+        `${baseUrl}/api/layout?token=${encodeURIComponent(wall!.token)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+        (res) => {
+          let raw = ''
+          res.on('data', (c) => { raw += String(c) })
+          res.on('end', () => resolve({ status: res.statusCode || 0, json: JSON.parse(raw) }))
+        }
+      )
+      req.on('error', reject)
+      req.write(body)
+      req.end()
+    })
+
+    assert.equal(postRes.status, 200)
+    assert.equal(postRes.json.layout?.squads[0]?.name, 'Renamed Squad', 'patchSquad color must preserve concurrent sidebar rename')
+    assert.equal(postRes.json.layout?.squads[0]?.color, 'orange', 'patchSquad color must update squad color')
+
+    const finalSnap = await worker.request('hq.getSnapshot')
+    assert.equal(finalSnap.layout?.squads[0]?.name, 'Renamed Squad')
+    assert.equal(finalSnap.layout?.squads[0]?.color, 'orange')
+  } finally {
+    await worker.deactivate()
+  }
 })

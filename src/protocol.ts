@@ -122,7 +122,15 @@ export type HqSquadNamedColor =
   | 'lime'
   | 'emerald'
 
-export type HqSquadColor = HqSquadNamedColor | `#${string}`
+export type HqSquadColor = HqSquadNamedColor | 'slate' | `#${string}`
+
+export type HqLayoutPatchInput = {
+  kind: 'patchSquad'
+  squadId: string
+  color?: HqSquadColor | string
+  name?: string
+  collapsed?: boolean
+}
 
 export type HqSquad = {
   id: string
@@ -329,7 +337,7 @@ declare module 'orca' {
   interface PluginRequests {
     'hq.getSnapshot': { output: HqSnapshot }
     'hq.refresh': { output: HqSnapshot }
-    'hq.saveLayout': { input: HqLayoutConfig | Record<string, unknown>; output: HqSnapshot }
+    'hq.saveLayout': { input: HqLayoutConfig | HqLayoutPatchInput | Record<string, unknown>; output: HqSnapshot }
     'hq.resetLayout': { output: HqSnapshot }
     'hq.snoozeNeedsYou': { input: SnoozeNeedsYouInput; output: SnoozeNeedsYouOutput }
     'hq.openWorkspace': { input: { workspaceId: string }; output: { opened: boolean } }
