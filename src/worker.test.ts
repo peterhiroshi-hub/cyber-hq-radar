@@ -4667,6 +4667,12 @@ test('v0.6.2: panel.html rebalances Bot/Host lanes, supports 2-line summaries, u
   )
   assert.match(panelHtml, /ro\.observe\(brainBay\)/)
   assert.match(panelHtml, /ro\.observe\(computeBay\)/)
+
+  // P1-1 & P1-2: non-crushing Ops Feed / Alert Desk rows and wrapping unbroken tokens
+  assert.match(panelHtml, /\.feed-item\s*\{[\s\S]*?flex-shrink:\s*0;/)
+  assert.match(panelHtml, /\.alert-card\s*\{[\s\S]*?flex-shrink:\s*0;/)
+  assert.match(panelHtml, /\.alert-actions\s*\{[\s\S]*?flex-shrink:\s*0;/)
+  assert.match(panelHtml, /\.alert-title\s*\{[\s\S]*?overflow-wrap:\s*anywhere;\s*word-break:\s*break-word;/)
 })
 
 test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, unbroken STALLED pill, and zero right-edge clipping at 320px, 1175px, 1180px, and 1920px', async () => {
@@ -4704,7 +4710,9 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
   }
 
   const browserBin = await findBrowserBinary()
-  assert.ok(browserBin, 'Headless Chromium/Chrome binary is required for v0.6.2 CDP layout verification')
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.6.2 CDP layout verification')
+  }
 
   const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
   const now = Date.now()
@@ -4937,37 +4945,46 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       },
       {
         id: 'w6',
-        title: 'gpu-shader-bake',
+        title: 'feat/restoreArchivedPageInteractionsDuringNestedWorkspaceTransitions',
         host: 'gpu-box',
         bot: 'Alpha Delivery',
         squad: 'alpha',
         state: 'working',
-        stalled: false,
+        stalled: true,
         progressPct: 60,
         agent: 'codex',
-        branch: 'gpu-shader-bake',
-        sessionTitle: 'Bake GPU ambient lighting passes on RTX 4090',
+        branch: 'feat/restoreArchivedPageInteractionsDuringNestedWorkspaceTransitions',
+        sessionTitle: 'Restore archived page interactions during nested workspace transitions',
         dispatchId: 'disp-6',
         workspaceId: 'ws-6',
         workspacePath: '/work/gpu-shader-bake',
-        lastActivityAt: now - 30_000
+        lastActivityAt: now - 65 * 60_000
       }
     ],
-    needsYou: [
-      {
-        id: 'ny-42',
-        kind: 'item',
-        number: 42,
-        bot: 'Alpha Delivery',
-        host: 'local',
-        title: 'Approve camera keyframe export preset',
-        question: 'Approve camera keyframe export preset?',
-        replyCount: 2,
-        updatedAt: now - 180_000
-      }
-    ],
+    needsYou: Array.from({ length: 20 }, (_, idx) => ({
+      id: `ny-${idx + 1}`,
+      kind: 'item',
+      number: 40 + idx,
+      bot: idx % 2 === 0 ? 'Alpha Delivery' : 'Orion Copilot',
+      host: 'local',
+      title: `Approve synthetic preset #${40 + idx}`,
+      question: `Approve synthetic camera keyframe preset #${40 + idx} for feat/restoreArchivedPageInteractionsDuringNestedWorkspaceTransitions?`,
+      replyCount: 2,
+      updatedAt: now - (idx + 1) * 60_000
+    })),
     events: [{ ts: now, kind: 'system', message: 'HEADLESS CDP GEOMETRY VERIFICATION ACTIVE' }],
-    opsFeed: [{ id: 'f1', ts: now, severity: 'warn', category: 'worker', message: 'DEV-HOST-M1: feat-3d-code-shots-world-camera STALLED 50m', host: 'local', bot: 'Orion Copilot', workerId: 'w1' }],
+    opsFeed: Array.from({ length: 60 }, (_, idx) => ({
+      id: `f-${idx + 1}`,
+      ts: now - idx * 15_000,
+      severity: idx % 4 === 0 ? 'warn' : idx % 3 === 0 ? 'ok' : 'info',
+      category: 'worker',
+      message: idx === 0
+        ? 'GPU-NODE-01: feat/restoreArchivedPageInteractionsDuringNestedWorkspaceTransitions STALLED 65m'
+        : `DEV-HOST-M1: worker transition #${idx + 1} completed cleanly`,
+      host: idx === 0 ? 'gpu-box' : 'local',
+      bot: 'Orion Copilot',
+      workerId: idx === 0 ? 'w6' : 'w1'
+    })),
     layout: {
       version: 1,
       sfxEnabled: false,
@@ -5009,6 +5026,9 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       '--no-sandbox',
       '--disable-gpu',
       '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-crash-reporter',
       '--remote-debugging-port=0',
       `--user-data-dir=${userDataDir}`,
       'about:blank'
@@ -5020,7 +5040,7 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
     const wsUrl = await new Promise<string>((resolve, reject) => {
       let buf = ''
       const timer = setTimeout(() => reject(new Error(`Timed out waiting for DevTools WebSocket URL. Output: ${buf}`)), 10_000)
-      const onData = (chunk: Buffer | string) => {
+      const onData = (chunk: Uint8Array | string) => {
         buf += String(chunk)
         const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/)
         if (m?.[1]) {
@@ -5030,7 +5050,7 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       }
       chromeProc.stderr.on('data', onData)
       chromeProc.stdout.on('data', onData)
-      chromeProc.on('exit', (code) => {
+      chromeProc.on('exit', (code: number | null) => {
         clearTimeout(timer)
         reject(new Error(`Chrome exited early (${code}): ${buf}`))
       })
@@ -5192,7 +5212,81 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
             };
           })()`
         })
-        return (evalRes.result as { value: Record<string, unknown> }).value as {
+        const evalTabsRes = await cdp('Runtime.evaluate', {
+          returnByValue: true,
+          expression: `(() => {
+            const feedTab = document.querySelector('[data-cmd-tab="feed"]');
+            const alertTab = document.querySelector('[data-cmd-tab="alerts"]');
+            const jobsTab = document.querySelector('[data-cmd-tab="jobs"]');
+
+            feedTab.click();
+            const feedList = document.getElementById('opsFeedView');
+            const feedItems = [...feedList.querySelectorAll('.feed-item')];
+            const minFeedHeight = feedItems.reduce((m, el) => Math.min(m, el.getBoundingClientRect().height), Infinity);
+            const feedOverflowErrors = [];
+            if (feedList.scrollWidth > feedList.clientWidth + 1) {
+              feedOverflowErrors.push('opsFeedView scrollWidth(' + feedList.scrollWidth + ') > clientWidth(' + feedList.clientWidth + ')');
+            }
+            for (const el of feedList.querySelectorAll('.feed-item, .feed-msg')) {
+              if (el.scrollWidth > el.clientWidth + 1) {
+                feedOverflowErrors.push(el.className + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+              }
+            }
+            const feedScrollable = feedList.scrollHeight > feedList.clientHeight;
+
+            alertTab.click();
+            const alertList = document.getElementById('alertDeskView');
+            const alertCards = [...alertList.querySelectorAll('.alert-card')];
+            const alertOverflowErrors = [];
+            if (alertList.scrollWidth > alertList.clientWidth + 1) {
+              alertOverflowErrors.push('alertDeskView scrollWidth(' + alertList.scrollWidth + ') > clientWidth(' + alertList.clientWidth + ')');
+            }
+            for (const el of alertList.querySelectorAll('.alert-card, .alert-title, .alert-top, .alert-sub')) {
+              if (el.scrollWidth > el.clientWidth + 1) {
+                alertOverflowErrors.push(el.className + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
+              }
+              const card = el.closest('.alert-card');
+              if (card && el.getBoundingClientRect().right > card.getBoundingClientRect().right + 1) {
+                alertOverflowErrors.push(el.className + ' right > card.right');
+              }
+            }
+            const alertButtons = [...alertList.querySelectorAll('.alert-btn')];
+            const crushedButtons = [];
+            for (const btn of alertButtons) {
+              const r = btn.getBoundingClientRect();
+              const cardR = btn.closest('.alert-card').getBoundingClientRect();
+              if (r.height < 20 || r.width < 20) crushedButtons.push(btn.textContent + ' size=' + r.width + 'x' + r.height);
+              if (r.bottom > cardR.bottom + 1 || r.right > cardR.right + 1) crushedButtons.push(btn.textContent + ' clipped in card');
+            }
+            const alertScrollable = alertList.scrollHeight > alertList.clientHeight;
+
+            jobsTab.click();
+            return {
+              feedCount: feedItems.length,
+              minFeedHeight,
+              feedScrollable,
+              feedOverflowErrors,
+              alertCount: alertCards.length,
+              alertButtonCount: alertButtons.length,
+              crushedButtons,
+              alertScrollable,
+              alertOverflowErrors
+            };
+          })()`
+        })
+        const tabs = (evalTabsRes.result as { value: Record<string, unknown> }).value as {
+          feedCount: number
+          minFeedHeight: number
+          feedScrollable: boolean
+          feedOverflowErrors: string[]
+          alertCount: number
+          alertButtonCount: number
+          crushedButtons: string[]
+          alertScrollable: boolean
+          alertOverflowErrors: string[]
+        }
+
+        const jobs = (evalRes.result as { value: Record<string, unknown> }).value as {
           innerWidth: number
           docScrollWidth: number
           gridWidth: number
@@ -5210,6 +5304,20 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
           overflowErrors: string[]
           slotOverlaps: string[]
         }
+        return { ...jobs, tabs }
+      }
+
+      const assertTabsHealthy = (m: Awaited<ReturnType<typeof inspectViewport>>, label: string) => {
+        assert.equal(m.tabs.feedCount, 60, `${label}: expected 60 Ops Feed rows`)
+        assert.ok(m.tabs.minFeedHeight >= 20, `${label}: Ops Feed row height=${m.tabs.minFeedHeight} must be >= 20px (not crushed)`)
+        assert.equal(m.tabs.feedScrollable, true, `${label}: Ops Feed container must scroll`)
+        assert.deepEqual(m.tabs.feedOverflowErrors, [], `${label}: Ops Feed zero horizontal overflow`)
+
+        assert.ok(m.tabs.alertCount >= 22, `${label}: expected >= 22 Alert Desk cards (got ${m.tabs.alertCount})`)
+        assert.ok(m.tabs.alertButtonCount >= 62, `${label}: expected all Jump/Inspect/Snooze buttons rendered`)
+        assert.deepEqual(m.tabs.crushedButtons, [], `${label}: Alert Desk buttons must not be crushed or clipped`)
+        assert.equal(m.tabs.alertScrollable, true, `${label}: Alert Desk container must scroll`)
+        assert.deepEqual(m.tabs.alertOverflowErrors, [], `${label}: Alert Desk zero horizontal overflow / wrapping`)
       }
 
       // 1. 1920px Desktop (normal mode + wall-mode)
@@ -5225,6 +5333,7 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
         assert.deepEqual(m1920.overflowErrors, [], `1920px (wall=${isWall}) overflowErrors`)
         assert.deepEqual(m1920.slotOverlaps, [], `1920px (wall=${isWall}) slotOverlaps`)
         assert.deepEqual(m1920.tallPills, [], `1920px (wall=${isWall}) tallPills`)
+        if (!isWall) assertTabsHealthy(m1920, '1920px')
       }
 
       // 2. 1175px & 1180px Wide Orca Panel
@@ -5236,24 +5345,30 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
         assert.ok(mMed.commandRect.left >= mMed.meshRect.right - 1, `${w}px commandBay must not overlap mesh`)
         assert.equal(mMed.botTaskClamp, '2', `${w}px .bot-task must have -webkit-line-clamp: 2`)
         assert.ok(mMed.botTaskHeight > mMed.botTaskLineHeight * 1.4, `${w}px long bot summary must wrap to 2 lines (h=${mMed.botTaskHeight}, lh=${mMed.botTaskLineHeight})`)
-        assert.equal(mMed.stallPills.length, 1)
-        assert.equal(mMed.stallPills[0]?.rects, 1, `${w}px STALLED 50m pill must render on 1 single line`)
-        assert.ok((mMed.stallPills[0]?.height || 0) <= 24, `${w}px STALLED 50m pill height <= 24`)
+        assert.equal(mMed.stallPills.length, 2)
+        for (const sp of mMed.stallPills) {
+          assert.equal(sp.rects, 1, `${w}px STALLED pill (${sp.text}) must render on 1 single line`)
+          assert.ok(sp.height <= 24, `${w}px STALLED pill (${sp.text}) height <= 24`)
+        }
         assert.deepEqual(mMed.tallPills, [], `${w}px no badge/pill may wrap`)
         assert.deepEqual(mMed.overflowErrors, [], `${w}px zero right-edge clipping`)
         assert.deepEqual(mMed.slotOverlaps, [], `${w}px zero worker slot element overlap`)
+        assertTabsHealthy(mMed, `${w}px`)
       }
 
       // 3. 320px Narrow Orca Sidebar
       const m320 = await inspectViewport(320, 720, false)
       assert.ok(m320.gridScrollWidth <= m320.gridWidth + 1, `320px gridScrollWidth(${m320.gridScrollWidth}) <= gridWidth(${m320.gridWidth})`)
       assert.ok(m320.docScrollWidth <= m320.innerWidth + 1, `320px docScrollWidth(${m320.docScrollWidth}) <= innerWidth(${m320.innerWidth})`)
-      assert.equal(m320.stallPills.length, 1)
-      assert.equal(m320.stallPills[0]?.rects, 1, '320px STALLED 50m pill must render on 1 single line')
-      assert.ok((m320.stallPills[0]?.height || 0) <= 24, '320px STALLED 50m pill height <= 24')
+      assert.equal(m320.stallPills.length, 2)
+      for (const sp of m320.stallPills) {
+        assert.equal(sp.rects, 1, `320px STALLED pill (${sp.text}) must render on 1 single line`)
+        assert.ok(sp.height <= 24, `320px STALLED pill (${sp.text}) height <= 24`)
+      }
       assert.deepEqual(m320.tallPills, [], '320px no badge/pill may wrap')
       assert.deepEqual(m320.overflowErrors, [], '320px zero right-edge clipping')
       assert.deepEqual(m320.slotOverlaps, [], '320px zero worker slot element overlap')
+      assertTabsHealthy(m320, '320px')
     } finally {
       ws.close()
     }

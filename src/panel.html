@@ -774,10 +774,13 @@
     font-size: 8.2px;
     line-height: 1.35;
     color: #93c4e8;
+    min-width: 0;
+    max-width: 100%;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    overflow-wrap: anywhere;
     word-break: break-word;
   }
   .bot-task.live { color: #ff8bc0; }
@@ -1133,10 +1136,12 @@
   .ws-task {
     margin-top: 2px;
     font-family: var(--mono); font-size: 8px; line-height: 1.35; color: #b8d3ee;
+    min-width: 0; max-width: 100%;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    overflow-wrap: anywhere;
     word-break: break-word;
   }
 
@@ -1289,9 +1294,13 @@
     font-weight: 800;
     color: var(--cyan);
     letter-spacing: 0.04em;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    overflow-wrap: anywhere;
     text-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
   }
   .si-close {
@@ -1872,16 +1881,17 @@
   }
   .cmd-tab.alert-tab .cmd-cnt.hot { background: var(--amber); color: #081220; }
 
-  .cmd-view { display: none; flex-direction: column; gap: 5px; min-width: 0; }
+  .cmd-view { display: none; flex-direction: column; gap: 5px; min-width: 0; min-height: 0; }
   .cmd-view.active { display: flex; }
 
   .ops-feed-list, .alert-desk-list {
-    display: flex; flex-direction: column; gap: 4px; max-height: 68vh; overflow-y: auto; min-width: 0;
+    display: flex; flex-direction: column; gap: 4px; max-height: 68vh; min-height: 0;
+    overflow-y: auto; overflow-x: hidden; padding-right: 2px; min-width: 0;
   }
   body.wall-mode .ops-feed-list, body.wall-mode .alert-desk-list { max-height: 80vh; }
   .feed-item {
-    display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 5px;
-    min-width: 0; max-width: 100%; overflow: hidden;
+    display: flex; align-items: flex-start; gap: 6px; padding: 5px 7px; border-radius: 5px;
+    flex-shrink: 0; min-width: 0; max-width: 100%; overflow: hidden;
     background: rgba(7, 15, 32, 0.92); border: 1px solid rgba(0, 240, 255, 0.18);
     font-family: var(--mono); font-size: 8.4px; cursor: pointer; transition: border-color 0.14s;
   }
@@ -1894,26 +1904,45 @@
   .feed-sev.warn { color: #081220; background: var(--amber); }
   .feed-sev.crit { color: #fff; background: var(--magenta); }
   .feed-ts { color: var(--muted); flex-shrink: 0; font-size: 7.8px; white-space: nowrap; }
-  .feed-msg { color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed-msg {
+    color: var(--text); flex: 1; min-width: 0; max-width: 100%; line-height: 1.35;
+    overflow-wrap: anywhere; word-break: break-word;
+  }
 
   .alert-card {
     display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 6px;
-    min-width: 0; max-width: 100%; overflow: hidden;
+    flex-shrink: 0; min-width: 0; max-width: 100%; overflow: hidden;
+    overflow-wrap: anywhere; word-break: break-word;
     background: rgba(10, 18, 36, 0.95); border: 1px solid rgba(255, 184, 0, 0.48);
     border-left: 3px solid var(--amber); font-family: var(--mono);
   }
   .alert-card.crit { border-color: rgba(255, 42, 133, 0.72); border-left-color: var(--magenta); }
-  .alert-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; min-width: 0; font-size: 8.6px; font-weight: 800; }
+  .alert-top {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 4px 6px;
+    flex-wrap: wrap; flex-shrink: 0; min-width: 0; max-width: 100%; font-size: 8.6px; font-weight: 800;
+  }
+  .alert-title {
+    min-width: 0; max-width: 100%; flex: 1 1 160px;
+    overflow-wrap: anywhere; word-break: break-word; line-height: 1.3;
+  }
+  .alert-meta-grp {
+    display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; flex-shrink: 0; max-width: 100%;
+  }
   .alert-wait { color: #ffd975; font-size: 7.6px; white-space: nowrap; flex-shrink: 0; }
   .alert-sq-tag {
     font-size: 7.2px; padding: 0.5px 4px; border-radius: 3px; white-space: nowrap; flex-shrink: 0;
     border: 1px solid rgba(0, 240, 255, 0.4); color: var(--cyan); background: rgba(0, 240, 255, 0.08);
   }
-  .alert-sub { font-size: 8.2px; color: #d8ecff; line-height: 1.35; word-break: break-word; }
-  .alert-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .alert-sub {
+    font-size: 8.2px; color: #d8ecff; line-height: 1.35; flex-shrink: 0;
+    min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word;
+  }
+  .alert-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex-shrink: 0; min-width: 0; max-width: 100%; }
   .alert-btn {
-    font-family: var(--mono); font-size: 7.5px; font-weight: 800; padding: 2px 6px; border-radius: 3px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; min-height: 20px;
+    font-family: var(--mono); font-size: 7.8px; font-weight: 800; padding: 3px 7px; border-radius: 3px; cursor: pointer;
     border: 1px solid rgba(0, 240, 255, 0.42); background: rgba(0, 240, 255, 0.10); color: var(--cyan);
+    white-space: nowrap; flex-shrink: 0;
   }
   .alert-btn:hover { background: rgba(0, 240, 255, 0.24); }
   .alert-btn.amber { color: #ffe38e; border-color: rgba(255, 184, 0, 0.65); background: rgba(255, 184, 0, 0.14); }
@@ -3407,8 +3436,8 @@
           'data-chat-ws="' + escapeHtml(ny.chatWorkspaceId || '') + '" data-term="' + escapeHtml(ny.terminalId || '') + '" ' +
           'data-num="' + escapeHtml(ny.number != null ? String(ny.number) : '') + '" data-kind="' + escapeHtml(ny.kind || 'item') + '">' +
           '<div class="alert-top">' +
-            '<span>' + escapeHtml((ny.kind === 'permission' ? '[PERM] ' : (ny.number != null ? '#' + ny.number + ' ' : '')) + ny.bot) + ' @' + escapeHtml(hostShort(ny.host)) + '</span>' +
-            '<span>' + (sqLabel ? '<span class="alert-sq-tag">' + escapeHtml(sqLabel) + '</span> ' : '') + '<span class="alert-wait"' + (ny.updatedAt ? (' data-elapsed-ts="' + Number(ny.updatedAt) + '" data-elapsed-prefix="WAIT "') : '') + '>' + escapeHtml(waitTxt) + '</span></span>' +
+            '<span class="alert-title">' + escapeHtml((ny.kind === 'permission' ? '[PERM] ' : (ny.number != null ? '#' + ny.number + ' ' : '')) + ny.bot) + ' @' + escapeHtml(hostShort(ny.host)) + '</span>' +
+            '<span class="alert-meta-grp">' + (sqLabel ? '<span class="alert-sq-tag">' + escapeHtml(sqLabel) + '</span>' : '') + '<span class="alert-wait"' + (ny.updatedAt ? (' data-elapsed-ts="' + Number(ny.updatedAt) + '" data-elapsed-prefix="WAIT "') : '') + '>' + escapeHtml(waitTxt) + '</span></span>' +
           '</div>' +
           '<div class="alert-sub">' + escapeHtml(ny.question || ny.title) + '</div>' +
           '<div class="alert-actions">' +
@@ -3427,7 +3456,7 @@
       cards.push(
         '<div class="alert-card' + (isFail ? ' crit' : '') + '" data-ad-worker="' + escapeHtml(w.id) + '">' +
           '<div class="alert-top">' +
-            '<span>' + (isFail ? 'FAILED JOB' : 'STALLED JOB') + ' · ' + escapeHtml(w.title) + '</span>' +
+            '<span class="alert-title">' + (isFail ? 'FAILED JOB' : 'STALLED JOB') + ' · ' + escapeHtml(w.title) + '</span>' +
             '<span class="alert-wait">@' + escapeHtml(hostShort(w.host)) + (w.lastActivityAt ? (' · <span data-elapsed-ts="' + Number(w.lastActivityAt) + '" data-elapsed-prefix="">' + fmtDurationShort(Date.now() - w.lastActivityAt) + '</span>') : '') + '</span>' +
           '</div>' +
           '<div class="alert-sub">' + escapeHtml(w.sessionTitle || w.workspacePath || 'Worker alert') + '</div>' +
@@ -3447,7 +3476,7 @@
       cards.push(
         '<div class="alert-card' + (isCrit ? ' crit' : '') + '">' +
           '<div class="alert-top">' +
-            '<span>' + (!h.online ? 'HOST OFFLINE' : 'HOST SATURATION') + ' · ' + escapeHtml(h.label) + '</span>' +
+            '<span class="alert-title">' + (!h.online ? 'HOST OFFLINE' : 'HOST SATURATION') + ' · ' + escapeHtml(h.label) + '</span>' +
             '<span class="alert-wait">' + (!h.online ? (h.offlineSince ? ('<span data-elapsed-ts="' + Number(h.offlineSince) + '" data-elapsed-prefix="">' + fmtDurationShort(Date.now() - h.offlineSince) + '</span>') : 'DISCONNECTED') : (sat.k + ' ' + sat.v + '%')) + '</span>' +
           '</div>' +
           '<div class="alert-sub">' + escapeHtml(h.specs || h.endpoint) + '</div>' +

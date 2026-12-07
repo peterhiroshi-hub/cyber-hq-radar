@@ -4,6 +4,20 @@ declare module 'node:child_process' {
     maxBuffer?: number
     env?: Record<string, string | undefined>
   }
+  export interface ChildProcessStream {
+    on(event: 'data', listener: (chunk: Uint8Array | string) => void): void
+  }
+  export interface ChildProcess {
+    stdout: ChildProcessStream
+    stderr: ChildProcessStream
+    on(event: 'exit', listener: (code: number | null) => void): void
+    kill(signal?: string): boolean
+  }
+  export interface SpawnOptions {
+    stdio?: unknown[]
+    env?: Record<string, string | undefined>
+  }
+  export function spawn(file: string, args?: readonly string[], options?: SpawnOptions): ChildProcess
   export function execFile(
     file: string,
     args?: readonly string[] | null,
@@ -28,6 +42,7 @@ declare module 'node:os' {
   export function loadavg(): number[]
   export function cpus(): { model: string }[]
   export function homedir(): string
+  export function tmpdir(): string
   export function hostname(): string
   export function platform(): string
   export function networkInterfaces(): Record<
@@ -52,6 +67,9 @@ declare module 'node:fs/promises' {
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function chmod(path: string, mode: number): Promise<void>
   export function access(path: string): Promise<void>
+  export function readdir(path: string): Promise<string[]>
+  export function mkdtemp(prefix: string): Promise<string>
+  export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
 }
 
 declare module 'node:crypto' {
@@ -106,8 +124,12 @@ declare module 'node:https' {
 
 declare const __dirname: string | undefined
 
+interface Buffer extends Uint8Array {
+  toString(encoding?: string): string
+}
+
 declare const Buffer: {
-  from(input: string, encoding: 'base64' | 'utf8' | 'hex'): Uint8Array & { length: number; toString(encoding?: string): string }
-  alloc(size: number, fill?: number): Uint8Array & { length: number; toString(encoding?: string): string }
+  from(input: string, encoding: 'base64' | 'utf8' | 'hex'): Buffer
+  alloc(size: number, fill?: number): Buffer
   byteLength(input: string, encoding?: 'utf8'): number
 }
