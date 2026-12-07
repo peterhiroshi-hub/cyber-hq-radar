@@ -6197,10 +6197,10 @@
   scanBtn.addEventListener('click', async () => {
     scanBtn.textContent = '...';
     try {
-      snap = await apiRequest('hq.refresh');
+      const next = await apiRequest('hq.refresh');
       if (wallMode) setWallDisconnected(false);
-      renderDom(snap);
-      showToast('✓ RADAR SWEEP COMPLETE');
+      applyIncomingSnapshot(next);
+      showToast(isInteractionLocked() ? '✓ RADAR SWEEP QUEUED' : '✓ RADAR SWEEP COMPLETE');
     } catch {
       if (wallMode) setWallDisconnected(true);
       showToast(wallErrToast('! Radar sweep failed'));

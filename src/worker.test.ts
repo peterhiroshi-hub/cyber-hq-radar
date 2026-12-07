@@ -4055,7 +4055,7 @@ test('diffSnapshotOpsFeed avoids startup boot flood and tracks genuine job, bot,
   assert.equal(main.isWorkerStalled('succeeded', 1000, 1000 + main.STALL_THRESHOLD_MS + 1), false)
 })
 
-test('verifies v0.6.0 panel.html script syntax, SpringBoard flat squads, conditional progress, and zero native dialogs/view.tasks', async () => {
+test('verifies v0.6.0 panel.html script syntax, SpringBoard flat squads, conditional progress, and zero native dialogs or legacy task view', async () => {
   const fs = await import('node:fs/promises')
   const { fileURLToPath } = await import('node:url')
   const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url).href)
@@ -4090,13 +4090,32 @@ test('verifies v0.6.0 panel.html script syntax, SpringBoard flat squads, conditi
   assert.match(panelHtml, /refreshElapsedLabels/)
   assert.match(panelHtml, /data-elapsed-ts/)
   assert.match(panelHtml, /@media \(max-width: 760px\)/)
+  assert.match(panelHtml, /scanBtn\.addEventListener\('click'[\s\S]*?applyIncomingSnapshot\(next\)/)
 })
 
-test('P1-1: mid-flight refreshAndBroadcast never overwrites concurrent hq.saveLayout', async () => {
+test('P1-1: mid-flight refreshAndBroadcast and delayed statusBar publish never overwrite concurrent hq.saveLayout', async () => {
+  let statusGate: Promise<void> | null = null
+  let releaseStatusGate: (() => void) | null = null
+  let statusWaiters = 0
+  const armStatusGate = () => {
+    statusGate = new Promise<void>((resolve) => {
+      releaseStatusGate = resolve
+    })
+  }
+
   const host = mockHost({
     results: {
       'settings.get': { settings: {} },
-      'workspace.list': { workspaces: [], truncated: false }
+      'workspace.list': { workspaces: [], truncated: false },
+      'statusBar.update': async () => {
+        if (statusGate) {
+          const g = statusGate
+          statusGate = null
+          statusWaiters += 1
+          await g
+        }
+        return { ok: true }
+      }
     }
   })
 
@@ -4143,49 +4162,80 @@ test('P1-1: mid-flight refreshAndBroadcast never overwrites concurrent hq.saveLa
   }
 
   const worker = await mountWorker(mod, { host })
-  const baseSnap = await worker.request('hq.getSnapshot')
-  assert.equal(baseSnap.layout?.squads.length, 0)
+  try {
+    const baseSnap = await worker.request('hq.getSnapshot')
+    assert.equal(baseSnap.layout?.squads.length, 0)
 
-  // Start a slow in-flight sweep before saving a new Squad
-  armSweepGate()
-  const inflightRefresh = worker.request('hq.refresh')
-  await new Promise((r) => setTimeout(r, 20))
+    // Phase A: Start a slow in-flight collect sweep before saving a new Squad
+    armSweepGate()
+    const inflightRefresh = worker.request('hq.refresh')
+    await new Promise((r) => setTimeout(r, 20))
 
-  // Concurrently save a Squad layout while refreshAndBroadcast is mid-flight
-  const savedSnap = await worker.request('hq.saveLayout', {
-    version: 1,
-    items: [{ kind: 'squad', squadId: 'sq_concurrent' }],
-    squads: [
-      { id: 'sq_concurrent', name: 'Strike Team', color: 'emerald', collapsed: false, botKeys: ['Alpha Bot', 'Beta Bot'] }
-    ],
-    sfxEnabled: false
-  })
-  assert.equal(savedSnap.layout?.squads.length, 1)
-  assert.equal(savedSnap.layout?.squads[0]?.name, 'Strike Team')
+    const savedSnap = await worker.request('hq.saveLayout', {
+      version: 1,
+      items: [{ kind: 'squad', squadId: 'sq_concurrent' }],
+      squads: [
+        { id: 'sq_concurrent', name: 'Strike Team', color: 'emerald', collapsed: false, botKeys: ['Alpha Bot', 'Beta Bot'] }
+      ],
+      sfxEnabled: false
+    })
+    assert.equal(savedSnap.layout?.squads.length, 1)
+    assert.equal(savedSnap.layout?.squads[0]?.name, 'Strike Team')
 
-  // Unblock the stale sweep and verify it rebases onto Strike Team
-  ;(releaseSweep as (() => void) | null)?.()
-  const finishedRefresh = await inflightRefresh
-  assert.equal(finishedRefresh.layout?.squads.length, 1)
-  assert.equal(finishedRefresh.layout?.squads[0]?.name, 'Strike Team')
+    ;(releaseSweep as (() => void) | null)?.()
+    const finishedRefresh = await inflightRefresh
+    assert.equal(finishedRefresh.layout?.squads.length, 1)
+    assert.equal(finishedRefresh.layout?.squads[0]?.name, 'Strike Team')
 
-  const afterSnap = await worker.request('hq.getSnapshot')
-  assert.equal(afterSnap.layout?.squads.length, 1)
-  assert.deepEqual(afterSnap.layout?.squads[0]?.botKeys, ['Alpha Bot', 'Beta Bot'])
+    // Phase B: Post-await publication race — saveLayout completes DURING await statusBar.update
+    armStatusGate()
+    const delayedPublishRefresh = worker.request('hq.refresh')
+    for (let i = 0; i < 40 && statusWaiters === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    assert.equal(statusWaiters, 1, 'Expected refreshAndBroadcast to be awaiting statusBar.update')
 
-  const postedList = (worker as unknown as { posted?: Array<{ event: string; payload?: { layout?: { squads?: Array<{ name: string }> } } }> }).posted || []
-  const hqBroadcasts = postedList.filter((p) => p.event === 'hq.snapshot')
-  assert.ok(hqBroadcasts.length >= 2)
-  assert.equal(hqBroadcasts[hqBroadcasts.length - 1]?.payload?.layout?.squads?.[0]?.name, 'Strike Team')
+    const savedDuringPublish = await worker.request('hq.saveLayout', {
+      version: 1,
+      items: [{ kind: 'squad', squadId: 'sq_post_await' }],
+      squads: [
+        { id: 'sq_post_await', name: 'Post-Await Squad', color: 'amber', collapsed: false, botKeys: ['Alpha Bot', 'Beta Bot'] }
+      ],
+      sfxEnabled: false
+    })
+    assert.equal(savedDuringPublish.layout?.squads[0]?.name, 'Post-Await Squad')
 
-  await worker.deactivate()
+    ;(releaseStatusGate as (() => void) | null)?.()
+    const postAwaitFinished = await delayedPublishRefresh
+    assert.equal(postAwaitFinished.layout?.squads[0]?.name, 'Post-Await Squad')
+
+    const afterSnap = await worker.request('hq.getSnapshot')
+    assert.equal(afterSnap.layout?.squads.length, 1)
+    assert.equal(afterSnap.layout?.squads[0]?.name, 'Post-Await Squad')
+    assert.deepEqual(afterSnap.layout?.squads[0]?.botKeys, ['Alpha Bot', 'Beta Bot'])
+
+    // Verify real Orca TestWorker.posts broadcast sequence (never original -> saved -> original)
+    const hqBroadcasts = worker.posts.filter((p) => p.event === 'hq.snapshot')
+    const seqNames = hqBroadcasts.map((p) => {
+      const payload = p.payload as { layout?: { squads?: Array<{ name?: string }> } } | undefined
+      return payload?.layout?.squads?.[0]?.name ?? null
+    })
+    assert.deepEqual(seqNames, [null, 'Strike Team', 'Strike Team', 'Post-Await Squad', 'Post-Await Squad'])
+  } finally {
+    await worker.deactivate()
+  }
 })
 
-test('P1-3: extractProgressPercentage rejects qualified metric/quality prose while preserving explicit progress', () => {
+test('P1-3: extractProgressPercentage rejects qualified metric/quality prose while preserving explicit progress and hardware-prefixed tasks', () => {
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU: around 95%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU is about 95%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'pass rate is around 98%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'Disk usage reached 92%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU load ~88%, memory at 74%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'coverage: 99%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'GPU migration is about 70% done' }).progressPct, 70)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'Disk cleanup progress: 65%' }).progressPct, 65)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'RAM optimization 80% complete' }).progressPct, 80)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'Overall progress is about 85%' }).progressPct, 85)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU is high, overall progress: 60%' }).progressPct, 60)
   assert.equal(main.extractProgressPercentage({ comment: 'Step 3 of 4 complete (75%)' }).progressPct, 75)

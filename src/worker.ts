@@ -1076,9 +1076,10 @@ const PROGRESS_NOISE_RE_LIST: RegExp[] = [
   /\b(?:RO|READ[- ]?ONLY|readonly)\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?/gi,
   /\d+(?:\.\d+)?\s*%\s*\u53ea\u8bfb/g,
   /\u53ea\u8bfb\s*\d+(?:\.\d+)?\s*%/g,
-  // Qualified metric/quality/SLA prose clauses (e.g. "CPU is about 95%", "pass rate is around 98%", "Disk usage reached 92%")
-  /\b(?:cpu|ram|mem(?:ory)?|disk|gpu|vram|load|temp(?:erature)?|coverage|cov|pass\s*rate|hit\s*rate|success\s*rate|error\s*rate|failure\s*rate|uptime|sla|latency|battery|usage|util(?:ization)?|accuracy|confidence|threshold|limit)\b(?:(?!\b(?:progress|overall|complete(?:d)?|completion)\b)[^.!?\n;:%,]){0,48}-?\d{1,3}(?:\.\d+)?\s*%\)?/gi,
-  /\b(?:CPU|RAM|MEM|MEMORY|DISK|GPU|VRAM|LOAD|TEMP|TEMPERATURE|COVERAGE|COV|PASS\s+RATE|HIT\s+RATE|UPTIME|SUCCESS\s+RATE|ERROR\s+RATE|FAILURE\s+RATE|BATTERY|UTIL(?:IZATION)?|USAGE|THRESHOLD|LIMIT|ACCURACY|CONFIDENCE|DISCOUNT|TAX|FEE)\b(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+)*(?:-?\d+(?:\.\d+)?)\s*%\)?/gi,
+  // Pure telemetry / rate / quality metric clauses (e.g. "pass rate is around 98%", "coverage: 99%", "Disk usage reached 92%")
+  /\b(?:coverage|cov|pass\s*rate|hit\s*rate|success\s*rate|error\s*rate|failure\s*rate|uptime|sla|latency|usage|util(?:ization)?|accuracy|confidence|threshold|limit|discount|tax|fee)\b(?:(?!\b(?:progress|overall|complete(?:d)?|completion)\b)[^.!?\n;,]){0,48}?-?\d{1,3}(?:\.\d+)?\s*%\)?/gi,
+  // Hardware/resource nouns ONLY when directly tied to a reading via separator, copula, approximation, or number (NOT task descriptions like "GPU migration is about 70% done" or "Disk cleanup progress: 65%")
+  /\b(?:cpu|ram|mem(?:ory)?|disk|gpu|vram|load|temp(?:erature)?|battery)\b(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+(?:is|was|are|at|reached|hit)\s+|\s+)(?:(?:is|was|at|to|of|around|about|approx\.?|roughly|nearly|almost|over|under|~)\s+){0,3}(?:-?\d{1,3}(?:\.\d+)?)\s*%\)?/gi,
   /(?:-?\d+(?:\.\d+)?)\s*%\s*(?:CPU|RAM|MEM|MEMORY|DISK|GPU|VRAM|LOAD|TEMP|TEMPERATURE|COVERAGE|COV|PASS\s+RATE|HIT\s+RATE|UPTIME|SUCCESS\s+RATE|ERROR\s+RATE|FAILURE\s+RATE|BATTERY|UTIL(?:IZATION)?|USAGE|THRESHOLD|LIMIT|ACCURACY|CONFIDENCE|DISCOUNT|TAX|FEE|PASS)\b/gi
 ]
 
@@ -3480,55 +3481,42 @@ export default function activate(
         folderWorkspaceByTitle.clear()
         for (const [k, v] of nextFolderWorkspaceByTitle.entries()) folderWorkspaceByTitle.set(k, v)
 
-        // Re-apply newest snoozes if a snooze happened while collectHqSnapshot was in-flight
-        const postSnoozes = pruneSnoozes()
-        if (Object.keys(postSnoozes).length > 0 && Array.isArray(snap.needsYou)) {
-          const filteredNy = snap.needsYou.filter((ny) => {
-            const altKey = `${ny.host}:${ny.kind}:${ny.number ?? ny.id}`
-            const u1 = postSnoozes[ny.id]
-            const u2 = postSnoozes[altKey]
-            const nowCheck = Date.now()
-            return !(typeof u1 === 'number' && u1 > nowCheck) && !(typeof u2 === 'number' && u2 > nowCheck)
-          })
-          if (filteredNy.length !== snap.needsYou.length) {
-            snap.needsYou = filteredNy
-            snap.summary.needsYouCount = filteredNy.length
-            const nyByBot = new Map<string, NeedsYouItem[]>()
-            for (const ny of filteredNy) {
-              const k = ny.bot.toLowerCase()
-              const list = nyByBot.get(k) || []
-              list.push(ny)
-              nyByBot.set(k, list)
-            }
-            for (const b of snap.bots) {
-              const botNeeds = nyByBot.get(b.name.toLowerCase()) || []
-              const topNeed = botNeeds[0] || null
-              b.needsYouCount = botNeeds.length
-              b.needsYouSummary = topNeed
-                ? (topNeed.kind === 'permission'
-                    ? `[PERM] ${topNeed.question || topNeed.title}`
-                    : `${topNeed.number !== null ? `#${topNeed.number} ` : ''}${topNeed.question || topNeed.title}`)
-                : null
+        const applyActiveSnoozesToSnap = () => {
+          const postSnoozes = pruneSnoozes()
+          if (Object.keys(postSnoozes).length > 0 && Array.isArray(snap.needsYou)) {
+            const filteredNy = snap.needsYou.filter((ny) => {
+              const altKey = `${ny.host}:${ny.kind}:${ny.number ?? ny.id}`
+              const u1 = postSnoozes[ny.id]
+              const u2 = postSnoozes[altKey]
+              const nowCheck = Date.now()
+              return !(typeof u1 === 'number' && u1 > nowCheck) && !(typeof u2 === 'number' && u2 > nowCheck)
+            })
+            if (filteredNy.length !== snap.needsYou.length) {
+              snap.needsYou = filteredNy
+              snap.summary.needsYouCount = filteredNy.length
+              const nyByBot = new Map<string, NeedsYouItem[]>()
+              for (const ny of filteredNy) {
+                const k = ny.bot.toLowerCase()
+                const list = nyByBot.get(k) || []
+                list.push(ny)
+                nyByBot.set(k, list)
+              }
+              for (const b of snap.bots) {
+                const botNeeds = nyByBot.get(b.name.toLowerCase()) || []
+                const topNeed = botNeeds[0] || null
+                b.needsYouCount = botNeeds.length
+                b.needsYouSummary = topNeed
+                  ? (topNeed.kind === 'permission'
+                      ? `[PERM] ${topNeed.question || topNeed.title}`
+                      : `${topNeed.number !== null ? `#${topNeed.number} ` : ''}${topNeed.question || topNeed.title}`)
+                  : null
+              }
             }
           }
         }
 
-        // Rebase layout onto the newest savedLayout if a layout mutation occurred mid-flight
-        const botRefs = (snap.bots || []).map((b) => ({ id: b.id, name: b.name }))
-        if (layoutRevision > sweepStartRev || savedLayout !== null) {
-          snap.layout = normalizeLayoutConfig(savedLayout, botRefs)
-        } else if (snap.layout) {
-          savedLayout = snap.layout
-        }
-
-        opsFeed = diffSnapshotOpsFeed(latestSnapshot, snap, opsFeed, snap.generatedAt, {
-          prevWorkers: prevAllWorkers,
-          nextWorkers: nextAllWorkers
-        })
-        prevAllWorkers = nextAllWorkers
-        snap.opsFeed = opsFeed
-        latestSnapshot = snap
-        if (disposed) return snap
+        // Re-apply newest snoozes before statusBar update so status bar count is accurate
+        applyActiveSnoozesToSnap()
 
         const ny = snap.summary.needsYouCount ?? 0
         const activeTotal = snap.summary.activeWorkers + snap.summary.workingBots
@@ -3548,6 +3536,23 @@ export default function activate(
           })
           .catch(() => {})
         if (disposed) return snap
+
+        // Synchronous commit & publish point (zero awaits between reading savedLayout/snoozes and publishing)
+        applyActiveSnoozesToSnap()
+        const botRefs = (snap.bots || []).map((b) => ({ id: b.id, name: b.name }))
+        if (layoutRevision > sweepStartRev || savedLayout !== null) {
+          snap.layout = normalizeLayoutConfig(savedLayout, botRefs)
+        } else if (snap.layout) {
+          savedLayout = snap.layout
+        }
+
+        opsFeed = diffSnapshotOpsFeed(latestSnapshot, snap, opsFeed, snap.generatedAt, {
+          prevWorkers: prevAllWorkers,
+          nextWorkers: nextAllWorkers
+        })
+        prevAllWorkers = nextAllWorkers
+        snap.opsFeed = opsFeed
+        latestSnapshot = snap
         orca.panels.post('hq.snapshot', snap)
         broadcastSse(snap)
         return snap
