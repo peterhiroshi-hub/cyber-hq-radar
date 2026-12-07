@@ -3,7 +3,7 @@
   "id": "cyber-hq-radar",
   "name": "Cyber HQ Radar",
   "version": "0.6.2",
-  "description": "All-in-one cyberpunk fleet command dashboard for Orca: live Bots with iPhone-style flat Squad drag-and-drop & 12-color picker, universal progress % badges, DEFCON Readiness HUD, Ops Feed, Alert Desk, Stall radar, multi-host CPU/RAM/Disk/GPU gauges, fullscreen wallboard, and 1080p video export.",
+  "description": "All-in-one cyberpunk fleet command dashboard for Orca: wide Bot & Host lanes with flat Squad drag-and-drop & 12-color picker, universal progress % badges, DEFCON Readiness HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host CPU/RAM/Disk/GPU gauges, fullscreen wallboard, and 1080p video export.",
   "author": {
     "name": "peterhiroshi-hub",
     "url": "https://github.com/peterhiroshi-hub"

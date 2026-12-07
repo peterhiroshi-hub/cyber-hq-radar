@@ -49,10 +49,11 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 
 ## Release Highlights
 
-- **v0.6.2 — Wider Bot & Host Lanes, Unbreakable Pills & Zero Clipping**:
+- **v0.6.2 — Wider Bot & Host Lanes, Unbreakable Pills, Zero Clipping & Truthful `NEED ME` Jump**:
   - Rebalanced `.deck-grid` across wide sidebar (`960–1439px`) and 1080p/ultrawide (`>= 1440px`) breakpoints in both Orca panel and fullscreen wallboard modes, reclaiming excess center mesh void so Left `BOT BRAINS` and Right `HOSTS` display markedly more content.
   - Enabled 2-line wrapped task summaries on Bot and Worker cards, raised Ops Feed / Alert Desk viewport height, lifted the 4-worker UI slice cap so all returned workers (5-per-host fairness + all working workers) render cleanly, and automatically recomputed conduits via `ResizeObserver`.
   - Fixed pill line-wrapping (e.g., `STALLED 50m`) and right-edge card/header clipping across `320px`, `1175px`, and `1920px` viewports with `white-space: nowrap; flex-shrink: 0;` badges and resilient flex-wrap rows.
+  - Fixed silent false-positive `! NEED ME` jumps on unverified remote Bot folders (`agents.list: selector_not_found`) and Wallboard/Settings dead-ends, added exact local chat tab focusing (`orca bot chats open --focus`), and upgraded Session Inspector to show full `NEED ME` prompts, options, `doneMeans`, chat thread, and `--environment` CLI commands.
 - **v0.6.1 — Crisp SVG Controls, 12-Color Squad Popover & Host Spotlight**:
   - Replaced blurry Unicode glyphs with crisp `14px`/`13.5px` inline SVG controls, expanded the Squad palette to 12 tactical presets + custom `#RRGGBB` popover with viewport clamping & interaction lock, added distinct Squad/Host banner hierarchy, and restored Host card click-to-pin Spotlight conduits.
 - **v0.6.0 — War-Room Command Center & Flat SpringBoard Squads**:
