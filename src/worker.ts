@@ -994,10 +994,25 @@ export function reorderBotInSquad(
   const sq = layout.squads.find((s) => s.id === squadId)
   if (!sq || !sq.botKeys.includes(targetBotKey)) return layout
 
+  // Same-squad reorder (including 2-member squads): never detach/dissolve the squad first
+  const fromIdx = sq.botKeys.indexOf(sourceBotKey)
+  if (fromIdx >= 0) {
+    const keys = [...sq.botKeys]
+    const rawTargetIdx = keys.indexOf(targetBotKey)
+    let insertIdx = position === 'after' ? rawTargetIdx + 1 : rawTargetIdx
+    if (fromIdx < insertIdx) insertIdx -= 1
+    keys.splice(fromIdx, 1)
+    keys.splice(Math.max(0, Math.min(keys.length, insertIdx)), 0, sourceBotKey)
+    const nextSquads = layout.squads.map((s) => (s.id === squadId ? { ...s, botKeys: keys } : s))
+    return normalizeLayoutConfig(
+      { version: 1, items: layout.items, squads: nextSquads, sfxEnabled: layout.sfxEnabled },
+      knownBots
+    )
+  }
+
   const detached = detachBotFromLayout(layout.items, layout.squads, sourceBotKey)
   const targetSq = detached.squads.find((s) => s.id === squadId)
   if (!targetSq) {
-    // Source removal dissolved target squad down to 1 bot (impossible if target !== source unless target wasn't in squad)
     return layout
   }
   const keys = targetSq.botKeys.filter((k) => k !== sourceBotKey)
@@ -1061,6 +1076,8 @@ const PROGRESS_NOISE_RE_LIST: RegExp[] = [
   /\b(?:RO|READ[- ]?ONLY|readonly)\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?/gi,
   /\d+(?:\.\d+)?\s*%\s*\u53ea\u8bfb/g,
   /\u53ea\u8bfb\s*\d+(?:\.\d+)?\s*%/g,
+  // Qualified metric/quality/SLA prose clauses (e.g. "CPU is about 95%", "pass rate is around 98%", "Disk usage reached 92%")
+  /\b(?:cpu|ram|mem(?:ory)?|disk|gpu|vram|load|temp(?:erature)?|coverage|cov|pass\s*rate|hit\s*rate|success\s*rate|error\s*rate|failure\s*rate|uptime|sla|latency|battery|usage|util(?:ization)?|accuracy|confidence|threshold|limit)\b(?:(?!\b(?:progress|overall|complete(?:d)?|completion)\b)[^.!?\n;:%,]){0,48}-?\d{1,3}(?:\.\d+)?\s*%\)?/gi,
   /\b(?:CPU|RAM|MEM|MEMORY|DISK|GPU|VRAM|LOAD|TEMP|TEMPERATURE|COVERAGE|COV|PASS\s+RATE|HIT\s+RATE|UPTIME|SUCCESS\s+RATE|ERROR\s+RATE|FAILURE\s+RATE|BATTERY|UTIL(?:IZATION)?|USAGE|THRESHOLD|LIMIT|ACCURACY|CONFIDENCE|DISCOUNT|TAX|FEE)\b(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+)*(?:-?\d+(?:\.\d+)?)\s*%\)?/gi,
   /(?:-?\d+(?:\.\d+)?)\s*%\s*(?:CPU|RAM|MEM|MEMORY|DISK|GPU|VRAM|LOAD|TEMP|TEMPERATURE|COVERAGE|COV|PASS\s+RATE|HIT\s+RATE|UPTIME|SUCCESS\s+RATE|ERROR\s+RATE|FAILURE\s+RATE|BATTERY|UTIL(?:IZATION)?|USAGE|THRESHOLD|LIMIT|ACCURACY|CONFIDENCE|DISCOUNT|TAX|FEE|PASS)\b/gi
 ]
@@ -1179,7 +1196,8 @@ export function diffSnapshotOpsFeed(
   prevSnap: HqSnapshot | null,
   nextSnap: HqSnapshot,
   existingFeed: HqOpsFeedEntry[] = [],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  workersOverride?: { prevWorkers?: WorkerNodeInfo[]; nextWorkers?: WorkerNodeInfo[] }
 ): HqOpsFeedEntry[] {
   if (!prevSnap) {
     return existingFeed.slice(0, 60)
@@ -1204,9 +1222,11 @@ export function diffSnapshotOpsFeed(
     })
   }
 
-  // 1. Worker / job transitions
-  const prevWorkers = new Map((prevSnap.workers || []).map((w) => [w.id, w]))
-  for (const w of nextSnap.workers || []) {
+  // 1. Worker / job transitions (diff full untrimmed worker lists when supplied)
+  const prevWorkerList = workersOverride?.prevWorkers ?? prevSnap.workers ?? []
+  const nextWorkerList = workersOverride?.nextWorkers ?? nextSnap.workers ?? []
+  const prevWorkers = new Map(prevWorkerList.map((w) => [w.id, w]))
+  for (const w of nextWorkerList) {
     const pw = prevWorkers.get(w.id)
     const hostLabel = w.host ? w.host.toUpperCase() : 'LOCAL'
     const baseExtra: Partial<HqOpsFeedEntry> = {
@@ -1618,6 +1638,7 @@ export type CollectSnapshotOptions = {
   snoozedById?: Record<string, number>
   hostOfflineSince?: Map<string, number>
   nowMs?: number
+  allWorkersOut?: WorkerNodeInfo[]
 }
 
 export async function collectHqSnapshot(
@@ -2709,7 +2730,6 @@ export async function collectHqSnapshot(
         wsPath.split('/').filter(Boolean).pop() || w.dispatchId || 'worker'
       )
       const mapped = mapWorkerState(w.state, w.liveness, bestAgent?.state)
-      if (mapped !== 'working' && workers.filter((x) => x.host === envName).length >= 5) continue
 
       const parentWsKey = matchedPs?.crossStoreParent?.parent?.workspaceKey || null
       const dispatchRec = (w.dispatchId && dispatchById.get(w.dispatchId)) || (ws && dispatchByWorkspace.get(ws)) || null
@@ -2772,7 +2792,6 @@ export async function collectHqSnapshot(
       seenRemoteWs.add(ws)
       const bestAgent = pickBestAgent(rps.agents)
       const mapped = mapWorkerState(rps.status, undefined, bestAgent?.state)
-      if (mapped !== 'working' && workers.filter((x) => x.host === envName).length >= 5) continue
       const parentWsKey = rps.crossStoreParent?.parent?.workspaceKey || null
       const dispatchRec = dispatchByWorkspace.get(ws) || null
       const bot =
@@ -3193,6 +3212,11 @@ export async function collectHqSnapshot(
     }
   })
 
+  if (collectOptions?.allWorkersOut) {
+    collectOptions.allWorkersOut.length = 0
+    collectOptions.allWorkersOut.push(...workers)
+  }
+
   const controlHostLabel = hosts.find((h) => h.id === controlHostId)?.label || controlHostId.toUpperCase()
   const roleOrder: Record<BotRole, number> = {
     copilot: 0,
@@ -3315,7 +3339,10 @@ export default function activate(
     { ts: Date.now(), kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }
   ]
   let opsFeed: HqOpsFeedEntry[] = []
+  let prevAllWorkers: WorkerNodeInfo[] = []
   let savedLayout: HqLayoutConfig | null = null
+  let layoutRevision = 0
+  let layoutQueue: Promise<unknown> = Promise.resolve()
   let snoozedById: Record<string, number> = {}
   const hostOfflineSince = new Map<string, number>()
   let storageLoaded = false
@@ -3343,7 +3370,7 @@ export default function activate(
       storageApi.get(HQ_LAYOUT_STORAGE_KEY).catch(() => null),
       storageApi.get(HQ_SNOOZE_STORAGE_KEY).catch(() => null)
     ])
-    if (rawLayout && typeof rawLayout === 'object' && !Array.isArray(rawLayout)) {
+    if (layoutRevision === 0 && !savedLayout && rawLayout && typeof rawLayout === 'object' && !Array.isArray(rawLayout)) {
       savedLayout = normalizeLayoutConfig(rawLayout, [])
     }
     if (rawSnooze && typeof rawSnooze === 'object' && !Array.isArray(rawSnooze)) {
@@ -3352,7 +3379,7 @@ export default function activate(
       for (const [k, v] of Object.entries(rawSnooze as Record<string, unknown>)) {
         if (typeof v === 'number' && Number.isFinite(v) && v > now) clean[k] = v
       }
-      snoozedById = clean
+      snoozedById = { ...clean, ...snoozedById }
     }
   }
 
@@ -3417,7 +3444,9 @@ export default function activate(
         const nextFolderWorkspaceByTitle = new Map<string, string>()
 
         await ensureStorageLoaded()
+        const sweepStartRev = layoutRevision
         const activeSnoozes = pruneSnoozes()
+        const nextAllWorkers: WorkerNodeInfo[] = []
         const snap = await collectHqSnapshot(
           orca,
           cli,
@@ -3434,7 +3463,8 @@ export default function activate(
           {
             rawLayout: savedLayout,
             snoozedById: activeSnoozes,
-            hostOfflineSince
+            hostOfflineSince,
+            allWorkersOut: nextAllWorkers
           }
         )
 
@@ -3450,9 +3480,53 @@ export default function activate(
         folderWorkspaceByTitle.clear()
         for (const [k, v] of nextFolderWorkspaceByTitle.entries()) folderWorkspaceByTitle.set(k, v)
 
-        opsFeed = diffSnapshotOpsFeed(latestSnapshot, snap, opsFeed, snap.generatedAt)
+        // Re-apply newest snoozes if a snooze happened while collectHqSnapshot was in-flight
+        const postSnoozes = pruneSnoozes()
+        if (Object.keys(postSnoozes).length > 0 && Array.isArray(snap.needsYou)) {
+          const filteredNy = snap.needsYou.filter((ny) => {
+            const altKey = `${ny.host}:${ny.kind}:${ny.number ?? ny.id}`
+            const u1 = postSnoozes[ny.id]
+            const u2 = postSnoozes[altKey]
+            const nowCheck = Date.now()
+            return !(typeof u1 === 'number' && u1 > nowCheck) && !(typeof u2 === 'number' && u2 > nowCheck)
+          })
+          if (filteredNy.length !== snap.needsYou.length) {
+            snap.needsYou = filteredNy
+            snap.summary.needsYouCount = filteredNy.length
+            const nyByBot = new Map<string, NeedsYouItem[]>()
+            for (const ny of filteredNy) {
+              const k = ny.bot.toLowerCase()
+              const list = nyByBot.get(k) || []
+              list.push(ny)
+              nyByBot.set(k, list)
+            }
+            for (const b of snap.bots) {
+              const botNeeds = nyByBot.get(b.name.toLowerCase()) || []
+              const topNeed = botNeeds[0] || null
+              b.needsYouCount = botNeeds.length
+              b.needsYouSummary = topNeed
+                ? (topNeed.kind === 'permission'
+                    ? `[PERM] ${topNeed.question || topNeed.title}`
+                    : `${topNeed.number !== null ? `#${topNeed.number} ` : ''}${topNeed.question || topNeed.title}`)
+                : null
+            }
+          }
+        }
+
+        // Rebase layout onto the newest savedLayout if a layout mutation occurred mid-flight
+        const botRefs = (snap.bots || []).map((b) => ({ id: b.id, name: b.name }))
+        if (layoutRevision > sweepStartRev || savedLayout !== null) {
+          snap.layout = normalizeLayoutConfig(savedLayout, botRefs)
+        } else if (snap.layout) {
+          savedLayout = snap.layout
+        }
+
+        opsFeed = diffSnapshotOpsFeed(latestSnapshot, snap, opsFeed, snap.generatedAt, {
+          prevWorkers: prevAllWorkers,
+          nextWorkers: nextAllWorkers
+        })
+        prevAllWorkers = nextAllWorkers
         snap.opsFeed = opsFeed
-        if (snap.layout) savedLayout = snap.layout
         latestSnapshot = snap
         if (disposed) return snap
 
@@ -3522,42 +3596,59 @@ export default function activate(
     return snap
   }
 
-  const handleSaveLayout = async (rawInput: unknown): Promise<HqSnapshot> => {
-    await ensureStorageLoaded()
-    const baseSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }))
-    const knownBots = (baseSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
-    const normalized = normalizeLayoutConfig(rawInput, knownBots)
-    savedLayout = normalized
-    if (storageApi?.set) {
-      await storageApi.set(HQ_LAYOUT_STORAGE_KEY, normalized).catch(() => {})
-    }
-    const nextSnap: HqSnapshot = {
-      ...baseSnap,
-      layout: normalized,
-      opsFeed
-    }
-    return emitUpdatedSnapshot(nextSnap)
+  const enqueueLayoutMutation = (fn: () => Promise<HqSnapshot>): Promise<HqSnapshot> => {
+    const nextRun = layoutQueue.catch(() => undefined).then(fn)
+    layoutQueue = nextRun.catch(() => undefined)
+    return nextRun
   }
 
-  const handleResetLayout = async (): Promise<HqSnapshot> => {
-    await ensureStorageLoaded()
-    const baseSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }))
-    const knownBots = (baseSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
-    const normalized = normalizeLayoutConfig(
-      { version: 1, items: [], squads: [], sfxEnabled: savedLayout?.sfxEnabled ?? false },
-      knownBots
-    )
-    savedLayout = normalized
-    if (storageApi?.set) {
-      await storageApi.set(HQ_LAYOUT_STORAGE_KEY, normalized).catch(() => {})
-    }
-    pushLog('system', 'RESET SQUAD RAIL LAYOUT TO DEFAULT')
-    const nextSnap: HqSnapshot = {
-      ...baseSnap,
-      layout: normalized,
-      opsFeed
-    }
-    return emitUpdatedSnapshot(nextSnap)
+  const handleSaveLayout = (rawInput: unknown): Promise<HqSnapshot> => {
+    return enqueueLayoutMutation(async () => {
+      await ensureStorageLoaded()
+      const baseSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }))
+      const knownBots = (baseSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
+      const normalized = normalizeLayoutConfig(rawInput, knownBots)
+      layoutRevision += 1
+      savedLayout = normalized
+      if (storageApi?.set) {
+        await storageApi.set(HQ_LAYOUT_STORAGE_KEY, normalized).catch(() => {})
+      }
+      const curSnap = latestSnapshot || baseSnap
+      const curBots = (curSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
+      const rebased = normalizeLayoutConfig(normalized, curBots)
+      savedLayout = rebased
+      const nextSnap: HqSnapshot = {
+        ...curSnap,
+        layout: rebased,
+        opsFeed
+      }
+      return emitUpdatedSnapshot(nextSnap)
+    })
+  }
+
+  const handleResetLayout = (): Promise<HqSnapshot> => {
+    return enqueueLayoutMutation(async () => {
+      await ensureStorageLoaded()
+      const baseSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }))
+      const knownBots = (baseSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
+      const normalized = normalizeLayoutConfig(
+        { version: 1, items: [], squads: [], sfxEnabled: savedLayout?.sfxEnabled ?? false },
+        knownBots
+      )
+      layoutRevision += 1
+      savedLayout = normalized
+      if (storageApi?.set) {
+        await storageApi.set(HQ_LAYOUT_STORAGE_KEY, normalized).catch(() => {})
+      }
+      pushLog('system', 'RESET SQUAD RAIL LAYOUT TO DEFAULT')
+      const curSnap = latestSnapshot || baseSnap
+      const nextSnap: HqSnapshot = {
+        ...curSnap,
+        layout: normalized,
+        opsFeed
+      }
+      return emitUpdatedSnapshot(nextSnap)
+    })
   }
 
   const handleSnoozeNeedsYou = async (input: SnoozeNeedsYouInput): Promise<SnoozeNeedsYouOutput> => {

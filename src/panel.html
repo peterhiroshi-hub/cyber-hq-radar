@@ -23,6 +23,8 @@
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
+  html, body { max-width: 100%; overflow-x: hidden; }
+
   body {
     background:
       radial-gradient(circle at 16% 8%, rgba(0, 240, 255, 0.13), transparent 40%),
@@ -1733,8 +1735,80 @@
   .sq-bot-opt {
     display: flex; align-items: center; gap: 6px; font-size: 9px; color: var(--text); cursor: pointer; padding: 2px 4px;
   }
+  .hud, .box, .deck-stage, .deck-grid > *, .brain-bay, .compute-bay, .command-bay, .host-pod, .host-workers, .bot-node, .worker-slot, .squad-card, .squad-box, .tactical-bar, .inspector {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .sq-modal-err { color: #ff8bc0; font-size: 8.5px; min-height: 12px; }
   .sq-modal-foot { display: flex; justify-content: flex-end; gap: 6px; }
+
+  @media (max-width: 760px) {
+    body:not(.wall-mode) .deck-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+    body:not(.wall-mode) .mesh-lane {
+      min-height: 28px;
+      padding: 2px 0;
+      flex-direction: row;
+      justify-content: center;
+      gap: 6px;
+    }
+    body:not(.wall-mode) .port-out,
+    body:not(.wall-mode) .host-port-in,
+    body:not(.wall-mode) .w-port-in,
+    body:not(.wall-mode) #meshCanvas {
+      display: none;
+    }
+    body:not(.wall-mode) .topbar,
+    body:not(.wall-mode) .top-right,
+    body:not(.wall-mode) .tactical-bar,
+    body:not(.wall-mode) .tac-left,
+    body:not(.wall-mode) .tac-right,
+    body:not(.wall-mode) .cmd-tabs,
+    body:not(.wall-mode) .deck-head {
+      flex-wrap: wrap;
+      min-width: 0;
+      max-width: 100%;
+    }
+    body:not(.wall-mode) .tac-search-wrap {
+      min-width: 0;
+      max-width: 100%;
+      flex: 1 1 140px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    body:not(.wall-mode) {
+      padding: 4px;
+    }
+    body:not(.wall-mode) .topbar {
+      padding: 5px 6px;
+      gap: 4px;
+    }
+    body:not(.wall-mode) .brand-sub {
+      display: none;
+    }
+    body:not(.wall-mode) .host-pod {
+      padding: 5px 6px;
+    }
+    body:not(.wall-mode) .host-hdr,
+    body:not(.wall-mode) .host-meta {
+      flex-wrap: wrap;
+      gap: 3px;
+    }
+    body:not(.wall-mode) .gauges-row {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3px;
+    }
+    body:not(.wall-mode) .rail-tools {
+      flex-wrap: wrap;
+    }
+    body:not(.wall-mode) .needs-you-bar {
+      flex-wrap: wrap;
+    }
+  }
 </style>
 </head>
 <body>
@@ -1946,6 +2020,8 @@
   let resetConfirmUntil = 0;
   let dragState = null; // { kind: 'bot'|'squad', key: string, fromSquadId: string|null }
   let activeDropInfo = null; // { kind, targetKey, targetKind, zone, squadId }
+  let pendingSnapshot = null;
+  let inlineEditingSquadId = null;
   let knownAlertIdsForSfx = null;
   let sfxAudioCtx = null;
   const metricHist = new Map(); // hostId -> { cpu: number[], gpu: number[] }
@@ -2525,17 +2601,34 @@
     return normalizeClientLayout({ version: 1, items, squads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
   }
 
+  function isStackedLayout() {
+    return typeof window !== 'undefined' && window.innerWidth <= 760 && !document.body.classList.contains('wall-mode');
+  }
+
+  function isInteractionLocked() {
+    return Boolean(dragState || inlineEditingSquadId || isSquadModalOpen());
+  }
+
   function clientReorderInSquad(layout, squadId, sourceBotKey, targetBotKey, pos) {
     if (!squadId || !sourceBotKey || !targetBotKey || sourceBotKey === targetBotKey) return layout;
-    const d = detachClientBot(layout.items, layout.squads, sourceBotKey);
-    const sq = d.squads.find((s) => s.id === squadId);
+    const sameSq = layout.squads.find((s) => s.id === squadId && s.botKeys.includes(sourceBotKey));
+    let baseItems = layout.items;
+    let baseSquads = layout.squads;
+    if (!sameSq) {
+      const d = detachClientBot(layout.items, layout.squads, sourceBotKey);
+      baseItems = d.items;
+      baseSquads = d.squads;
+    }
+    const sq = baseSquads.find((s) => s.id === squadId);
     if (!sq) return layout;
-    const keys = sq.botKeys.filter((k) => k !== sourceBotKey);
+    const keys = [...sq.botKeys];
+    const fromIdx = keys.indexOf(sourceBotKey);
+    if (fromIdx >= 0) keys.splice(fromIdx, 1);
     const tIdx = keys.indexOf(targetBotKey);
     if (tIdx < 0) keys.push(sourceBotKey);
     else keys.splice(pos === 'after' ? tIdx + 1 : tIdx, 0, sourceBotKey);
-    const nextSquads = d.squads.map((s) => s.id === squadId ? { ...s, botKeys: keys } : s);
-    return normalizeClientLayout({ version: 1, items: d.items, squads: nextSquads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
+    const nextSquads = baseSquads.map((s) => s.id === squadId ? { ...s, botKeys: keys } : s);
+    return normalizeClientLayout({ version: 1, items: baseItems, squads: nextSquads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
   }
 
   function clientEjectBot(layout, botKey) {
@@ -2564,12 +2657,18 @@
   function saveClientLayout(nextLayout, toastMsg) {
     if (!snap) return;
     const norm = normalizeClientLayout(nextLayout, snap.bots || []);
+    pendingSnapshot = null;
     snap.layout = norm;
     lastRenderSig = '';
     renderDom(snap);
     if (toastMsg) showToast(toastMsg);
     void apiRequest('hq.saveLayout', norm).then((updated) => {
       if (updated && typeof updated === 'object' && !updated.error) {
+        if (isInteractionLocked()) {
+          pendingSnapshot = updated;
+          return;
+        }
+        pendingSnapshot = null;
         snap = updated;
         lastRenderSig = '';
         renderDom(snap);
@@ -2674,7 +2773,7 @@
         '<span class="ny-num ' + (isPerm ? 'perm' : '') + '">' + escapeHtml(numTag) + '</span>' +
         '<span class="ny-bot">' + escapeHtml(botLbl) + '</span>' +
         '<span class="ny-host">@' + escapeHtml(hostLbl) + '</span>' +
-        (waitTxt ? '<span class="ny-opts">' + escapeHtml(waitTxt) + '</span>' : '') +
+        (waitTxt ? '<span class="ny-opts"' + (it.updatedAt ? (' data-elapsed-ts="' + Number(it.updatedAt) + '" data-elapsed-prefix="WAIT "') : '') + '>' + escapeHtml(waitTxt) + '</span>' : '') +
         '<span class="ny-q">' + escapeHtml(promptTxt) + '</span>' +
         optsHtml +
         '<span class="ny-jump">JUMP ↗</span>' +
@@ -2742,7 +2841,7 @@
     const taskTxt = w.sessionTitle || (w.branch ? ('branch: ' + w.branch) : w.workspacePath);
     const toolChip = w.activeToolName ? ('[' + w.activeToolName + '] ') : '';
     const stallBadge = w.stalled
-      ? ('<span class="pill stall" title="Inactive for >= 30m">STALLED ' + (w.lastActivityAt ? fmtDurationShort(Date.now() - w.lastActivityAt) : '') + '</span>')
+      ? ('<span class="pill stall" title="Inactive for >= 30m"' + (w.lastActivityAt ? (' data-elapsed-ts="' + Number(w.lastActivityAt) + '" data-elapsed-prefix="STALLED "') : '') + '>STALLED ' + (w.lastActivityAt ? fmtDurationShort(Date.now() - w.lastActivityAt) : '') + '</span>')
       : '';
     const progHtml = renderProgressRow(w.progressPct);
 
@@ -2894,7 +2993,7 @@
           'data-num="' + escapeHtml(ny.number != null ? String(ny.number) : '') + '" data-kind="' + escapeHtml(ny.kind || 'item') + '">' +
           '<div class="alert-top">' +
             '<span>' + escapeHtml((ny.kind === 'permission' ? '[PERM] ' : (ny.number != null ? '#' + ny.number + ' ' : '')) + ny.bot) + ' @' + escapeHtml(hostShort(ny.host)) + '</span>' +
-            '<span>' + (sqLabel ? '<span class="alert-sq-tag">' + escapeHtml(sqLabel) + '</span> ' : '') + '<span class="alert-wait">' + escapeHtml(waitTxt) + '</span></span>' +
+            '<span>' + (sqLabel ? '<span class="alert-sq-tag">' + escapeHtml(sqLabel) + '</span> ' : '') + '<span class="alert-wait"' + (ny.updatedAt ? (' data-elapsed-ts="' + Number(ny.updatedAt) + '" data-elapsed-prefix="WAIT "') : '') + '>' + escapeHtml(waitTxt) + '</span></span>' +
           '</div>' +
           '<div class="alert-sub">' + escapeHtml(ny.question || ny.title) + '</div>' +
           '<div class="alert-actions">' +
@@ -2915,7 +3014,7 @@
         '<div class="alert-card' + (isFail ? ' crit' : '') + '" data-ad-worker="' + escapeHtml(w.id) + '">' +
           '<div class="alert-top">' +
             '<span>' + (isFail ? 'FAILED JOB' : 'STALLED JOB') + ' · ' + escapeHtml(w.title) + '</span>' +
-            '<span class="alert-wait">@' + escapeHtml(hostShort(w.host)) + (w.lastActivityAt ? (' · ' + fmtDurationShort(Date.now() - w.lastActivityAt)) : '') + '</span>' +
+            '<span class="alert-wait">@' + escapeHtml(hostShort(w.host)) + (w.lastActivityAt ? (' · <span data-elapsed-ts="' + Number(w.lastActivityAt) + '" data-elapsed-prefix="">' + fmtDurationShort(Date.now() - w.lastActivityAt) + '</span>') : '') + '</span>' +
           '</div>' +
           '<div class="alert-sub">' + escapeHtml(w.sessionTitle || w.workspacePath || 'Worker alert') + '</div>' +
           '<div class="alert-actions">' +
@@ -2936,7 +3035,7 @@
         '<div class="alert-card' + (isCrit ? ' crit' : '') + '">' +
           '<div class="alert-top">' +
             '<span>' + (!h.online ? 'HOST OFFLINE' : 'HOST SATURATION') + ' · ' + escapeHtml(h.label) + '</span>' +
-            '<span class="alert-wait">' + (!h.online ? (h.offlineSince ? fmtDurationShort(Date.now() - h.offlineSince) : 'DISCONNECTED') : (sat.k + ' ' + sat.v + '%')) + '</span>' +
+            '<span class="alert-wait">' + (!h.online ? (h.offlineSince ? ('<span data-elapsed-ts="' + Number(h.offlineSince) + '" data-elapsed-prefix="">' + fmtDurationShort(Date.now() - h.offlineSince) + '</span>') : 'DISCONNECTED') : (sat.k + ' ' + sat.v + '%')) + '</span>' +
           '</div>' +
           '<div class="alert-sub">' + escapeHtml(h.specs || h.endpoint) + '</div>' +
         '</div>'
@@ -3165,7 +3264,7 @@
         '<span class="host-port-in"></span>' +
         '<div class="host-hdr">' +
           '<span class="host-name">' + escapeHtml(h.label) + '</span>' +
-          '<span>' + satBadge + ' <span class="pill ' + (h.online ? 'on' : 'off') + '">' + escapeHtml(offlineText) + '</span></span>' +
+          '<span>' + satBadge + ' <span class="pill ' + (h.online ? 'on' : 'off') + '"' + (!h.online && h.offlineSince ? (' data-elapsed-ts="' + Number(h.offlineSince) + '" data-elapsed-prefix="OFFLINE "') : '') + '>' + escapeHtml(offlineText) + '</span></span>' +
         '</div>' +
         '<div class="host-meta"><span>' + escapeHtml(h.specs) + '</span><span>' + escapeHtml(h.endpoint.replace(/^ws:\/\//, '')) + '</span></div>' +
         '<div class="host-owner-line ' + owner.cls + '">' + escapeHtml(owner.text) + '</div>' +
@@ -4105,6 +4204,28 @@
     });
   }
 
+  function flushPendingSnapshot() {
+    if (isInteractionLocked() || !pendingSnapshot) return;
+    const queued = pendingSnapshot;
+    pendingSnapshot = null;
+    checkSfxAlerts(queued);
+    snap = queued;
+    lastRenderSig = '';
+    renderDom(snap);
+  }
+
+  function applyIncomingSnapshot(next) {
+    if (!next || typeof next !== 'object' || next.error) return;
+    if (isInteractionLocked()) {
+      pendingSnapshot = next;
+      return;
+    }
+    pendingSnapshot = null;
+    checkSfxAlerts(next);
+    snap = next;
+    renderDom(snap);
+  }
+
   // Squad Builder Modal (custom DOM overlay, zero window.prompt/confirm/alert)
   let sqModalColor = 'cyan';
   function isSquadModalOpen() {
@@ -4114,6 +4235,7 @@
     if (!sqModalOverlay) return;
     sqModalOverlay.classList.remove('open');
     sqModalOverlay.setAttribute('aria-hidden', 'true');
+    flushPendingSnapshot();
   }
   function openSquadModal() {
     if (!sqModalOverlay || !snap) return;
@@ -4179,6 +4301,7 @@
     input.className = 'sq-rename-input';
     input.value = sq.name;
     input.maxLength = 40;
+    inlineEditingSquadId = squadId;
     labelEl.replaceWith(input);
     input.focus();
     input.select();
@@ -4186,10 +4309,13 @@
     const finish = (save) => {
       if (committed) return;
       committed = true;
+      inlineEditingSquadId = null;
       const nextName = input.value.trim();
       if (save && nextName && nextName !== sq.name) {
         const nextSq = layout.squads.map((s) => s.id === squadId ? { ...s, name: nextName } : s);
         saveClientLayout({ ...layout, squads: nextSq }, '✓ Renamed Squad to "' + nextName + '"');
+      } else if (pendingSnapshot) {
+        flushPendingSnapshot();
       } else {
         lastRenderSig = '';
         renderDom(snap);
@@ -4344,10 +4470,11 @@
     }
   });
 
-  brainBay.addEventListener('dragend', () => {
+  document.addEventListener('dragend', () => {
     dragState = null;
     brainBay.querySelectorAll('.dragging').forEach((el) => el.classList.remove('dragging'));
     clearDropIndicators();
+    flushPendingSnapshot();
   });
 
   brainBay.addEventListener('dragover', (ev) => {
@@ -4460,7 +4587,9 @@
     if (src.kind === 'squad' && (drop.zone === 'before' || drop.zone === 'after')) {
       const next = clientReorderTop(layout, { kind: 'squad', key: src.key }, { kind: drop.targetKind, key: drop.targetKey }, drop.zone);
       saveClientLayout(next);
+      return;
     }
+    flushPendingSnapshot();
   });
 
   document.addEventListener('keydown', (ev) => {
@@ -4569,6 +4698,14 @@
     });
 
     cachedLayout = { w, h, cx, cy, maxR, laneBox, brainBox };
+    if (isStackedLayout()) {
+      cachedConduits = [];
+      cachedLiveConduits = [];
+      cachedHighlightedHistoryConduits = [];
+      cachedRecentConduits = [];
+      cachedStandbyConduits = [];
+      return;
+    }
 
     // Build and pre-sort conduits once per layout/data update
     const conduits = [];
@@ -4663,6 +4800,7 @@
     canvas.height = Math.max(420, Math.floor(rect.height * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     rebuildLayoutCache();
+    if (!isStackedLayout() && typeof startLoop === 'function') startLoop();
   }
   window.addEventListener('resize', resizeCanvas);
   if (typeof ResizeObserver !== 'undefined') {
@@ -4687,6 +4825,10 @@
     if (!cachedLayout) rebuildLayoutCache();
     const { w, h, cx, cy, maxR, laneBox, brainBox } = cachedLayout;
     ctx.clearRect(0, 0, w, h);
+    if (isStackedLayout()) {
+      rafId = 0;
+      return;
+    }
 
     sweepAngle = (sweepAngle + 0.022) % (Math.PI * 2);
     ringAngle = (ringAngle - 0.007) % (Math.PI * 2);
@@ -6069,14 +6211,10 @@
 
   if (orca && orca.plugin) {
     orca.plugin.on('hq.snapshot', (next) => {
-      checkSfxAlerts(next);
-      snap = next;
-      renderDom(snap);
+      applyIncomingSnapshot(next);
     });
     apiRequest('hq.getSnapshot').then((next) => {
-      checkSfxAlerts(next);
-      snap = next;
-      renderDom(snap);
+      applyIncomingSnapshot(next);
     }).catch(() => {});
   } else if (wallMode && wallToken) {
     updateFsButtonLabel();
@@ -6090,10 +6228,8 @@
       if (!next || typeof next !== 'object' || next.error) return;
       const wasOffline = wallDisconnected;
       sseErrCount = 0;
-      checkSfxAlerts(next);
-      snap = next;
       setWallDisconnected(false);
-      renderDom(snap);
+      applyIncomingSnapshot(next);
       if (wasOffline && showRecoveredToast) {
         showToast('✓ Reconnected to Orca plugin');
       }
@@ -6212,6 +6348,17 @@
       }
     }, 5000);
   }
+
+  function refreshElapsedLabels() {
+    const now = Date.now();
+    document.querySelectorAll('[data-elapsed-ts]').forEach((el) => {
+      const ts = Number(el.getAttribute('data-elapsed-ts'));
+      if (!Number.isFinite(ts) || ts <= 0) return;
+      const prefix = el.getAttribute('data-elapsed-prefix') || '';
+      el.textContent = prefix + fmtDurationShort(now - ts);
+    });
+  }
+  setInterval(refreshElapsedLabels, 15_000);
 })();
 </script>
 </body>

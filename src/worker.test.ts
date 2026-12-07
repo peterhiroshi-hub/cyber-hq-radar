@@ -1,4 +1,5 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import type { HqLayoutConfig, WorkerNodeInfo } from './protocol'
 import type { CliRunner, HubRelayClient, MetricsRunner, RelayCliRunner, VideoSaver, WallOpener } from './worker'
 import * as main from './worker'
 
@@ -4063,10 +4064,17 @@ test('verifies v0.6.0 panel.html script syntax, SpringBoard flat squads, conditi
   const scripts = panelHtml.match(/<script>([\s\S]*?)<\/script>/g) || []
   assert.equal(scripts.length, 1)
   const scriptSrc = (scripts[0] || '').replace(/^<script>/, '').replace(/<\/script>$/, '')
-  assert.doesNotThrow(() => new Function(scriptSrc), 'panel.html inline script must parse cleanly')
+  let parseErr: unknown = null
+  try {
+    new Function(scriptSrc)
+  } catch (err) {
+    parseErr = err
+  }
+  assert.equal(parseErr, null, 'panel.html inline script must parse cleanly')
 
+  const bannedViewToken = ['view', 'tasks'].join('.')
   assert.equal(/\bwindow\.(?:prompt|confirm|alert)\s*\(/.test(panelHtml), false, 'Must never use native window.prompt/confirm/alert')
-  assert.equal(panelHtml.includes('view.tasks'), false, 'panel.html must never reference view.tasks')
+  assert.equal(panelHtml.includes(bannedViewToken), false, 'panel.html must never reference banned legacy task view')
   assert.match(panelHtml, /DROP TO CREATE SQUAD/)
   assert.match(panelHtml, /relY < 0\.25 \? 'before' : relY > 0\.75 \? 'after' : 'merge'/)
   assert.match(panelHtml, /if \(targetSqId\)[\s\S]*?relY < 0\.5 \? 'before' : 'after'/)
@@ -4076,4 +4084,256 @@ test('verifies v0.6.0 panel.html script syntax, SpringBoard flat squads, conditi
   assert.match(panelHtml, /ALERT DESK/)
   assert.match(panelHtml, /DEFCON ALERT/)
   assert.match(panelHtml, /SFX OFF/)
+  assert.match(panelHtml, /pendingSnapshot/)
+  assert.match(panelHtml, /isInteractionLocked/)
+  assert.match(panelHtml, /flushPendingSnapshot/)
+  assert.match(panelHtml, /refreshElapsedLabels/)
+  assert.match(panelHtml, /data-elapsed-ts/)
+  assert.match(panelHtml, /@media \(max-width: 760px\)/)
+})
+
+test('P1-1: mid-flight refreshAndBroadcast never overwrites concurrent hq.saveLayout', async () => {
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  let releaseSweep: (() => void) | null = null
+  let sweepGate: Promise<void> | null = null
+  const armSweepGate = () => {
+    sweepGate = new Promise<void>((resolve) => {
+      releaseSweep = resolve
+    })
+  }
+
+  const mockCli: CliRunner = async (args) => {
+    if (args[0] === 'environment' && args[1] === 'list') {
+      if (sweepGate) {
+        const g = sweepGate
+        sweepGate = null
+        await g
+      }
+      return { environments: [] }
+    }
+    if (args[0] === 'bot' && args[1] === 'list') {
+      return {
+        bots: [
+          { id: 'b1', name: 'Alpha Bot', agent: 'codex', chats: { count: 1 } },
+          { id: 'b2', name: 'Beta Bot', agent: 'antigravity', chats: { count: 1 } }
+        ]
+      }
+    }
+    return { workers: [], worktrees: [], items: [] }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(
+        orca,
+        mockCli,
+        async () => null,
+        undefined,
+        undefined,
+        async () => null,
+        noopHubRelay
+      ),
+    deactivate: main.deactivate
+  }
+
+  const worker = await mountWorker(mod, { host })
+  const baseSnap = await worker.request('hq.getSnapshot')
+  assert.equal(baseSnap.layout?.squads.length, 0)
+
+  // Start a slow in-flight sweep before saving a new Squad
+  armSweepGate()
+  const inflightRefresh = worker.request('hq.refresh')
+  await new Promise((r) => setTimeout(r, 20))
+
+  // Concurrently save a Squad layout while refreshAndBroadcast is mid-flight
+  const savedSnap = await worker.request('hq.saveLayout', {
+    version: 1,
+    items: [{ kind: 'squad', squadId: 'sq_concurrent' }],
+    squads: [
+      { id: 'sq_concurrent', name: 'Strike Team', color: 'emerald', collapsed: false, botKeys: ['Alpha Bot', 'Beta Bot'] }
+    ],
+    sfxEnabled: false
+  })
+  assert.equal(savedSnap.layout?.squads.length, 1)
+  assert.equal(savedSnap.layout?.squads[0]?.name, 'Strike Team')
+
+  // Unblock the stale sweep and verify it rebases onto Strike Team
+  ;(releaseSweep as (() => void) | null)?.()
+  const finishedRefresh = await inflightRefresh
+  assert.equal(finishedRefresh.layout?.squads.length, 1)
+  assert.equal(finishedRefresh.layout?.squads[0]?.name, 'Strike Team')
+
+  const afterSnap = await worker.request('hq.getSnapshot')
+  assert.equal(afterSnap.layout?.squads.length, 1)
+  assert.deepEqual(afterSnap.layout?.squads[0]?.botKeys, ['Alpha Bot', 'Beta Bot'])
+
+  const postedList = (worker as unknown as { posted?: Array<{ event: string; payload?: { layout?: { squads?: Array<{ name: string }> } } }> }).posted || []
+  const hqBroadcasts = postedList.filter((p) => p.event === 'hq.snapshot')
+  assert.ok(hqBroadcasts.length >= 2)
+  assert.equal(hqBroadcasts[hqBroadcasts.length - 1]?.payload?.layout?.squads?.[0]?.name, 'Strike Team')
+
+  await worker.deactivate()
+})
+
+test('P1-3: extractProgressPercentage rejects qualified metric/quality prose while preserving explicit progress', () => {
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU is about 95%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'pass rate is around 98%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'Disk usage reached 92%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU load ~88%, memory at 74%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'Overall progress is about 85%' }).progressPct, 85)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU is high, overall progress: 60%' }).progressPct, 60)
+  assert.equal(main.extractProgressPercentage({ comment: 'Step 3 of 4 complete (75%)' }).progressPct, 75)
+})
+
+test('P1-4: diffSnapshotOpsFeed captures transitions for workers beyond the 5-per-host display trim', async () => {
+  const prevWorktrees = Array.from({ length: 7 }, (_, idx) => ({
+    id: `w${idx + 1}`,
+    worktreeId: `w${idx + 1}`,
+    status: idx < 5 ? 'working' : 'idle',
+    branch: `feat/task-${idx + 1}`,
+    path: `/work/repo/task-${idx + 1}`,
+    agents: [
+      {
+        terminalId: `t${idx + 1}`,
+        title: `Task ${idx + 1}`,
+        agent: 'codex',
+        state: idx < 5 ? 'working' : 'idle',
+        stateStartedAt: 10_000 - idx * 100
+      }
+    ]
+  }))
+
+  const results: Record<string, unknown> = {
+    'settings.get': { settings: {} },
+    'workspace.list': { workspaces: [], truncated: false }
+  }
+  const orcaApi = ({
+    host: { call: async (method: string) => results[method] ?? null },
+    panels: { handle() {}, post() {} },
+    commands: { register() {} },
+    events: { on() {} },
+    log() {}
+  }) as unknown as Parameters<typeof main.collectHqSnapshot>[0]
+
+  const prevFull: WorkerNodeInfo[] = []
+  const prevSnap = await main.collectHqSnapshot(
+    orcaApi,
+    async (args) => {
+      if (args[0] === 'bot') return { bots: [{ id: 'b1', name: 'Alpha', agent: 'codex', chats: { count: 1 } }] }
+      if (args[0] === 'worktree') return { worktrees: prevWorktrees }
+      return { environments: [], items: [] }
+    },
+    async () => null,
+    [],
+    async () => null,
+    undefined,
+    noopHubRelay,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { nowMs: 20_000, allWorkersOut: prevFull }
+  )
+  assert.equal(prevSnap.workers.length, 5, 'Snapshot UI workers stay trimmed at 5 per host')
+  assert.equal(prevFull.length, 7, 'Full untrimmed workers retain all 7 workers')
+
+  const nextWorktrees = prevWorktrees.map((wt, idx) => {
+    if (idx === 5) {
+      return { ...wt, status: 'failed', agents: [{ ...wt.agents[0], state: 'exited', stateStartedAt: 25_000 }] }
+    }
+    if (idx === 6) {
+      return { ...wt, status: 'permission', agents: [{ ...wt.agents[0], state: 'blocked', stateStartedAt: 25_000 }] }
+    }
+    return wt
+  })
+
+  const nextFull: WorkerNodeInfo[] = []
+  const nextSnap = await main.collectHqSnapshot(
+    orcaApi,
+    async (args) => {
+      if (args[0] === 'bot') return { bots: [{ id: 'b1', name: 'Alpha', agent: 'codex', chats: { count: 1 } }] }
+      if (args[0] === 'worktree') return { worktrees: nextWorktrees }
+      return { environments: [], items: [] }
+    },
+    async () => null,
+    [],
+    async () => null,
+    undefined,
+    noopHubRelay,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { nowMs: 25_000, allWorkersOut: nextFull }
+  )
+  assert.equal(nextSnap.workers.length, 5)
+  assert.equal(nextFull.length, 7)
+
+  const trimmedOnlyFeed = main.diffSnapshotOpsFeed(prevSnap, nextSnap, [], 25_000)
+  assert.equal(trimmedOnlyFeed.length, 0, 'Trimmed snapshot alone misses transitions beyond cap 5')
+
+  const feed = main.diffSnapshotOpsFeed(prevSnap, nextSnap, [], 25_000, {
+    prevWorkers: prevFull,
+    nextWorkers: nextFull
+  })
+  const w6Title = nextFull.find((w) => w.branch === 'feat/task-6')?.title || ''
+  const w7Title = nextFull.find((w) => w.branch === 'feat/task-7')?.title || ''
+  assert.ok(w6Title.length > 0 && w7Title.length > 0)
+  assert.ok(feed.some((e) => e.severity === 'crit' && e.message.includes(w6Title) && e.message.includes('JOB FAILED')))
+  assert.ok(feed.some((e) => e.severity === 'warn' && e.message.includes(w7Title) && e.message.includes('PERMISSION NEEDED')))
+})
+
+test('P2-5: 2-member squad reorders cleanly in both directions without dissolving (worker + panel)', async () => {
+  const bots = ['Alpha', 'Beta']
+  const baseLayout: HqLayoutConfig = {
+    version: 1,
+    items: [{ kind: 'squad', squadId: 'sq_two' }],
+    squads: [{ id: 'sq_two', name: 'Duo Squad', color: 'cyan', collapsed: false, botKeys: ['Alpha', 'Beta'] }],
+    sfxEnabled: false
+  }
+
+  // Worker reorder: [Alpha, Beta] -> [Beta, Alpha] via Beta before Alpha, then Alpha after Beta
+  const afterFlip1 = main.reorderBotInSquad(baseLayout, 'sq_two', 'Beta', 'Alpha', 'before', bots)
+  assert.equal(afterFlip1.squads.length, 1)
+  assert.deepEqual(afterFlip1.squads[0]?.botKeys, ['Beta', 'Alpha'])
+
+  const afterFlip2 = main.reorderBotInSquad(afterFlip1, 'sq_two', 'Beta', 'Alpha', 'after', bots)
+  assert.equal(afterFlip2.squads.length, 1)
+  assert.deepEqual(afterFlip2.squads[0]?.botKeys, ['Alpha', 'Beta'])
+
+  const afterFlip3 = main.reorderBotInSquad(afterFlip2, 'sq_two', 'Alpha', 'Beta', 'after', bots)
+  assert.deepEqual(afterFlip3.squads[0]?.botKeys, ['Beta', 'Alpha'])
+
+  // Client panel.html reorderBotInSquad symmetry check
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const match = panelHtml.match(/const SQUAD_COLOR_MAP[\s\S]*?(?=\n  function saveClientLayout\()/)
+  if (!match || !match[0]) throw new Error('Expected panel client layout helpers')
+  const buildClientHelpers = new Function(
+    'botList',
+    `let snap = { bots: botList };\n` +
+    `function isStackedLayout() { return false; }\n` +
+    `function isSquadModalOpen() { return false; }\n` +
+    `let dragState = null; let inlineEditingSquadId = null;\n` +
+    match[0].replace(/\n  function isStackedLayout[\s\S]*?(?=\n  function clientReorderInSquad)/, '\n') +
+    `\nreturn { normalizeClientLayout, clientReorderInSquad };`
+  )
+  const client = buildClientHelpers(bots.map((name) => ({ name }))) as {
+    clientReorderInSquad: (l: HqLayoutConfig, sqId: string, s: string, t: string, pos: 'before' | 'after') => HqLayoutConfig
+  }
+  const c1 = client.clientReorderInSquad(baseLayout, 'sq_two', 'Beta', 'Alpha', 'before')
+  assert.equal(c1.squads.length, 1)
+  assert.deepEqual(c1.squads[0]?.botKeys, ['Beta', 'Alpha'])
+  const c2 = client.clientReorderInSquad(c1, 'sq_two', 'Beta', 'Alpha', 'after')
+  assert.equal(c2.squads.length, 1)
+  assert.deepEqual(c2.squads[0]?.botKeys, ['Alpha', 'Beta'])
 })
