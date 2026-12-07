@@ -4106,16 +4106,7 @@ test('P1-1: mid-flight refreshAndBroadcast and delayed statusBar publish never o
   const host = mockHost({
     results: {
       'settings.get': { settings: {} },
-      'workspace.list': { workspaces: [], truncated: false },
-      'statusBar.update': async () => {
-        if (statusGate) {
-          const g = statusGate
-          statusGate = null
-          statusWaiters += 1
-          await g
-        }
-        return { ok: true }
-      }
+      'workspace.list': { workspaces: [], truncated: false }
     }
   })
 
@@ -4148,16 +4139,32 @@ test('P1-1: mid-flight refreshAndBroadcast and delayed statusBar publish never o
   }
 
   const mod = {
-    default: (orca: Parameters<typeof main.default>[0]) =>
-      main.default(
-        orca,
+    default: (orca: Parameters<typeof main.default>[0]) => {
+      const wrappedOrca: Parameters<typeof main.default>[0] = {
+        ...orca,
+        host: {
+          ...orca.host,
+          call: (async (method: string, params?: unknown) => {
+            if (method === 'statusBar.update' && statusGate) {
+              const g = statusGate
+              statusGate = null
+              statusWaiters += 1
+              await g
+            }
+            return orca.host.call(method as never, params as never)
+          }) as typeof orca.host.call
+        }
+      }
+      return main.default(
+        wrappedOrca,
         mockCli,
         async () => null,
         undefined,
         undefined,
         async () => null,
         noopHubRelay
-      ),
+      )
+    },
     deactivate: main.deactivate
   }
 
@@ -4229,6 +4236,8 @@ test('P1-1: mid-flight refreshAndBroadcast and delayed statusBar publish never o
 test('P1-3: extractProgressPercentage rejects qualified metric/quality prose while preserving explicit progress and hardware-prefixed tasks', () => {
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU: around 95%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU is about 95%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU is ~95%' }).progressPct, null)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU load peaked at around 88%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'pass rate is around 98%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'Disk usage reached 92%' }).progressPct, null)
   assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'CPU load ~88%, memory at 74%' }).progressPct, null)

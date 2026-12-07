@@ -1078,8 +1078,8 @@ const PROGRESS_NOISE_RE_LIST: RegExp[] = [
   /\u53ea\u8bfb\s*\d+(?:\.\d+)?\s*%/g,
   // Pure telemetry / rate / quality metric clauses (e.g. "pass rate is around 98%", "coverage: 99%", "Disk usage reached 92%")
   /\b(?:coverage|cov|pass\s*rate|hit\s*rate|success\s*rate|error\s*rate|failure\s*rate|uptime|sla|latency|usage|util(?:ization)?|accuracy|confidence|threshold|limit|discount|tax|fee)\b(?:(?!\b(?:progress|overall|complete(?:d)?|completion)\b)[^.!?\n;,]){0,48}?-?\d{1,3}(?:\.\d+)?\s*%\)?/gi,
-  // Hardware/resource nouns ONLY when directly tied to a reading via separator, copula, approximation, or number (NOT task descriptions like "GPU migration is about 70% done" or "Disk cleanup progress: 65%")
-  /\b(?:cpu|ram|mem(?:ory)?|disk|gpu|vram|load|temp(?:erature)?|battery)\b(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+(?:is|was|are|at|reached|hit)\s+|\s+)(?:(?:is|was|at|to|of|around|about|approx\.?|roughly|nearly|almost|over|under|~)\s+){0,3}(?:-?\d{1,3}(?:\.\d+)?)\s*%\)?/gi,
+  // Hardware/resource nouns ONLY when directly tied to a reading via optional telemetry sub-noun, connector/verb, hedge/~, and number (NOT task descriptions like "GPU migration is about 70% done" or "Disk cleanup progress: 65%")
+  /\b(?:cpu|ram|mem(?:ory)?|disk|gpu|vram|load|temp(?:erature)?|battery)\b(?:\s+(?:load|usage|utilization|util|level|pressure|temp|temperature|rate|capacity|free|used)){0,2}(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+(?:is|was|are|at|peaked\s+at|spiked\s+to|dropped\s+to|rose\s+to|climbed\s+to|fell\s+to|reached|hit|stayed\s+at|averaging|avg|running\s+at)\s+|\s+)(?:(?:is|was|are|at|to|of|around|about|approx\.?|roughly|nearly|almost|over|under)\s+|~\s*){0,4}(?:-?\d{1,3}(?:\.\d+)?)\s*%\)?/gi,
   /(?:-?\d+(?:\.\d+)?)\s*%\s*(?:CPU|RAM|MEM|MEMORY|DISK|GPU|VRAM|LOAD|TEMP|TEMPERATURE|COVERAGE|COV|PASS\s+RATE|HIT\s+RATE|UPTIME|SUCCESS\s+RATE|ERROR\s+RATE|FAILURE\s+RATE|BATTERY|UTIL(?:IZATION)?|USAGE|THRESHOLD|LIMIT|ACCURACY|CONFIDENCE|DISCOUNT|TAX|FEE|PASS)\b/gi
 ]
 
