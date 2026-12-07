@@ -24,7 +24,7 @@
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
-  html, body { max-width: 100%; overflow-x: hidden; }
+  html, body { max-width: 100%; overflow-x: clip; }
 
   body {
     background:
@@ -38,7 +38,7 @@
     font-size: 11px;
     line-height: 1.35;
     padding: 5px 6px;
-    overflow-x: hidden;
+    overflow-x: clip;
     position: relative;
     min-height: 100vh;
   }
@@ -76,6 +76,7 @@
     flex-direction: column;
     gap: 5px;
     min-height: calc(100vh - 10px);
+    overflow-x: clip;
   }
 
   .box {
@@ -354,6 +355,9 @@
     overflow: hidden;
     background:
       radial-gradient(circle at 42% 50%, rgba(0, 240, 255, 0.065), rgba(4, 8, 18, 0.95) 68%);
+  }
+  body:not(.density-compact) .deck-stage {
+    overflow: clip;
   }
   /* Corner tactical brackets */
   .deck-stage::before, .deck-stage::after {
@@ -2213,7 +2217,16 @@
   .sq-modal-err { color: #ff8bc0; font-size: 8.5px; min-height: 12px; }
   .sq-modal-foot { display: flex; justify-content: flex-end; gap: 6px; }
 
-  /* v0.6.4: Cockpit Fit (100vh zero-page-scroll shell, signal folding & smart 2-col host grid) */
+  /* v0.6.5: Strict 1-Col Zero-Occlusion, Per-Bay CSS Zoom FIT SCREEN & Unified SCROLL 1:1 */
+  .bay-scale {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    width: 100%;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+  .bay-scale > * { flex-shrink: 0; }
   .hw-done-toggle {
     width: 100%;
     display: flex;
@@ -2265,15 +2278,17 @@
   body.density-compact .bot-node:not(.working):not(.needs-you):not(.unread) { padding: 2.5px 12px 2.5px 6px; }
   body.density-compact .bot-node:not(.working):not(.needs-you):not(.unread) .bot-task { display: none; }
 
-  body.density-compact .compute-bay { gap: 8px; }
+  body.density-compact .compute-bay { gap: 6px; }
   body.density-compact .host-pod { background: rgba(6, 13, 27, 0.98); }
-  body.density-compact .host-header { padding: 5px 8px 4px; }
+  body.density-compact .host-header { padding: 4px 8px 3px; }
   body.density-compact .host-owner-line { margin: 2px 0 0; padding: 1.5px 5px; }
-  body.density-compact .host-body { padding: 5px 7px 6px; gap: 4px; }
-  body.density-compact .spark-wrap { margin-top: 2px; padding: 1px 4px; }
+  body.density-compact .host-body { padding: 4px 7px 5px; gap: 3px; }
+  body.density-compact .spark-wrap { margin-top: 1px; padding: 1px 4px; }
   body.density-compact .spark-svg { height: 10px; }
-  body.density-compact .host-workers { margin-top: 1px; padding: 4px 6px 5px 10px; gap: 3px; }
-  body.density-compact .worker-slot { padding: 4px 6px 4px 11px; }
+  body.density-compact .host-workers { margin-top: 0; padding: 3px 6px 4px 10px; gap: 2.5px; }
+  body.density-compact .worker-slot { padding: 3px 6px 3px 11px; }
+  body.density-compact .worker-slot .ws-sub { margin-top: 1px; }
+  body.density-compact .worker-slot .ws-task { margin-top: 1px; }
 
   body.density-compact .host-standby-compact .host-header { padding: 4px 8px 3px; }
   body.density-compact .host-standby-compact .host-owner-line { margin: 2px 0 0; padding: 1px 5px; font-size: 7.4px; }
@@ -2308,7 +2323,8 @@
     }
     body.density-compact .brain-bay > *,
     body.density-compact .squad-box-body > *,
-    body.density-compact .compute-bay > * { flex-shrink: 0; }
+    body.density-compact .compute-bay > *,
+    body.density-compact .bay-scale > * { flex-shrink: 0; }
     body.density-compact .command-bay { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
     body.density-compact .cmd-view.active { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
     body.density-compact #cmdViewJobs > .compute-bay {
@@ -2348,6 +2364,22 @@
     body.density-compact .compute-bay::-webkit-scrollbar-track,
     body.density-compact .ops-feed-list::-webkit-scrollbar-track,
     body.density-compact .alert-desk-list::-webkit-scrollbar-track { background: transparent; }
+
+    body:not(.density-compact) .mesh-lane {
+      position: sticky;
+      top: 8px;
+      height: calc(100vh - 16px);
+      min-height: 280px;
+      max-height: calc(100vh - 16px);
+      align-self: start;
+    }
+    body:not(.density-compact) .brain-bay,
+    body:not(.density-compact) #cmdViewJobs > .compute-bay,
+    body:not(.density-compact) .command-bay,
+    body:not(.density-compact) .cmd-view.active {
+      height: auto;
+      overflow: visible;
+    }
   }
 
   @media (min-width: 960px) and (max-width: 1439px) {
@@ -2357,31 +2389,6 @@
   }
 
   @media (min-width: 1440px) {
-    body.density-compact .compute-bay {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-auto-rows: max-content;
-      gap: 8px;
-      align-content: start;
-    }
-    body.density-compact .compute-bay > .hw-empty,
-    body.density-compact .host-pod.host-wide {
-      grid-column: 1 / -1;
-    }
-    body.density-compact .host-pod.host-half {
-      grid-column: span 1;
-    }
-    body.density-compact .host-pod.host-wide .host-workers.two-col {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 4px;
-      align-items: start;
-    }
-    body.density-compact .host-pod.host-wide .host-workers.two-col > .hw-hdr,
-    body.density-compact .host-pod.host-wide .host-workers.two-col > .hw-done-toggle,
-    body.density-compact .host-pod.host-wide .host-workers.two-col > .hw-empty {
-      grid-column: 1 / -1;
-    }
     body.density-compact .gauges-row.has-gpu {
       grid-template-columns: repeat(5, minmax(0, 1fr));
     }
@@ -2502,7 +2509,7 @@
         <input type="text" class="tac-search" id="hqSearchInput" placeholder="Filter bots, squads, jobs, hosts (/)" aria-label="Filter command center" />
         <button type="button" class="tac-clear" id="hqSearchClear" title="Clear search (Esc)">×</button>
       </div>
-      <button type="button" class="density-btn on" id="densityToggleBtn" title="Toggle 1080p Cockpit Fit vs Full Expanded View (D)">FIT 1080P</button>
+      <button type="button" class="density-btn on" id="densityToggleBtn" title="Auto-fit entire fleet on screen (0 scroll) vs 1:1 Unified Scroll (D)">FIT SCREEN</button>
       <button type="button" class="sfx-btn matrix-btn on" id="matrixToggleBtn" title="Toggle Matrix Digital Rain backdrop (M)">MATRIX ON</button>
       <button type="button" class="sfx-btn" id="sfxToggleBtn" title="Toggle Web Audio alert chime on new NEED ME or failed jobs">SFX OFF</button>
     </div>
@@ -2530,7 +2537,7 @@
     <div class="needs-you-bar" id="needsYouBar" style="display:none"></div>
 
     <div class="deck-grid" id="deckGrid">
-      <div class="brain-bay" id="brainBay"></div>
+      <div class="brain-bay" id="brainBay"><div class="bay-scale" id="brainScale"></div></div>
       <div class="mesh-lane">
         <div class="mesh-pill">TAILSCALE MESH</div>
         <div class="mesh-pill" id="meshStatusPill">LIVE LINK</div>
@@ -2542,7 +2549,7 @@
           <button type="button" class="cmd-tab alert-tab" data-cmd-tab="alerts">ALERT DESK <span class="cmd-cnt" id="tabAlertsCnt">0</span></button>
         </div>
         <div class="cmd-view active" id="cmdViewJobs">
-          <div class="compute-bay" id="computeBay"></div>
+          <div class="compute-bay" id="computeBay"><div class="bay-scale" id="computeScale"></div></div>
         </div>
         <div class="cmd-view" id="cmdViewFeed">
           <div class="ops-feed-list" id="opsFeedView"></div>
@@ -2556,7 +2563,7 @@
 
   <!-- LIVE HOVER INSPECTOR & JUMP FEEDBACK -->
   <div class="box inspector">
-    <div class="insp-text" id="inspectorText"><b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Full · [R] Scan · [M] Matrix</div>
+    <div class="insp-text" id="inspectorText"><b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Scroll · [R] Scan · [M] Matrix</div>
     <div class="insp-toast" id="jumpToast"></div>
   </div>
 
@@ -2730,7 +2737,13 @@
 
   const deckStage = document.getElementById('deckStage');
   const brainBay = document.getElementById('brainBay');
+  const brainScale = document.getElementById('brainScale') || brainBay;
   const computeBay = document.getElementById('computeBay');
+  const computeScale = document.getElementById('computeScale') || computeBay;
+  const FIT_MIN_SCALE = 0.42;
+  let lastBrainScale = 1;
+  let lastComputeScale = 1;
+  const fitCache = new WeakMap();
   const opsFeedView = document.getElementById('opsFeedView');
   const alertDeskView = document.getElementById('alertDeskView');
   const hqSearchInput = document.getElementById('hqSearchInput');
@@ -4007,7 +4020,7 @@
     if (renderedCount === 0) {
       brainHtml += '<div class="hw-empty">NO MATCHING BOTS</div>';
     }
-    brainBay.innerHTML = brainHtml;
+    brainScale.innerHTML = brainHtml;
 
     // Right Bay: Compute Pods with Live Gauges, Saturation Warnings, Offline Timer & Nested Workers
     const workerMatches = (w) => {
@@ -4045,28 +4058,11 @@
         ? (isDoneExpanded ? [...liveWorkers, ...doneWorkers] : liveWorkers)
         : hostWorkers;
       const sat = hostMaxSaturation(h);
-      const isSatAlert = Boolean(sat && sat.v >= 85);
-      const isWide = sortedHosts.length <= 1 ||
-        Boolean(h.metrics?.gpu) ||
-        visibleWorkers.length >= 2 ||
-        !h.online ||
-        isSatAlert;
-      return { h, allHostWorkers, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat, isWide };
+      return { h, allHostWorkers, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat };
     });
 
-    // Zero Orphan Hole Rule: promote last item in any odd-length contiguous host-half run to host-wide
-    let runStart = -1;
-    for (let i = 0; i <= hostEntries.length; i++) {
-      const isHalf = i < hostEntries.length && !hostEntries[i].isWide;
-      if (isHalf && runStart < 0) runStart = i;
-      else if (!isHalf && runStart >= 0) {
-        if ((i - runStart) % 2 === 1) hostEntries[i - 1].isWide = true;
-        runStart = -1;
-      }
-    }
-
-    computeBay.innerHTML = hostEntries.length ? hostEntries.map((entry) => {
-      const { h, allHostWorkers, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat, isWide } = entry;
+    computeScale.innerHTML = hostEntries.length ? hostEntries.map((entry) => {
+      const { h, allHostWorkers, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, sat } = entry;
       const m = h.metrics;
       const isCompactStandby = densityCompact && allHostWorkers.length === 0 && (h.activeWorkers || 0) === 0 && Boolean(h.online) && !m?.gpu;
       let gaugesHtml = '<div class="hw-empty">TELEMETRY STANDBY...</div>';
@@ -4117,9 +4113,8 @@
             ? hostWorkers.map(renderWorkerSlot).join('')
             : '<div class="hw-empty">STANDBY · NO ACTIVE WORKERS ON ' + escapeHtml(h.label) + '</div>';
         }
-        const twoColCls = (densityCompact && isWide && visibleWorkers.length >= 2) ? ' two-col' : '';
         workersDockHtml =
-          '<div class="host-workers' + twoColCls + '">' +
+          '<div class="host-workers">' +
             '<div class="hw-hdr"><span>HOSTED WORKERS (' + hostWorkers.length + ')</span><span>CLICK → SESSION</span></div>' +
             workerHtml +
           '</div>';
@@ -4136,7 +4131,6 @@
       const podCls = [
         'host-pod',
         'host-card',
-        isWide ? 'host-wide' : 'host-half',
         isCompactStandby ? 'host-standby-compact' : '',
         h.activeWorkers > 0 ? 'active' : '',
         satCls
@@ -4169,6 +4163,7 @@
     ).join('');
 
     applyHoverClasses();
+    applyCockpitFitScale(true);
     resizeCanvas();
   }
 
@@ -4292,7 +4287,7 @@
 
   function updateInspectorForFocus(f) {
     if (!f) {
-      inspectorText.innerHTML = '<b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Full · [R] Scan · [M] Matrix';
+      inspectorText.innerHTML = '<b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Scroll · [R] Scan · [M] Matrix';
       return;
     }
     const lockTag = pinned ? ' <span style="color:var(--emerald)">[PINNED · CLICK BLANK TO CLEAR]</span>' : '';
@@ -5087,13 +5082,14 @@
     document.body.classList.toggle('density-compact', densityCompact);
     if (densityToggleBtn) {
       densityToggleBtn.classList.toggle('on', densityCompact);
-      densityToggleBtn.textContent = densityCompact ? 'FIT 1080P' : 'FULL VIEW';
+      densityToggleBtn.textContent = densityCompact ? 'FIT SCREEN' : 'SCROLL 1:1';
+      densityToggleBtn.title = 'Auto-fit entire fleet on screen (0 scroll) vs 1:1 Unified Scroll (D)';
     }
     try {
       window.localStorage?.setItem('hqRadarDensityMode', densityCompact ? 'compact' : 'full');
     } catch {}
     if (announce) {
-      showToast(densityCompact ? 'Cockpit FIT 1080P enabled' : 'Full expanded view enabled');
+      showToast(densityCompact ? 'Fit Screen overview enabled' : '1:1 Unified Scroll view enabled');
     }
   }
   applyDensityMode(densityCompact, false);
@@ -5102,7 +5098,10 @@
       applyDensityMode(!densityCompact, true);
       lastRenderSig = '';
       if (snap) renderDom(snap);
-      else resizeCanvas();
+      else {
+        applyCockpitFitScale(true);
+        resizeCanvas();
+      }
     });
   }
   if (computeBay) {
@@ -5169,6 +5168,7 @@
       const el = document.getElementById(id);
       if (el) el.classList.toggle('active', k === activeCmdTab);
     });
+    if (activeCmdTab === 'jobs') applyCockpitFitScale(true);
     resizeCanvas();
   }
   if (cmdTabs) {
@@ -6004,8 +6004,23 @@
         cy: cachedLayout.cy,
         maxR: cachedLayout.maxR,
         visBot: cachedLayout.visBot,
+        brainScale: lastBrainScale,
+        computeScale: lastComputeScale,
+        brainScrollable: Boolean(brainBay && brainBay.scrollHeight > brainBay.clientHeight + 1),
+        computeScrollable: Boolean(computeBay && computeBay.scrollHeight > computeBay.clientHeight + 1),
         conduitCount: cachedConduits.length,
-        clampedCount: cachedConduits.filter((c) => c.edgeClamped).length
+        clampedCount: cachedConduits.filter((c) => c.edgeClamped).length,
+        conduits: cachedConduits.map((c) => ({
+          uid: c.uid,
+          kind: c.kind,
+          isWorker: c.isWorker,
+          workerId: c.workerId,
+          hostId: c.hostId,
+          botName: c.botName,
+          edgeClamped: c.edgeClamped,
+          src: c.src,
+          dst: c.dst
+        }))
       } : null;
     }
     if (isStackedLayout()) {
@@ -6100,7 +6115,68 @@
     updateConduitHighlights();
   }
 
+  function applyBayFitScale(bayEl, scaleEl, enabled, force) {
+    if (!bayEl || !scaleEl) return 1;
+    if (!enabled || bayEl.clientHeight < 48 || !bayEl.offsetParent) {
+      if (scaleEl.style.zoom !== '') scaleEl.style.zoom = '';
+      fitCache.delete(scaleEl);
+      return 1;
+    }
+    const cs = getComputedStyle(bayEl);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const availH = Math.max(40, bayEl.clientHeight - padY - 2);
+    const prev = fitCache.get(scaleEl);
+    if (!force && prev && Math.abs(prev.availH - availH) < 0.5 && prev.enabled === enabled) {
+      return prev.scale;
+    }
+    if (scaleEl.style.zoom !== '') scaleEl.style.zoom = '';
+    const naturalH = Math.max(
+      scaleEl.scrollHeight || 0,
+      Math.ceil(scaleEl.getBoundingClientRect().height || 0)
+    );
+    let nextScale = naturalH <= availH + 0.5
+      ? 1
+      : Math.max(FIT_MIN_SCALE, Math.min(1, Math.floor((availH / naturalH) * 1000) / 1000));
+    let zoomStr = nextScale < 1 ? nextScale.toFixed(3) : '';
+    if (scaleEl.style.zoom !== zoomStr) {
+      scaleEl.style.zoom = zoomStr;
+    }
+    // Refine against Blink CSS zoom subpixel font/border rounding so scrollHeight <= clientHeight whenever >= FIT_MIN_SCALE
+    for (let pass = 0; pass < 2 && nextScale > FIT_MIN_SCALE && nextScale < 1; pass++) {
+      const actualH = Math.max(
+        Math.ceil(scaleEl.getBoundingClientRect().height || 0),
+        (bayEl.scrollHeight || 0) - padY
+      );
+      if (actualH <= availH && bayEl.scrollHeight <= bayEl.clientHeight) break;
+      const refined = Math.max(
+        FIT_MIN_SCALE,
+        Math.min(nextScale - 0.002, Math.floor((nextScale * (availH / Math.max(availH + 1, actualH))) * 1000) / 1000)
+      );
+      if (refined >= nextScale) break;
+      nextScale = refined;
+      zoomStr = nextScale.toFixed(3);
+      scaleEl.style.zoom = zoomStr;
+    }
+    if (bayEl.scrollHeight <= bayEl.clientHeight + 1) {
+      bayEl.scrollTop = 0;
+    }
+    fitCache.set(scaleEl, { availH, enabled, naturalH, scale: nextScale });
+    return nextScale;
+  }
+
+  function applyCockpitFitScale(force) {
+    const fitEnabled = Boolean(
+      densityCompact &&
+      typeof window !== 'undefined' &&
+      window.innerWidth >= 960 &&
+      !isStackedLayout()
+    );
+    lastBrainScale = applyBayFitScale(brainBay, brainScale, fitEnabled, force);
+    lastComputeScale = applyBayFitScale(computeBay, computeScale, fitEnabled, force);
+  }
+
   function resizeCanvas() {
+    applyCockpitFitScale(false);
     const rect = deckStage.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = Math.max(320, Math.floor(rect.width * dpr));

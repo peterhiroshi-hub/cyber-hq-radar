@@ -49,6 +49,11 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 
 ## Release Highlights
 
+- **v0.6.5 — Strict 1-Column Zero-Occlusion, Per-Bay CSS Zoom `FIT SCREEN` & Unified `SCROLL 1:1`**:
+  - Enforced strict 1-host-per-row and 1-worker-per-row vertical stacking across all desktop widths (`960px`, `1440px`, `1920px`, `2560px`), eliminating 2-column `.host-half` / `.host-workers.two-col` conduit occlusion so every `.host-port-in` and `.w-port-in` sits unobstructed along the open left corridor.
+  - Upgraded `[D]` toggle (`#densityToggleBtn`) into **`FIT SCREEN`** vs **`SCROLL 1:1`**:
+    - **`FIT SCREEN`** (default `>= 960px`): dynamically computes per-bay CSS `zoom` (`0.42–1.0`) on `#brainScale` and `#computeScale` so large 22+ Bot / 5+ Host fleets fill 100% bay width and fit onscreen with zero scrollbars and pixel-exact `#meshCanvas` conduit alignment.
+    - **`SCROLL 1:1`**: clears `zoom` and removes inner bay scrollbars for a single unified page scrollbar while pinning `.mesh-lane` (`position: sticky`) so the holographic radar stays centered in the viewport while scrolling.
 - **v0.6.4 — 100vh Zero-Page-Scroll Cockpit, Smart Signal Folding & Adaptive 2-Col Host Grid**:
   - Added an instant `FIT 1080P` / `FULL VIEW` toggle (`#densityToggleBtn`, `[D]` hotkey, persisted in `localStorage` under `hqRadarDensityMode`, defaulting to `'compact'`) while keeping `[Filter...] | FIT 1080P | MATRIX ON | SFX OFF` on a single desktop horizontal row.
   - Locked desktop (`>= 960px`) `FIT 1080P` mode to `100vh` (`overflow-y: hidden`) with independent cyan-scrollbar bay scrolling (`BOT BRAINS`, `HOSTS`, `OPS FEED`, `ALERT DESK`) so the Topbar, Tactical Bar, Engine Mix, Action Required, Center Radar, and Bottom Telemetry Ticker remain anchored in one 1080p screen even for large 22+ Bot / 5+ Host / 20+ Worker fleets.
