@@ -4600,7 +4600,7 @@ test('v0.6.1 R1: preserves legacy slate squad color and patchSquad avoids concur
   }
 })
 
-test('v0.6.2: panel.html rebalances Bot/Host lanes, supports 2-line summaries, unbroken pills, and zero 4-worker UI clip', async () => {
+test('v0.6.3: panel.html rebalances Bot/Mesh/Host lanes, Matrix rain + radar, hotkeys, 2-line summaries, unbroken pills, and zero 4-worker UI clip', async () => {
   const fs = await import('node:fs/promises')
   const { fileURLToPath } = await import('node:url')
   const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
@@ -4616,10 +4616,24 @@ test('v0.6.2: panel.html rebalances Bot/Host lanes, supports 2-line summaries, u
   }
   assert.equal(parseErr, null, 'panel.html inline script must parse cleanly')
 
-  // Wide & medium deck-grid breakpoints apply to both normal mode and wall-mode
-  assert.match(panelHtml, /@media\s*\(min-width:\s*960px\)\s*and\s*\(max-width:\s*1439px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid/)
-  assert.match(panelHtml, /@media\s*\(min-width:\s*1440px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid/)
+  // Wide & medium deck-grid breakpoints apply to both normal mode and wall-mode with v0.6.3 proportions
+  assert.match(panelHtml, /@media\s*\(min-width:\s*960px\)\s*and\s*\(max-width:\s*1439px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid\s*\{\s*grid-template-columns:\s*clamp\(280px,\s*29\.5vw,\s*370px\)\s+minmax\(170px,\s*0\.56fr\)\s+minmax\(460px,\s*1\.04fr\);/)
+  assert.match(panelHtml, /@media\s*\(min-width:\s*1440px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid\s*\{\s*grid-template-columns:\s*clamp\(380px,\s*24vw,\s*470px\)\s+minmax\(420px,\s*1fr\)\s+clamp\(620px,\s*41\.5vw,\s*840px\);/)
+  assert.match(panelHtml, /body\.wall-mode\s+\.deck-grid\s*\{\s*flex:\s*1;\s*grid-template-columns:\s*clamp\(220px,\s*25vw,\s*290px\)\s+minmax\(130px,\s*0\.55fr\)\s+minmax\(350px,\s*1\.05fr\);/)
   assert.match(panelHtml, /@media\s*\(max-width:\s*760px\)[\s\S]*?body:not\(\.wall-mode\)\s+\.deck-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
+
+  // v0.6.3 Matrix Digital Rain + Holographic Radar + Hotkey + Toggle contracts
+  assert.match(panelHtml, /id="matrixToggleBtn"/)
+  assert.match(panelHtml, /hqRadarMatrixRain/)
+  assert.match(panelHtml, /MATRIX_GLYPHS/)
+  assert.match(panelHtml, /matrixStreams/)
+  assert.match(panelHtml, /cinMatrixCols/)
+  assert.match(panelHtml, /prefers-reduced-motion:\s*reduce/)
+  assert.match(panelHtml, /k === '1'[\s\S]*?switchCmdTab\('jobs'\)/)
+  assert.match(panelHtml, /k === '2'[\s\S]*?switchCmdTab\('feed'\)/)
+  assert.match(panelHtml, /k === '3'[\s\S]*?switchCmdTab\('alerts'\)/)
+  assert.match(panelHtml, /k === 'n'/)
+  assert.match(panelHtml, /k === 'm'[\s\S]*?matrixToggleBtn\.click\(\)/)
 
   // 2-line wrapped summaries on Bot and Worker cards
   assert.match(panelHtml, /\.bot-task\s*\{[\s\S]*?-webkit-line-clamp:\s*2;[\s\S]*?line-height:\s*1\.35;/)
@@ -4769,7 +4783,7 @@ async function openHeadlessCdpSession(browserBin: string, userDataDir: string) {
   throw lastErr || new Error('Failed to launch headless CDP session')
 }
 
-test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, unbroken STALLED pill, and zero right-edge clipping at 320px, 1175px, 1180px, and 1920px', async () => {
+test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matrix toggle, hotkeys, 2-line bot summary, unbroken STALLED pill, and zero right-edge clipping', async () => {
   const fs = await import('node:fs/promises')
   const http = await import('node:http')
   const os = await import('node:os')
@@ -5124,6 +5138,15 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
     await cdp('Runtime.enable')
       await cdp('Page.addScriptToEvaluateOnNewDocument', {
         source: `
+          window.__pageErrors = [];
+          window.__consoleErrors = [];
+          window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || 'error')));
+          window.addEventListener('unhandledrejection', (e) => window.__pageErrors.push(String(e.reason || 'unhandledrejection')));
+          const origConsoleError = console.error.bind(console);
+          console.error = (...args) => {
+            window.__consoleErrors.push(args.map((x) => String(x)).join(' '));
+            origConsoleError(...args);
+          };
           if (!new URLSearchParams(location.search).has('wall')) {
             window.orca = {
               plugin: {
@@ -5359,10 +5382,10 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       // 1. 1920px Desktop (normal mode + wall-mode)
       for (const isWall of [false, true]) {
         const m1920 = await inspectViewport(1920, 1080, isWall)
-        assert.ok(m1920.brainRect.width >= 380, `1920px (wall=${isWall}) brainBay width=${m1920.brainRect.width} must be >= 380px`)
-        assert.ok(m1920.commandRect.width >= 760, `1920px (wall=${isWall}) commandBay width=${m1920.commandRect.width} must be >= 760px`)
+        assert.ok(m1920.brainRect.width >= 380 && m1920.brainRect.width <= 480, `1920px (wall=${isWall}) brainBay width=${m1920.brainRect.width} must be in [380, 480]`)
+        assert.ok(m1920.commandRect.width >= 760 && m1920.commandRect.width <= 840, `1920px (wall=${isWall}) commandBay width=${m1920.commandRect.width} must be in [760, 840]`)
+        assert.ok(m1920.meshRect.width >= 580, `1920px (wall=${isWall}) meshLane width=${m1920.meshRect.width} must be >= 580px`)
         assert.ok(m1920.commandRect.width > m1920.meshRect.width, `1920px (wall=${isWall}) Hosts must be wider than mesh`)
-        assert.ok(m1920.brainRect.width > m1920.meshRect.width, `1920px (wall=${isWall}) Bots must be wider than mesh`)
         assert.ok(m1920.docScrollWidth <= m1920.innerWidth + 1, `1920px (wall=${isWall}) zero doc horizontal overflow`)
         assert.ok(m1920.gridScrollWidth <= m1920.gridWidth + 1, `1920px (wall=${isWall}) zero grid horizontal overflow`)
         assert.equal(m1920.localHostWorkers, 5, 'All 5 local host workers must render')
@@ -5372,11 +5395,24 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
         if (!isWall) assertTabsHealthy(m1920, '1920px')
       }
 
+      // 1b. 2560x1080 Ultrawide Wallboard (Right Host lane capped at <= 845px)
+      const m2560 = await inspectViewport(2560, 1080, true)
+      assert.ok(m2560.brainRect.width >= 380 && m2560.brainRect.width <= 480, `2560px (wall=true) brainBay width=${m2560.brainRect.width} must be in [380, 480]`)
+      assert.ok(m2560.commandRect.width >= 760 && m2560.commandRect.width <= 845, `2560px (wall=true) commandBay width=${m2560.commandRect.width} must be capped <= 845px`)
+      assert.ok(m2560.meshRect.width >= 1150, `2560px (wall=true) meshLane width=${m2560.meshRect.width} must be >= 1150px`)
+      assert.ok(m2560.docScrollWidth <= m2560.innerWidth + 1, '2560px (wall=true) zero doc horizontal overflow')
+      assert.ok(m2560.gridScrollWidth <= m2560.gridWidth + 1, '2560px (wall=true) zero grid horizontal overflow')
+      assert.deepEqual(m2560.overflowErrors, [], '2560px (wall=true) overflowErrors')
+      assert.deepEqual(m2560.slotOverlaps, [], '2560px (wall=true) slotOverlaps')
+      assert.deepEqual(m2560.tallPills, [], '2560px (wall=true) tallPills')
+
       // 2. 1175px & 1180px Wide Orca Panel
       for (const w of [1175, 1180]) {
         const mMed = await inspectViewport(w, 900, false)
         const combinedRatio = (mMed.brainRect.width + mMed.commandRect.width) / mMed.gridRect.width
-        assert.ok(combinedRatio > 0.75, `${w}px Bots+Hosts combined ratio=${combinedRatio.toFixed(3)} must be > 0.75`)
+        assert.ok(combinedRatio >= 0.72, `${w}px Bots+Hosts combined ratio=${combinedRatio.toFixed(3)} must be >= 0.72`)
+        assert.ok(mMed.meshRect.width >= 240, `${w}px Center Mesh width=${mMed.meshRect.width} must be >= 240px`)
+        assert.ok(mMed.commandRect.width <= 560, `${w}px Right Bay width=${mMed.commandRect.width} must be <= 560px`)
         assert.ok(mMed.meshRect.left >= mMed.brainRect.right - 1, `${w}px mesh must not overlap brainBay`)
         assert.ok(mMed.commandRect.left >= mMed.meshRect.right - 1, `${w}px commandBay must not overlap mesh`)
         assert.equal(mMed.botTaskClamp, '2', `${w}px .bot-task must have -webkit-line-clamp: 2`)
@@ -5405,6 +5441,65 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       assert.deepEqual(m320.overflowErrors, [], '320px zero right-edge clipping')
       assert.deepEqual(m320.slotOverlaps, [], '320px zero worker slot element overlap')
       assertTabsHealthy(m320, '320px')
+
+      // 4. Interactive #matrixToggleBtn (click + 'm' key) and hotkeys '1'/'2'/'3' at 1920x1080
+      await inspectViewport(1920, 1080, false)
+      const uiEval = await cdp('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => {
+          const btn = document.getElementById('matrixToggleBtn');
+          if (!btn) return { ok: false, reason: 'missing matrixToggleBtn' };
+          const initialOff = document.body.classList.contains('matrix-off');
+          const initialText = btn.textContent;
+          btn.click();
+          const afterClickOff = document.body.classList.contains('matrix-off');
+          const afterClickText = btn.textContent;
+          const afterClickLS = window.localStorage.getItem('hqRadarMatrixRain');
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+          const afterKeyOff = document.body.classList.contains('matrix-off');
+          const afterKeyText = btn.textContent;
+          const afterKeyLS = window.localStorage.getItem('hqRadarMatrixRain');
+
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }));
+          const tab2Active = document.querySelector('[data-cmd-tab="feed"]')?.classList.contains('active') && document.getElementById('cmdViewFeed')?.classList.contains('active');
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true }));
+          const tab3Active = document.querySelector('[data-cmd-tab="alerts"]')?.classList.contains('active') && document.getElementById('cmdViewAlerts')?.classList.contains('active');
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
+          const tab1Active = document.querySelector('[data-cmd-tab="jobs"]')?.classList.contains('active') && document.getElementById('cmdViewJobs')?.classList.contains('active');
+
+          return {
+            ok: true,
+            initialOff,
+            initialText,
+            afterClickOff,
+            afterClickText,
+            afterClickLS,
+            afterKeyOff,
+            afterKeyText,
+            afterKeyLS,
+            tab2Active,
+            tab3Active,
+            tab1Active,
+            pageErrors: window.__pageErrors || [],
+            consoleErrors: window.__consoleErrors || []
+          };
+        })()`
+      })
+      const ui = (uiEval.result as { value: Record<string, unknown> }).value
+      assert.deepEqual(ui.pageErrors, [], `zero pageerror during interactive CDP checks: ${JSON.stringify(ui)}`)
+      assert.deepEqual(ui.consoleErrors, [], `zero console.error during interactive CDP checks: ${JSON.stringify(ui)}`)
+      assert.equal(ui.ok, true)
+      assert.equal(ui.initialOff, false)
+      assert.equal(ui.initialText, 'MATRIX ON')
+      assert.equal(ui.afterClickOff, true, `afterClickOff failed: ${JSON.stringify(ui)}`)
+      assert.equal(ui.afterClickText, 'MATRIX OFF')
+      assert.equal(ui.afterClickLS, '0')
+      assert.equal(ui.afterKeyOff, false)
+      assert.equal(ui.afterKeyText, 'MATRIX ON')
+      assert.equal(ui.afterKeyLS, '1')
+      assert.equal(ui.tab2Active, true)
+      assert.equal(ui.tab3Active, true)
+      assert.equal(ui.tab1Active, true)
   } finally {
     await session.close()
     server.close()

@@ -6,17 +6,18 @@
 <title>Cyber HQ Radar</title>
 <style>
   :root {
-    --bg: #030711;
-    --panel: rgba(8, 15, 30, 0.90);
-    --panel-deep: rgba(5, 10, 22, 0.94);
+    --bg: #02060b;
+    --panel: rgba(5, 11, 21, 0.92);
+    --panel-deep: rgba(3, 8, 16, 0.96);
+    --matrix: #00ff88;
     --cyan: #00f0ff;
     --emerald: #00ff9d;
     --magenta: #ff2a85;
     --amber: #ffb800;
     --violet: #a77bff;
-    --text: #e9f6ff;
-    --muted: #7b95b8;
-    --line: rgba(0, 240, 255, 0.22);
+    --text: #eef9ff;
+    --muted: #8cb2d4;
+    --line: rgba(0, 240, 255, 0.24);
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
@@ -27,10 +28,11 @@
 
   body {
     background:
-      radial-gradient(circle at 16% 8%, rgba(0, 240, 255, 0.13), transparent 40%),
+      radial-gradient(circle at 16% 8%, rgba(0, 240, 255, 0.12), transparent 40%),
+      radial-gradient(circle at 48% 48%, rgba(0, 255, 136, 0.07), transparent 46%),
       radial-gradient(circle at 86% 28%, rgba(255, 42, 133, 0.11), transparent 42%),
-      radial-gradient(circle at 52% 92%, rgba(167, 123, 255, 0.10), transparent 45%),
-      linear-gradient(180deg, #03060f 0%, #060c1b 100%);
+      radial-gradient(circle at 52% 92%, rgba(167, 123, 255, 0.09), transparent 45%),
+      linear-gradient(180deg, #02060b 0%, #040b15 100%);
     color: var(--text);
     font-family: var(--sans);
     font-size: 11px;
@@ -41,16 +43,16 @@
     min-height: 100vh;
   }
 
-  /* Subtle cyber grid + scanline atmosphere */
+  /* Dual-grid Matrix emerald + cyber cyan atmosphere & CRT micro-scanlines */
   body::before {
     content: "";
     position: fixed;
     inset: 0;
     pointer-events: none;
     background-image:
-      linear-gradient(rgba(0, 240, 255, 0.032) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0, 240, 255, 0.032) 1px, transparent 1px);
-    background-size: 22px 22px;
+      linear-gradient(rgba(0, 255, 136, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 240, 255, 0.025) 1px, transparent 1px);
+    background-size: 24px 24px;
     z-index: 0;
   }
   body::after {
@@ -62,7 +64,7 @@
       0deg,
       rgba(0, 0, 0, 0) 0px,
       rgba(0, 0, 0, 0) 2px,
-      rgba(0, 240, 255, 0.018) 3px
+      rgba(0, 255, 136, 0.02) 3px
     );
     z-index: 0;
   }
@@ -79,9 +81,13 @@
   .box {
     background: var(--panel);
     border: 1px solid var(--line);
+    border-top-color: rgba(0, 255, 136, 0.30);
     border-radius: 8px;
     position: relative;
-    box-shadow: 0 0 24px rgba(0, 240, 255, 0.06), inset 0 0 18px rgba(0, 240, 255, 0.025);
+    box-shadow:
+      0 0 24px rgba(0, 240, 255, 0.06),
+      inset 0 1px 0 rgba(0, 255, 136, 0.16),
+      inset 0 0 18px rgba(0, 240, 255, 0.025);
   }
 
   /* Compact Tactical Header + Inline KPIs */
@@ -276,7 +282,7 @@
   }
   body.wall-mode .deck-grid {
     flex: 1;
-    grid-template-columns: clamp(230px, 26vw, 310px) minmax(110px, 0.40fr) minmax(390px, 1.55fr);
+    grid-template-columns: clamp(220px, 25vw, 290px) minmax(130px, 0.55fr) minmax(350px, 1.05fr);
     gap: 8px;
   }
   body.wall-mode .brain-bay { padding: 6px; gap: 8px; justify-content: flex-start; }
@@ -408,22 +414,23 @@
   @media (min-width: 960px) and (max-width: 1439px) {
     .deck-grid,
     body.wall-mode .deck-grid {
-      grid-template-columns: clamp(280px, 29.5vw, 370px) minmax(130px, 0.40fr) minmax(460px, 1.55fr);
+      grid-template-columns: clamp(280px, 29.5vw, 370px) minmax(170px, 0.56fr) minmax(460px, 1.04fr);
       gap: 8px;
     }
   }
   @media (min-width: 1440px) {
     .deck-grid,
     body.wall-mode .deck-grid {
-      grid-template-columns: clamp(380px, 24vw, 470px) minmax(240px, 0.45fr) minmax(760px, 1.55fr);
+      grid-template-columns: clamp(380px, 24vw, 470px) minmax(420px, 1fr) clamp(620px, 41.5vw, 840px);
       gap: 10px;
     }
   }
 
   /* LEFT BAY: BOT BRAINS HOSTED ON CONTROL PLANE */
   .brain-bay {
-    background: rgba(5, 11, 24, 0.90);
+    background: rgba(4, 10, 18, 0.92);
     border: 1px solid rgba(0, 240, 255, 0.24);
+    box-shadow: inset 0 1px 0 rgba(0, 255, 136, 0.14);
     border-radius: 7px;
     padding: 6px;
     display: flex;
@@ -486,8 +493,8 @@
   }
   .bot-node:hover {
     border-color: var(--cyan);
-    box-shadow: 0 0 12px rgba(0, 240, 255, 0.25);
-    transform: translateX(1px);
+    box-shadow: 0 0 14px rgba(0, 240, 255, 0.28), inset 0 1px 0 rgba(0, 255, 136, 0.22);
+    transform: translateY(-1px) translateX(1px);
   }
   .bot-node.command {
     border-color: rgba(0, 240, 255, 0.48);
@@ -832,13 +839,14 @@
   .mesh-pill {
     font-family: var(--mono);
     font-size: 7.8px;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-    color: rgba(0, 240, 255, 0.72);
-    background: rgba(4, 10, 24, 0.78);
-    border: 1px solid rgba(0, 240, 255, 0.25);
+    font-weight: 800;
+    letter-spacing: 0.11em;
+    color: #9effd1;
+    background: rgba(3, 12, 18, 0.88);
+    border: 1px solid rgba(0, 255, 136, 0.42);
+    box-shadow: 0 0 12px rgba(0, 255, 136, 0.16), inset 0 0 8px rgba(0, 240, 255, 0.10);
     border-radius: 999px;
-    padding: 1.5px 7px;
+    padding: 2px 9px;
     text-align: center;
   }
 
@@ -858,12 +866,12 @@
     overflow: hidden;
     min-width: 0;
     max-width: 100%;
-    background: rgba(7, 13, 27, 0.96);
+    background: rgba(4, 10, 18, 0.92);
     border: 1.5px solid var(--host-border, rgba(34, 211, 238, 0.44));
     border-left: 4px solid var(--host-accent, var(--cyan));
     border-radius: 8px;
     padding: 0;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(0, 255, 136, 0.14);
     transition: border-color 0.16s, box-shadow 0.16s, opacity 0.16s;
     contain: layout style;
   }
@@ -976,8 +984,8 @@
     margin-top: 4px;
   }
   .gauge {
-    background: rgba(10, 19, 38, 0.78);
-    border: 1px solid rgba(0, 240, 255, 0.12);
+    background: rgba(5, 13, 24, 0.88);
+    border: 1px solid rgba(0, 255, 136, 0.20);
     border-radius: 5px;
     padding: 3px 2px 3px;
     display: flex;
@@ -986,7 +994,7 @@
     text-align: center;
   }
   .gauge svg { width: 46px; height: 37px; overflow: visible; }
-  .gauge-track { fill: none; stroke: rgba(120, 144, 178, 0.22); stroke-width: 5.2; stroke-linecap: round; }
+  .gauge-track { fill: none; stroke: rgba(140, 178, 212, 0.24); stroke-width: 5.2; stroke-linecap: round; }
   .gauge-fill {
     fill: none; stroke-width: 5.2; stroke-linecap: round;
     transition: stroke-dashoffset 0.5s cubic-bezier(.22,1,.36,1), stroke 0.3s;
@@ -1053,9 +1061,10 @@
     transition: border-color 0.15s, background 0.15s, transform 0.12s, opacity 0.18s;
   }
   .worker-slot:hover {
-    background: rgba(14, 28, 56, 0.98);
+    background: rgba(10, 22, 42, 0.98);
     border-color: var(--cyan);
-    transform: translateX(-1px);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.20);
+    transform: translateY(-1px);
   }
   .worker-slot.working {
     border-left-color: var(--magenta);
@@ -1066,8 +1075,8 @@
   .spark-wrap {
     margin-top: 4px;
     padding: 2px 4px;
-    background: rgba(6, 14, 30, 0.72);
-    border: 1px solid rgba(0, 240, 255, 0.12);
+    background: rgba(4, 11, 22, 0.84);
+    border: 1px solid rgba(0, 255, 136, 0.22);
     border-radius: 4px;
     display: flex;
     align-items: center;
@@ -1154,8 +1163,8 @@
     padding: 5px 9px;
     font-family: var(--mono);
     font-size: 9px;
-    background: rgba(7, 16, 34, 0.94);
-    border-color: rgba(0, 240, 255, 0.28);
+    background: rgba(4, 11, 22, 0.94);
+    border-color: rgba(0, 255, 136, 0.28);
   }
   .insp-text {
     color: #b8dcff;
@@ -1734,8 +1743,15 @@
     font-family: var(--mono); font-size: 8px; font-weight: 800; letter-spacing: 0.05em;
     padding: 2px 6px; border-radius: 4px; cursor: pointer;
     background: rgba(9, 18, 37, 0.88); color: var(--muted); border: 1px solid rgba(120, 144, 178, 0.30);
+    white-space: nowrap; flex-shrink: 0;
   }
   .sfx-btn.on { color: var(--emerald); border-color: rgba(0, 255, 157, 0.55); background: rgba(0, 255, 157, 0.12); }
+  .sfx-btn.matrix-btn.on {
+    color: var(--matrix);
+    border-color: rgba(0, 255, 136, 0.58);
+    background: rgba(0, 255, 136, 0.14);
+    box-shadow: 0 0 10px rgba(0, 255, 136, 0.18);
+  }
 
   /* Left-Rail Toolbar & iPhone SpringBoard Flat Squads */
   .rail-tools {
@@ -1807,10 +1823,10 @@
   .squad-box {
     position: relative; display: flex; flex-direction: column; gap: 0; overflow-x: clip; overflow-y: visible;
     min-width: 0; max-width: 100%;
-    background: rgba(4, 8, 16, 0.72);
+    background: rgba(4, 10, 18, 0.92);
     border: 1.5px solid var(--sq-border, rgba(34, 211, 238, 0.45));
     border-left: 4px solid var(--sq-accent, var(--cyan)); border-radius: 7px; padding: 0;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(0, 255, 136, 0.14);
     transition: border-color 0.15s, box-shadow 0.15s;
   }
   .squad-box.focused {
@@ -2292,6 +2308,7 @@
         <input type="text" class="tac-search" id="hqSearchInput" placeholder="Filter bots, squads, jobs, hosts (/)" aria-label="Filter command center" />
         <button type="button" class="tac-clear" id="hqSearchClear" title="Clear search (Esc)">×</button>
       </div>
+      <button type="button" class="sfx-btn matrix-btn on" id="matrixToggleBtn" title="Toggle Matrix Digital Rain backdrop (M)">MATRIX ON</button>
       <button type="button" class="sfx-btn" id="sfxToggleBtn" title="Toggle Web Audio alert chime on new NEED ME or failed jobs">SFX OFF</button>
     </div>
   </div>
@@ -2344,7 +2361,7 @@
 
   <!-- LIVE HOVER INSPECTOR & JUMP FEEDBACK -->
   <div class="box inspector">
-    <div class="insp-text" id="inspectorText"><b>[TIP]</b> Hover any Bot, Worker, or Host to highlight full dispatch conduits · Click to jump straight into its Orca Session</div>
+    <div class="insp-text" id="inspectorText"><b>[TIP]</b> Hover node for trace · Click to jump into Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [R] Scan · [M] Matrix</div>
     <div class="insp-toast" id="jumpToast"></div>
   </div>
 
@@ -2481,13 +2498,31 @@
   let knownAlertIdsForSfx = null;
   let sfxAudioCtx = null;
   const metricHist = new Map(); // hostId -> { cpu: number[], gpu: number[] }
-  const motes = Array.from({ length: 24 }, (_, i) => ({
-    rx: (i * 0.137 + 0.11) % 1,
-    ry: (i * 0.293 + 0.07) % 1,
-    vy: -0.00045 - (i % 5) * 0.00018,
-    r: 0.8 + (i % 3) * 0.55,
-    col: i % 3 === 0 ? '#00f0ff' : i % 3 === 1 ? '#a77bff' : '#00ff9d'
-  }));
+  const MATRIX_GLYPHS = Array.from({ length: 45 }, (_, i) => String.fromCharCode(0xff71 + i)).join('') + '0123456789ABCDEF\u25c8\u25c7\u25ca\u2318';
+  const MATRIX_COL_STEP = 20;
+  const MATRIX_CELL_H = 12;
+  const MATRIX_POOL_SIZE = 136;
+  const matrixStreams = Array.from({ length: MATRIX_POOL_SIZE }, (_, idx) => {
+    const h1 = Math.sin((idx + 1) * 12.9898) * 43758.5453;
+    const h2 = Math.sin((idx + 1) * 78.233) * 19341.123;
+    const f1 = h1 - Math.floor(h1);
+    const f2 = h2 - Math.floor(h2);
+    return {
+      colIdx: idx,
+      headRow: f1 * 48 - 14,
+      speed: 0.11 + f2 * 0.14,
+      trailLen: 8 + (idx % 9),
+      seed: idx * 17 + Math.floor(f1 * 97),
+      glitchMod: idx % 7
+    };
+  });
+  let matrixRainEnabled = true;
+  try {
+    matrixRainEnabled = window.localStorage?.getItem('hqRadarMatrixRain') !== '0';
+  } catch {}
+  const reducedMotionQuery = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
 
   const deckStage = document.getElementById('deckStage');
   const brainBay = document.getElementById('brainBay');
@@ -2496,6 +2531,7 @@
   const alertDeskView = document.getElementById('alertDeskView');
   const hqSearchInput = document.getElementById('hqSearchInput');
   const hqSearchClear = document.getElementById('hqSearchClear');
+  const matrixToggleBtn = document.getElementById('matrixToggleBtn');
   const sfxToggleBtn = document.getElementById('sfxToggleBtn');
   const tacScopeChips = document.getElementById('tacScopeChips');
   const readinessPill = document.getElementById('readinessPill');
@@ -3432,7 +3468,7 @@
         '<span class="bot-tags">' +
           renderAgentBadgeHtml(w.agent) +
           '<button type="button" class="ws-inspect" title="Inspect session telemetry" aria-label="Inspect session telemetry"><svg class="card-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v4"/><circle cx="8" cy="4.8" r="0.7" fill="currentColor" stroke="none"/></svg></button>' +
-          '<span class="ws-jump" title="Jump to Orca session">↗</span>' +
+          '<span class="ws-jump" title="Jump to Orca session">↗ SESSION</span>' +
         '</span>' +
       '</div>' +
       (taskTxt ? '<div class="ws-task" title="' + escapeHtml(taskTxt) + '">' + escapeHtml(toolChip + taskTxt) + '</div>' : '') +
@@ -3917,7 +3953,7 @@
 
   function updateInspectorForFocus(f) {
     if (!f) {
-      inspectorText.innerHTML = '<b>[TIP]</b> Hover or click a host to pin its conduits · Click blank space or press ESC to clear · Click a Bot or Worker to open its Orca Session';
+      inspectorText.innerHTML = '<b>[TIP]</b> Hover node for trace · Click to jump into Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [R] Scan · [M] Matrix';
       return;
     }
     const lockTag = pinned ? ' <span style="color:var(--emerald)">[PINNED · CLICK BLANK TO CLEAR]</span>' : '';
@@ -4531,7 +4567,7 @@
   document.addEventListener('click', async (ev) => {
     const target = ev.target;
     if (isColorPickerOpen()) {
-      if (target && target.closest && target.closest('#sqColorPopover, [data-sq-action="color"], #scanBtn, #sfxToggleBtn, #sfxBtn')) return;
+      if (target && target.closest && target.closest('#sqColorPopover, [data-sq-action="color"], #scanBtn, #sfxToggleBtn, #sfxBtn, #matrixToggleBtn')) return;
       closeSquadColorPopover();
       return;
     }
@@ -4699,6 +4735,31 @@
       hqSearchClear.classList.remove('show');
       lastRenderSig = '';
       if (snap) renderDom(snap);
+    });
+  }
+
+  function applyMatrixRainState(enabled, announce) {
+    matrixRainEnabled = Boolean(enabled);
+    document.body.classList.toggle('matrix-off', !matrixRainEnabled);
+    if (matrixToggleBtn) {
+      matrixToggleBtn.classList.toggle('on', matrixRainEnabled);
+      matrixToggleBtn.textContent = matrixRainEnabled ? 'MATRIX ON' : 'MATRIX OFF';
+    }
+    try {
+      window.localStorage?.setItem('hqRadarMatrixRain', matrixRainEnabled ? '1' : '0');
+    } catch {}
+    if (announce) {
+      showToast(matrixRainEnabled ? 'Matrix digital rain ON' : 'Matrix digital rain OFF');
+    }
+    if (typeof startLoop === 'function' && !isStackedLayout()) {
+      if (reducedMotionQuery && reducedMotionQuery.matches) drawFrame();
+      else startLoop();
+    }
+  }
+  applyMatrixRainState(matrixRainEnabled, false);
+  if (matrixToggleBtn) {
+    matrixToggleBtn.addEventListener('click', () => {
+      applyMatrixRainState(!matrixRainEnabled, true);
     });
   }
 
@@ -5421,17 +5482,35 @@
     if (ev.key === '/') {
       ev.preventDefault();
       if (hqSearchInput) hqSearchInput.focus();
-    } else if (ev.key === 'r' && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
-      if (scanBtn) scanBtn.click();
-    } else if ((ev.key === '[' || ev.key === ']') && snap) {
-      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
-      const ids = [null, ...layout.squads.map((s) => s.id)];
-      if (ids.length > 1) {
-        const curIdx = ids.indexOf(focusedSquadId);
-        const step = ev.key === ']' ? 1 : -1;
-        focusedSquadId = ids[(curIdx + step + ids.length) % ids.length];
-        lastRenderSig = '';
-        renderDom(snap);
+    } else if (!ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      const k = String(ev.key || '').toLowerCase();
+      if (k === '1') {
+        switchCmdTab('jobs');
+      } else if (k === '2') {
+        switchCmdTab('feed');
+      } else if (k === '3') {
+        switchCmdTab('alerts');
+      } else if (k === 'n') {
+        const nyList = Array.isArray(snap?.needsYou) ? snap.needsYou : [];
+        if (nyList.length > 0 && kpiNeedsChip) {
+          kpiNeedsChip.click();
+        } else {
+          showToast('No pending NEED ME decisions');
+        }
+      } else if (k === 'm') {
+        if (matrixToggleBtn) matrixToggleBtn.click();
+      } else if (k === 'r') {
+        if (scanBtn) scanBtn.click();
+      } else if ((ev.key === '[' || ev.key === ']') && snap) {
+        const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+        const ids = [null, ...layout.squads.map((s) => s.id)];
+        if (ids.length > 1) {
+          const curIdx = ids.indexOf(focusedSquadId);
+          const step = ev.key === ']' ? 1 : -1;
+          focusedSquadId = ids[(curIdx + step + ids.length) % ids.length];
+          lastRenderSig = '';
+          renderDom(snap);
+        }
       }
     }
   });
@@ -5467,7 +5546,7 @@
 
     const cx = laneBox ? (laneBox.left + laneBox.width / 2) : w * 0.44;
     const cy = laneBox ? (laneBox.top + laneBox.height / 2) : h * 0.52;
-    const maxR = Math.min(115, Math.max(32, (laneBox ? laneBox.width : 90) * 0.42));
+    const maxR = Math.min(148, Math.max(32, (laneBox ? laneBox.width : 90) * 0.36));
 
     const botPorts = new Map();
     deckStage.querySelectorAll('.bot-node').forEach((el) => {
@@ -5644,21 +5723,62 @@
       return;
     }
 
-    sweepAngle = (sweepAngle + 0.022) % (Math.PI * 2);
-    ringAngle = (ringAngle - 0.007) % (Math.PI * 2);
-    wavePhase += 0.08;
+    const reducedMotion = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+    const activeWorkersCount = snap?.summary?.activeWorkers || 0;
+    const hasNeedsYou = (snap?.summary?.needsYouCount || 0) > 0;
+    if (!reducedMotion) {
+      sweepAngle = (sweepAngle + 0.022) % (Math.PI * 2);
+      ringAngle = (ringAngle - 0.007) % (Math.PI * 2);
+      wavePhase += 0.08;
+    }
 
-    // 0. Floating Cyber Data-Motes (zero shadowBlur)
-    if (laneBox) {
-      for (let i = 0; i < motes.length; i++) {
-        const m = motes[i];
-        m.ry += m.vy;
-        if (m.ry < 0) m.ry = 1;
-        ctx.globalAlpha = 0.26 + 0.16 * Math.sin(wavePhase + m.rx * 12);
-        ctx.fillStyle = m.col;
-        ctx.beginPath();
-        ctx.arc(laneBox.left + m.rx * laneBox.width, laneBox.top + m.ry * laneBox.height, m.r, 0, Math.PI * 2);
-        ctx.fill();
+    // 0. True Matrix Phosphor Digital Rain Engine (zero shadowBlur, spatial zoning)
+    if (matrixRainEnabled && !document.body.classList.contains('matrix-off')) {
+      const colCount = Math.min(MATRIX_POOL_SIZE, Math.max(1, Math.floor(w / MATRIX_COL_STEP)));
+      const maxRows = Math.ceil(h / MATRIX_CELL_H) + 2;
+      const speedMult = activeWorkersCount > 0 ? 1.25 : 1.0;
+      const tickBucket = Math.floor(wavePhase * 0.85);
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+
+      for (let col = 0; col < colCount; col++) {
+        const s = matrixStreams[col];
+        if (!reducedMotion) {
+          s.headRow += s.speed * speedMult;
+          if (s.headRow - s.trailLen > maxRows + 4) {
+            s.headRow = -2 - (col % 6);
+          }
+        }
+        const x = 10 + col * MATRIX_COL_STEP;
+        const inCorridor = Boolean(laneBox && x >= laneBox.left + 4 && x <= laneBox.left + laneBox.width - 4);
+        const headInt = Math.floor(s.headRow);
+        for (let step = 0; step <= s.trailLen; step++) {
+          const row = headInt - step;
+          if (row < -1 || row > maxRows) continue;
+          const py = row * MATRIX_CELL_H;
+          if (py < 0 || py > h) continue;
+          const gIdx = Math.abs(s.seed + row * 7 + (step === 0 ? tickBucket : 0)) % MATRIX_GLYPHS.length;
+          const ch = MATRIX_GLYPHS[gIdx];
+          if (inCorridor) {
+            const isGlitch = activeWorkersCount > 0 && ((col + row + tickBucket) % 9 === 0) && step <= 2;
+            if (step === 0) {
+              ctx.globalAlpha = 0.72;
+              ctx.fillStyle = isGlitch ? (s.glitchMod < 4 ? '#00f0ff' : '#ff2a85') : '#e9fff4';
+            } else if (step === 1) {
+              ctx.globalAlpha = 0.58;
+              ctx.fillStyle = isGlitch ? '#00f0ff' : '#7effc2';
+            } else {
+              const frac = 1 - step / (s.trailLen + 1);
+              ctx.globalAlpha = 0.08 + frac * 0.36;
+              ctx.fillStyle = frac > 0.62 ? '#00ff88' : frac > 0.32 ? '#00b860' : '#004224';
+            }
+          } else {
+            ctx.globalAlpha = step === 0 ? 0.085 : Math.max(0.02, 0.065 * (1 - step / (s.trailLen + 1)));
+            ctx.fillStyle = step === 0 ? '#7effc2' : '#00b860';
+          }
+          ctx.fillText(ch, x, py);
+        }
       }
       ctx.globalAlpha = 1;
     }
@@ -5682,54 +5802,111 @@
       ctx.fill();
     }
 
-    // 1. Holographic Counter-Rotating Cyber Radar
-    for (let i = 1; i <= 3; i++) {
-      const r = (maxR / 3) * i;
+    // 1. Holographic Counter-Rotating Cyber + Matrix Radar
+    for (let i = 1; i <= 4; i++) {
+      const r = (maxR / 4) * i;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = i === 3 ? 'rgba(0, 240, 255, 0.16)' : 'rgba(0, 240, 255, 0.10)';
-      ctx.lineWidth = 1;
-      if (i === 2) ctx.setLineDash([4, 5]);
+      if (i === 4 && hasNeedsYou) {
+        ctx.strokeStyle = 'rgba(255, 184, 0, 0.62)';
+        ctx.lineWidth = 1.4;
+      } else {
+        ctx.strokeStyle = i === 4 ? 'rgba(0, 255, 136, 0.28)' : i === 2 ? 'rgba(0, 240, 255, 0.16)' : 'rgba(0, 255, 136, 0.12)';
+        ctx.lineWidth = 1;
+      }
+      if (i === 2 || i === 3) ctx.setLineDash([4, 5]);
       else ctx.setLineDash([]);
       ctx.stroke();
     }
     ctx.setLineDash([]);
 
+    // Cardinal crosshair reticle (N / E / S / W)
+    if (maxR >= 44) {
+      ctx.beginPath();
+      ctx.moveTo(cx - maxR - 6, cy);
+      ctx.lineTo(cx - maxR * 0.25, cy);
+      ctx.moveTo(cx + maxR * 0.25, cy);
+      ctx.lineTo(cx + maxR + 6, cy);
+      ctx.moveTo(cx, cy - maxR - 6);
+      ctx.lineTo(cx, cy - maxR * 0.25);
+      ctx.moveTo(cx, cy + maxR * 0.25);
+      ctx.lineTo(cx, cy + maxR + 6);
+      ctx.strokeStyle = 'rgba(0, 255, 136, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.78)' : 'rgba(0, 255, 136, 0.56)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('N', cx, cy - maxR - 11);
+      ctx.fillText('S', cx, cy + maxR + 11);
+      ctx.fillText('W', cx - maxR - 12, cy);
+      ctx.fillText('E', cx + maxR + 12, cy);
+    }
+
+    // 24 counter-rotating degree hash marks
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(ringAngle);
     ctx.beginPath();
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
       const ca = Math.cos(a), sa = Math.sin(a);
-      ctx.moveTo(ca * (maxR - 5), sa * (maxR - 5));
-      ctx.lineTo(ca * (maxR + 3), sa * (maxR + 3));
+      const inner = k % 2 === 0 ? maxR - 6 : maxR - 3;
+      const outer = k % 2 === 0 ? maxR + 4 : maxR + 2;
+      ctx.moveTo(ca * inner, sa * inner);
+      ctx.lineTo(ca * outer, sa * outer);
     }
-    ctx.strokeStyle = 'rgba(0, 240, 255, 0.22)';
+    ctx.strokeStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.36)' : 'rgba(0, 240, 255, 0.28)';
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
 
+    // Dual-color phosphor sweep sector (cyber cyan + Matrix emerald)
     const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR);
-    grad.addColorStop(0, 'rgba(0, 240, 255, 0.24)');
-    grad.addColorStop(0.65, 'rgba(0, 240, 255, 0.08)');
+    grad.addColorStop(0, 'rgba(0, 255, 136, 0.24)');
+    grad.addColorStop(0.55, 'rgba(0, 240, 255, 0.12)');
     grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, maxR, sweepAngle - 0.65, sweepAngle);
+    ctx.arc(cx, cy, maxR, sweepAngle - 0.70, sweepAngle);
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
 
+    // Expanding center pulse ping
+    const pingFrac = (wavePhase * 0.085) % 1;
+    const pingR = 8 + pingFrac * Math.max(12, maxR - 10);
+    ctx.beginPath();
+    ctx.arc(cx, cy, pingR, 0, Math.PI * 2);
+    ctx.strokeStyle = hasNeedsYou ? 'rgba(255, 184, 0, ' + (0.42 * (1 - pingFrac)).toFixed(3) + ')' : 'rgba(0, 255, 136, ' + (0.38 * (1 - pingFrac)).toFixed(3) + ')';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
     // Central core halo (dual circle, zero shadowBlur)
     ctx.beginPath();
     ctx.arc(cx, cy, 9, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 240, 255, 0.20)';
+    ctx.fillStyle = 'rgba(0, 255, 136, 0.20)';
     ctx.fill();
     ctx.beginPath();
     ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#00f0ff';
+    ctx.fillStyle = '#00ff88';
     ctx.fill();
+
+    // Subtle Matrix status readout below radar (clears .mesh-pill and oscilloscope)
+    if (laneBox && laneBox.width >= 150 && cy + maxR + 30 < laneBox.bottom - 58) {
+      ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.78)' : activeWorkersCount > 0 ? 'rgba(0, 255, 136, 0.72)' : 'rgba(140, 178, 212, 0.62)';
+      const statusTxt = hasNeedsYou
+        ? ('ALERT // ' + (snap?.summary?.needsYouCount || 0) + ' NEED ME')
+        : activeWorkersCount > 0
+          ? ('MATRIX SYNC // ' + activeWorkersCount + ' ACTIVE')
+          : 'NEURAL CORRIDOR // STANDBY';
+      ctx.fillText(statusTxt, cx, cy + maxR + 20);
+    }
 
     // 2. Dual-Pass Neon Conduits (10x faster than shadowBlur)
     const hasFocus = Boolean(activeFocus());
@@ -5862,10 +6039,18 @@
     }
     ctx.globalAlpha = 1;
 
+    if (reducedMotion) {
+      rafId = 0;
+      return;
+    }
     rafId = requestAnimationFrame(drawFrame);
   }
 
   function startLoop() {
+    if (reducedMotionQuery && reducedMotionQuery.matches) {
+      if (!document.hidden) drawFrame();
+      return;
+    }
     if (!rafId && !document.hidden) rafId = requestAnimationFrame(drawFrame);
   }
   document.addEventListener('visibilitychange', () => {
@@ -6296,12 +6481,12 @@
 
       const cinPackets = [];
       const cinRipples = [];
-      const cinMotes = Array.from({ length: 48 }, (_, i) => ({
-        x: 500 + ((i * 73) % 610),
-        y: 120 + ((i * 119) % 860),
-        vy: -0.55 - (i % 4) * 0.35,
-        r: 1.2 + (i % 3) * 0.9,
-        col: i % 3 === 0 ? '#00f0ff' : i % 3 === 1 ? '#ff2a85' : '#a77bff'
+      const cinMatrixCols = Array.from({ length: 28 }, (_, i) => ({
+        x: 500 + i * 22,
+        y0: ((i * 53) % 700),
+        speed: 85 + (i % 5) * 28,
+        len: 10 + (i % 6),
+        seed: i * 19 + 7
       }));
 
       let frameIdx = 0;
@@ -6440,19 +6625,33 @@
           if (chipX > W - 120) break;
         }
 
-        // Center Arena: Motes + Triple Counter-Rotating Holographic Radar + Oscilloscope
+        // Center Arena: Deterministic Matrix Phosphor Columns + Triple Counter-Rotating Holographic Radar + Oscilloscope
         const rcx = 810, rcy = 510, rMax = 215;
-        for (const m of cinMotes) {
-          m.y += m.vy;
-          if (m.y < 120) m.y = 980;
-          c.save();
-          c.beginPath();
-          c.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-          c.fillStyle = m.col;
-          c.globalAlpha = 0.35 + 0.2 * Math.sin(tSec * 3 + m.x);
-          c.fill();
-          c.restore();
+        c.save();
+        c.font = 'bold 13px ui-monospace, Menlo, monospace';
+        c.textAlign = 'center';
+        c.textBaseline = 'top';
+        const cinBucket = Math.floor(tSec * 7);
+        for (let ci = 0; ci < cinMatrixCols.length; ci++) {
+          const col = cinMatrixCols[ci];
+          const headY = 128 + ((col.y0 + tSec * col.speed) % 860);
+          for (let st = 0; st <= col.len; st++) {
+            const py = headY - st * 15;
+            if (py < 128 || py > 980) continue;
+            const gIdx = Math.abs(col.seed + Math.floor(py / 15) * 5 + (st === 0 ? cinBucket : 0)) % MATRIX_GLYPHS.length;
+            const isGlitch = (data.summary.activeWorkers || 0) > 0 && ((ci + st + cinBucket) % 11 === 0) && st <= 1;
+            if (st === 0) {
+              c.globalAlpha = 0.72;
+              c.fillStyle = isGlitch ? '#00f0ff' : '#e9fff4';
+            } else {
+              const frac = 1 - st / (col.len + 1);
+              c.globalAlpha = 0.09 + frac * 0.36;
+              c.fillStyle = isGlitch ? '#ff2a85' : frac > 0.55 ? '#00ff88' : '#008c4a';
+            }
+            c.fillText(MATRIX_GLYPHS[gIdx], col.x, py);
+          }
         }
+        c.restore();
 
         c.save();
         for (let i = 1; i <= 4; i++) {

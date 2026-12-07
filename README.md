@@ -49,6 +49,11 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 
 ## Release Highlights
 
+- **v0.6.3 — Balanced Right Host Lane, Expanded Center Mesh Corridor, Cyberpunk × Matrix Rain & Instant Hotkeys**:
+  - Rebalanced `.deck-grid` proportions across `>= 1440px` (`24% / 32.6% / 41.5%` at `1920px`, with an `840px` Right Host cap on `2560px` ultrawide displays), `960px–1439px` (`29.5% / 23.7% / 44.1%` at `1180px`), and `< 960px` wallboard fallback while keeping `320px` single-column rendering overflow-free.
+  - Replaced floating motes in `#meshCanvas` and the `1080p` cinema exporter with a zero-`shadowBlur` Matrix Phosphor Digital Rain engine (`0xFF71–0xFF9D` katakana + hex + cyber glyphs) featuring spatial corridor zoning, active-worker cyan/magenta packet glitches, and `prefers-reduced-motion` static snapshot support.
+  - Upgraded the widened center corridor into a 4-ring Holographic Radar with `N / E / S / W` crosshair reticle, 24 counter-rotating degree ticks, dual-color Matrix/cyan sweep, expanding pulse ping, amber `NEED ME` ring alerts, obsidian HUD framing, and backlit `.mesh-pill` transponders.
+  - Added a 1-click `MATRIX ON / OFF` toggle pill (`#matrixToggleBtn`, persisted in `localStorage`) and instant power-user hotkeys: `1`/`2`/`3` (`LIVE JOBS` / `OPS FEED` / `ALERT DESK`), `N` (`NEED ME` jump), and `M` (Matrix rain toggle).
 - **v0.6.2 — Wider Bot & Host Lanes, Unbreakable Pills, Zero Clipping & Truthful `NEED ME` Jump**:
   - Rebalanced `.deck-grid` across wide sidebar (`960–1439px`) and 1080p/ultrawide (`>= 1440px`) breakpoints in both Orca panel and fullscreen wallboard modes, reclaiming excess center mesh void so Left `BOT BRAINS` and Right `HOSTS` display markedly more content.
   - Enabled 2-line wrapped task summaries on Bot and Worker cards, raised Ops Feed / Alert Desk viewport height, lifted the 4-worker UI slice cap so all returned workers (5-per-host fairness + all working workers) render cleanly, and automatically recomputed conduits via `ResizeObserver`.
