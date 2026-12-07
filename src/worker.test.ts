@@ -3597,6 +3597,7 @@ test('collectHqSnapshot resolves chatWorkspaceId from worktree ps folder rows an
       kind: 'folder',
       name: 'Alpha Team',
       path: '/Users/hub/.orca/chats/group-alpha-team',
+      branch: null,
       hostId: 'runtime:env-hub'
     }
   ]
@@ -5027,9 +5028,19 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
       })
     })
 
-    const targetsRes = await fetch(`${wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '')}/json/list`)
-    const targets = (await targetsRes.json()) as Array<{ webSocketDebuggerUrl?: string; type?: string }>
-    const pageWsUrl = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl || wsUrl
+    const httpBase = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '')
+    let pageWsUrl: string | null = null
+    for (let i = 0; i < 40; i++) {
+      const targetsRes = await fetch(`${httpBase}/json/list`)
+      const targets = (await targetsRes.json()) as Array<{ webSocketDebuggerUrl?: string; type?: string }>
+      const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
+      if (pageTarget?.webSocketDebuggerUrl) {
+        pageWsUrl = pageTarget.webSocketDebuggerUrl
+        break
+      }
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    if (!pageWsUrl) throw new Error('No CDP page target appeared')
     const ws = new WebSocket(pageWsUrl)
     await new Promise<void>((resolve, reject) => {
       ws.addEventListener('open', () => resolve(), { once: true })
@@ -5345,6 +5356,10 @@ test('v0.6.2: headless Chromium CDP verifies lane widths, 2-line bot summary, un
     }
   } finally {
     chromeProc.kill('SIGKILL')
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, 1000)
+      chromeProc.on('exit', () => { clearTimeout(t); resolve() })
+    })
     server.close()
     await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
   }
@@ -5372,6 +5387,7 @@ test('v0.6.2 NEED ME jump regression: rejects selector_not_found false-positive 
             kind: 'folder',
             name: 'Home',
             path: '/Users/dev/.orca/bots/local-home',
+            branch: null,
             hostId: 'local'
           },
           {
@@ -5379,6 +5395,7 @@ test('v0.6.2 NEED ME jump regression: rejects selector_not_found false-positive 
             kind: 'folder',
             name: 'Local Copilot',
             path: '/Users/dev/.orca/bots/local-copilot',
+            branch: null,
             hostId: 'local'
           }
         ],
@@ -6108,7 +6125,323 @@ test('v0.6.2 headless Chromium CDP: clicking .bot-node.needs-you, .ny-pill, and 
     }
   } finally {
     chromeProc.kill('SIGKILL')
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, 1000)
+      chromeProc.on('exit', () => { clearTimeout(t); resolve() })
+    })
     server.close()
     await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
   }
+})
+
+test('v0.6.2 R1 P1/P2 regression: runtime:env:folder selector_not_found guard, CLI option-injection validation, remote Home isolation, and hub-relay 400 invalid_params', async () => {
+  // 1. P1-1: runtime:env-hub:folder:... listed in workspace.list where workspace.open returns {opened:true}
+  //    but agents.list rejects with selector_not_found -> MUST return opened:false in BOTH hq.openNeedsYou and hq.openSession
+  const p1Host = mockHost({
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': {
+        workspaces: [
+          {
+            id: 'runtime:env-hub:folder:group-alpha-1',
+            kind: 'folder',
+            name: 'Alpha Team',
+            path: '/Users/hub/.orca/chats/group-alpha-team',
+            branch: null,
+            hostId: 'runtime:env-hub'
+          }
+        ],
+        truncated: false
+      },
+      'workspace.open': { opened: true },
+      'agents.list': () => {
+        throw new Error('selector_not_found')
+      }
+    }
+  })
+
+  const cliInvocations: string[] = []
+  const now = Date.now()
+  const p1Cli: CliRunner = async (args) => {
+    cliInvocations.push(args.join(' '))
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return { environments: [{ id: 'env-hub', name: 'hub-mac', endpoints: [{ endpoint: 'ws://100.64.0.10:6768' }] }] }
+    }
+    if (args[0] === 'bot' && args[1] === 'list' && args.includes('hub-mac')) {
+      return { bots: [{ id: 'b-hub', name: 'Alpha Delivery', agent: 'codex', chats: { count: 2 } }] }
+    }
+    if (args[0] === 'bot' && args[1] === 'chats') {
+      return {
+        chats: [
+          { id: 'c1', title: 'Alpha Team', lastActivityAt: now - 1000, lastAsked: 'Ship?', lastSaid: 'Waiting' }
+        ]
+      }
+    }
+    if (args[0] === 'worktree' && args[1] === 'ps' && args.includes('hub-mac')) {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'folder:group-alpha-1',
+            hostId: 'local',
+            repo: 'Bots',
+            path: '/Users/hub/.orca/chats/group-alpha-team',
+            bot: 'Alpha Delivery',
+            botHome: false,
+            displayName: 'Home',
+            status: 'active',
+            lastActivityAt: now - 1000
+          }
+        ]
+      }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  let relayedPayloads: Array<Record<string, unknown>> = []
+  const p1Worker = await mountWorker({
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, p1Cli, async () => null, undefined, async () => true, undefined, noopHubRelay),
+    deactivate: main.deactivate
+  }, { host: p1Host })
+
+  try {
+    await p1Worker.request('hq.getSnapshot')
+
+    const nyFail = await p1Worker.request('hq.openNeedsYou', {
+      host: 'hub-mac',
+      botName: 'Alpha Delivery',
+      workspaceId: 'runtime:env-hub:folder:group-alpha-1',
+      chatTitle: 'Alpha Team',
+      itemNumber: 701,
+      kind: 'item'
+    })
+    assert.equal(nyFail.opened, false)
+    assert.equal(nyFail.mode, 'inspector')
+    assert.equal(nyFail.reason, 'remote_bot_item')
+
+    const sessFail = await p1Worker.request('hq.openSession', {
+      host: 'hub-mac',
+      botName: 'Alpha Delivery',
+      workspaceId: 'runtime:env-hub:folder:group-alpha-1',
+      title: 'Alpha Team'
+    })
+    assert.equal(sessFail.opened, false)
+    assert.equal(sessFail.reason, 'bot_chat_unavailable')
+
+    // 2. P1-2: CLI option-injection guards in hq.openNeedsYou (chatId / botName)
+    cliInvocations.length = 0
+    await p1Worker.request('hq.openNeedsYou', {
+      host: 'local',
+      botName: 'Valid Bot',
+      chatId: '--evil-chat',
+      kind: 'item'
+    })
+    await p1Worker.request('hq.openNeedsYou', {
+      host: 'local',
+      botName: '--evil-bot',
+      chatId: 'valid-chat-1',
+      kind: 'item'
+    })
+    await p1Worker.request('hq.openNeedsYou', {
+      host: 'local',
+      botName: 'Valid Bot',
+      chatId: 'chat with whitespace',
+      kind: 'item'
+    })
+    assert.equal(cliInvocations.some((c) => c.startsWith('bot chats open')), false, 'Invalid chatId/botName must never invoke bot chats open')
+
+    // 3. P1-2: Invalid itemNumber (-42, 0, 1.5) & -evil-bot in hq.inspectSession
+    cliInvocations.length = 0
+    for (const badItem of [-42, 0, 1.5]) {
+      const inspBadItem = await p1Worker.request('hq.inspectSession', {
+        kind: 'bot',
+        host: 'hub-mac',
+        botName: 'Alpha Delivery',
+        itemNumber: badItem
+      })
+      assert.equal(inspBadItem.ok, true)
+      assert.equal(inspBadItem.botChats.length, 1, `botChats must still load for invalid itemNumber=${badItem}`)
+      assert.equal(cliInvocations.some((c) => c.includes('bot item show')), false, `itemNumber=${badItem} must never invoke bot item show`)
+    }
+
+    cliInvocations.length = 0
+    const inspEvilBot = await p1Worker.request('hq.inspectSession', {
+      kind: 'bot',
+      host: 'hub-mac',
+      botName: '-evil-bot'
+    })
+    assert.equal(inspEvilBot.ok, true)
+    assert.equal(cliInvocations.some((c) => c.startsWith('bot ')), false, '-evil-bot must never reach bot CLI')
+  } finally {
+    await p1Worker.deactivate()
+  }
+
+  // Verify invalid itemNumber is never forwarded to hubRelayClient.inspectSession either
+  relayedPayloads = []
+  const relayWorker = await mountWorker({
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(
+        orca,
+        p1Cli,
+        async () => null,
+        undefined,
+        async () => true,
+        undefined,
+        {
+          async fetchSnapshot() {
+            return {
+              ok: true,
+              host: {
+                hostname: 'hub-mac',
+                metrics: null,
+                bots: [{ id: 'b-hub', name: 'Alpha Delivery', agent: 'codex' }],
+                worktrees: [],
+                dispatches: [],
+                needsYou: [
+                  { id: 'ny-99', number: 99, bot: 'Alpha Delivery', status: 'needs_you', title: 'Test', question: 'Q?', updatedAt: now }
+                ]
+              },
+              children: []
+            }
+          },
+          async activateWorktree() { return false },
+          async inspectSession(_t, payload) {
+            relayedPayloads.push(payload as Record<string, unknown>)
+            return { ok: true, botChats: [{ id: 'c1', title: 'Home', lastActivityAt: now, lastAsked: null, lastSaid: null }] }
+          }
+        }
+      ),
+    deactivate: main.deactivate
+  }, {
+    host: mockHost({
+      results: {
+        'settings.get': { settings: { hubRelays: 'hub-mac=http://100.64.0.10:19768#tok' } },
+        'workspace.list': { workspaces: [], truncated: false }
+      }
+    })
+  })
+  try {
+    await relayWorker.request('hq.getSnapshot')
+    const out = await relayWorker.request('hq.inspectSession', {
+      kind: 'bot',
+      host: 'hub-mac',
+      botName: 'Alpha Delivery',
+      itemNumber: -42
+    })
+    assert.equal(out.ok, true)
+    assert.equal(out.botChats.length, 1)
+    assert.equal(relayedPayloads.length, 1)
+    assert.equal('itemNumber' in relayedPayloads[0], false, 'Invalid itemNumber must not be forwarded to hubRelayClient.inspectSession')
+  } finally {
+    await relayWorker.deactivate()
+  }
+
+  // 4. P2-1: hub-relay.mjs /v1/inspect-session rejects itemNumber: true, itemNumber: [1], itemNumber: "  ", host: "-evil-host" with 400 invalid_params
+  const http = await import('node:http')
+  const { spawn } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const probeSrv = http.createServer()
+  await new Promise<void>((resolve) => probeSrv.listen(0, '127.0.0.1', () => resolve()))
+  const relayPort = (probeSrv.address() as { port: number }).port
+  await new Promise<void>((resolve) => probeSrv.close(() => resolve()))
+
+  const relayPath = fileURLToPath(new URL('../scripts/hub-relay.mjs', import.meta.url).href)
+  const relayProc = spawn(
+    process.execPath,
+    [relayPath, '--host', '127.0.0.1', '--port', String(relayPort), '--token', 'r1-test-tok', '--require-token'],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  )
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let buf = ''
+      const timer = setTimeout(() => reject(new Error(`hub-relay did not start: ${buf}`)), 8000)
+      const onData = (c: Uint8Array | string) => {
+        buf += String(c)
+        if (buf.includes(`listening on http://127.0.0.1:${relayPort}`)) {
+          clearTimeout(timer)
+          resolve()
+        }
+      }
+      relayProc.stdout.on('data', onData)
+      relayProc.stderr.on('data', onData)
+      relayProc.on('exit', (code: number | null) => {
+        clearTimeout(timer)
+        reject(new Error(`hub-relay exited early (${code}): ${buf}`))
+      })
+    })
+
+    const postRelay = (body: unknown) =>
+      new Promise<{ status: number; json: { ok?: boolean; error?: string } }>((resolve, reject) => {
+        const payload = JSON.stringify(body)
+        const req = http.request(
+          `http://127.0.0.1:${relayPort}/v1/inspect-session`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer r1-test-tok',
+              'Content-Type': 'application/json',
+              'Content-Length': String(Buffer.byteLength(payload, 'utf8'))
+            }
+          },
+          (res) => {
+            let raw = ''
+            res.on('data', (c) => { raw += String(c) })
+            res.on('end', () => resolve({ status: res.statusCode || 0, json: JSON.parse(raw) }))
+          }
+        )
+        req.on('error', reject)
+        req.write(payload)
+        req.end()
+      })
+
+    for (const badBody of [
+      { itemNumber: true },
+      { itemNumber: [1] },
+      { itemNumber: '   ' },
+      { host: '-evil-host' },
+      { dispatchId: '-evil-dispatch' }
+    ]) {
+      const resp = await postRelay(badBody)
+      assert.equal(resp.status, 400, `Expected 400 for ${JSON.stringify(badBody)}`)
+      assert.equal(resp.json.error, 'invalid_params')
+    }
+  } finally {
+    relayProc.kill('SIGKILL')
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, 1000)
+      relayProc.on('exit', () => { clearTimeout(t); resolve() })
+    })
+  }
+
+  // 5. P2-2: registerFolderKey only registers bare keys in folderWorkspaceByTitle for ownerHost === 'local'
+  const folderMapOut = new Map<string, string>()
+  const p2OrcaApi = ({
+    host: {
+      call: async (method: string) => {
+        if (method === 'settings.get') return { settings: {} }
+        if (method === 'workspace.list') return { workspaces: [], truncated: false }
+        return null
+      }
+    },
+    panels: { handle() {}, post() {} },
+    commands: { register() {} },
+    events: { on() {} },
+    log() {}
+  }) as unknown as Parameters<typeof main.collectHqSnapshot>[0]
+  await main.collectHqSnapshot(
+    p2OrcaApi,
+    p1Cli,
+    async () => null,
+    [],
+    async () => null,
+    undefined,
+    noopHubRelay,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    folderMapOut
+  )
+  assert.equal(folderMapOut.get('hub-mac::home'), 'folder:group-alpha-1')
+  assert.equal(folderMapOut.has('home'), false, 'Remote displayName "Home" must never populate bare host-unscoped folderWorkspaceByTitle')
 })

@@ -4610,6 +4610,7 @@
       const host = bEl.getAttribute('data-host') || 'local';
       if (bEl.classList.contains('needs-you')) {
         const nyItem = (snap?.needsYou || []).find((x) => x.bot === bName) || null;
+        const nyNumRaw = bEl.getAttribute('data-ny-num');
         await jumpToNeedsYou({
           host: nyItem?.host || host,
           botName: bName,
@@ -4619,7 +4620,7 @@
           chatTitle: nyItem?.chatTitle || bEl.getAttribute('data-chat-title') || null,
           chatWorkspaceId: nyItem?.chatWorkspaceId || null,
           terminalId: nyItem?.terminalId || null,
-          itemNumber: nyItem?.number ?? null,
+          itemNumber: nyItem?.number ?? (nyNumRaw ? Number(nyNumRaw) : null),
           kind: nyItem?.kind || 'item'
         }, bName);
         return;

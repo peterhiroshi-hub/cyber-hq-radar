@@ -979,7 +979,18 @@ const server = http.createServer((req, res) => {
           const rawItemNum = body?.itemNumber
           let itemNumber = null
           if (rawItemNum !== undefined && rawItemNum !== null && rawItemNum !== '') {
-            const parsedNum = typeof rawItemNum === 'number' ? rawItemNum : Number(rawItemNum)
+            if (typeof rawItemNum !== 'number' && typeof rawItemNum !== 'string') {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"ok":false,"error":"invalid_params"}')
+              return
+            }
+            const trimmedNum = typeof rawItemNum === 'string' ? rawItemNum.trim() : null
+            if (trimmedNum !== null && !/^\d+$/.test(trimmedNum)) {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"ok":false,"error":"invalid_params"}')
+              return
+            }
+            const parsedNum = trimmedNum !== null ? Number(trimmedNum) : rawItemNum
             if (!Number.isInteger(parsedNum) || parsedNum <= 0 || parsedNum > 1_000_000_000) {
               res.writeHead(400, { 'Content-Type': 'application/json' })
               res.end('{"ok":false,"error":"invalid_params"}')
@@ -988,17 +999,17 @@ const server = http.createServer((req, res) => {
             itemNumber = parsedNum
           }
 
-          if (host && !/^[a-zA-Z0-9._-]+$/.test(host)) {
+          if (host && !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(host)) {
             res.writeHead(400, { 'Content-Type': 'application/json' })
             res.end('{"ok":false,"error":"invalid_params"}')
             return
           }
-          if (dispatchId && (dispatchId.length > 120 || !/^[a-zA-Z0-9._:-]+$/.test(dispatchId))) {
+          if (dispatchId && (dispatchId.length > 120 || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(dispatchId))) {
             res.writeHead(400, { 'Content-Type': 'application/json' })
             res.end('{"ok":false,"error":"invalid_params"}')
             return
           }
-          if (terminalId && (terminalId.length > 160 || !/^[a-zA-Z0-9._:-]+$/.test(terminalId))) {
+          if (terminalId && (terminalId.length > 160 || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(terminalId))) {
             res.writeHead(400, { 'Content-Type': 'application/json' })
             res.end('{"ok":false,"error":"invalid_params"}')
             return

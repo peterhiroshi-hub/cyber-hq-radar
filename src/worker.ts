@@ -1575,6 +1575,54 @@ function mapBotChatsPreview(raw: unknown): BotChatPreview[] {
     })
 }
 
+function isFolderWorkspaceId(id: string | null | undefined): boolean {
+  return Boolean(id && (id.startsWith('folder:') || id.includes(':folder:')))
+}
+
+function parseValidChatId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 160 ||
+    trimmed.startsWith('-') ||
+    /[\x00-\x1f\x7f]/.test(trimmed) ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/.test(trimmed)
+  ) {
+    return null
+  }
+  return trimmed
+}
+
+function isValidCliBotName(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  return (
+    trimmed.length >= 1 &&
+    trimmed.length <= 120 &&
+    !trimmed.startsWith('-') &&
+    !/[\x00-\x1f\x7f]/.test(trimmed)
+  )
+}
+
+function isValidCliHost(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  return (
+    trimmed.length >= 1 &&
+    trimmed.length <= 120 &&
+    !trimmed.startsWith('-') &&
+    !/[\x00-\x1f\x7f]/.test(trimmed) &&
+    /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(trimmed)
+  )
+}
+
+function parsePositiveItemNumber(raw: unknown): number | null {
+  return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 && raw <= 1_000_000_000
+    ? raw
+    : null
+}
+
 function extractNeedsYouDetailFromItemShow(
   rawShow: unknown,
   fallbackHost: HostId,
@@ -2411,7 +2459,7 @@ export async function collectHqSnapshot(
     if (force || !folderWorkspaceByHostTitle.has(lowerScopedKey)) {
       folderWorkspaceByHostTitle.set(lowerScopedKey, worktreeId)
     }
-    if (force || !folderWorkspaceByTitle.has(k)) {
+    if (ownerHost === 'local' && (force || !folderWorkspaceByTitle.has(k))) {
       folderWorkspaceByTitle.set(k, worktreeId)
     }
   }
@@ -2424,7 +2472,7 @@ export async function collectHqSnapshot(
     wsPath?: string | null,
     isBotHome = false
   ) => {
-    if (!worktreeId || !worktreeId.startsWith('folder:')) return
+    if (!worktreeId || !isFolderWorkspaceId(worktreeId)) return
     if (displayName) registerFolderKey(ownerHost, displayName, worktreeId, !isBotHome)
     if (botName) registerFolderKey(ownerHost, botName, worktreeId, isBotHome)
     if (wsPath) {
@@ -2473,7 +2521,7 @@ export async function collectHqSnapshot(
 
   for (const ws of hostWorkspaces) {
     const ownerHost = resolveHostId(ws.hostId)
-    if (ws.id && ws.id.startsWith('folder:')) {
+    if (ws.id && isFolderWorkspaceId(ws.id)) {
       registerFolderWorkspace(ownerHost, ws.id, ws.name, ws.kind === 'folder' ? ws.name : null, ws.path, false)
     }
     if (ws.kind === 'folder' && ws.name) {
@@ -2492,7 +2540,7 @@ export async function collectHqSnapshot(
       globalPsByWorkspace.set(row.worktreeId, row)
     }
     const rowOwnerHost = resolveHostId(row.hostId)
-    if (row.worktreeId && row.worktreeId.startsWith('folder:')) {
+    if (row.worktreeId && isFolderWorkspaceId(row.worktreeId)) {
       registerFolderWorkspace(rowOwnerHost, row.worktreeId, row.displayName, row.bot, row.path, Boolean(row.botHome))
     }
     if (row.botHome && row.bot) {
@@ -2518,7 +2566,7 @@ export async function collectHqSnapshot(
         }
       }
       const rowOwnerHost = row.hostId && row.hostId !== 'local' ? resolveHostId(row.hostId) : envName
-      if (row.worktreeId && row.worktreeId.startsWith('folder:')) {
+      if (row.worktreeId && isFolderWorkspaceId(row.worktreeId)) {
         registerFolderWorkspace(rowOwnerHost, row.worktreeId, row.displayName, row.bot, row.path, Boolean(row.botHome))
       }
       if (row.botHome && row.bot) {
@@ -4059,7 +4107,7 @@ export default function activate(
       }
     }
     if (opened?.opened) {
-      if (resolvedWsId.startsWith('folder:')) {
+      if (isFolderWorkspaceId(resolvedWsId)) {
         const verified = Boolean(options?.verifiedInWorkspaceList)
         const optHost = options?.host
         if (!verified && !agentsListOk) {
@@ -4105,7 +4153,7 @@ export default function activate(
     }
 
     // 2. Direct workspace.open attempt ONLY on local host (never blindly on unverified remote folder:... IDs)
-    if (wsId && host === 'local' && (!wsId.startsWith('folder:') || host === 'local')) {
+    if (wsId && host === 'local' && (!isFolderWorkspaceId(wsId) || host === 'local')) {
       const direct = await openResolvedWorkspace(
         wsId,
         botName || wsPath || wsId,
@@ -4125,7 +4173,7 @@ export default function activate(
     }
 
     // 4. Remote/relayed worktree activation (non-folder worktrees only; folder workspaces cannot be activated via CLI)
-    const isFolder = Boolean(wsId && wsId.startsWith('folder:'))
+    const isFolder = Boolean(isFolderWorkspaceId(wsId) || (matched && (matched.kind === 'folder' || isFolderWorkspaceId(matched.id))))
     const selector = !isFolder && wsId ? `id:${wsId}` : !isFolder && wsPath ? `path:${wsPath}` : null
     let activatedRemotely = false
     if (host !== 'local' && selector) {
@@ -4260,9 +4308,11 @@ export default function activate(
           null)
       : null
 
+    const hasExplicitItemInput = input?.itemNumber !== undefined && input?.itemNumber !== null
+    const parsedInputItemNum = parsePositiveItemNumber(input?.itemNumber)
     const matchedSnapshotItems = (latestSnapshot?.needsYou || [])
       .filter((ny) => {
-        if (input?.itemNumber != null && ny.number === input.itemNumber) return true
+        if (parsedInputItemNum !== null && ny.number === parsedInputItemNum) return true
         if (kind === 'bot') {
           return Boolean(botName && ny.bot.toLowerCase() === botName.toLowerCase())
         }
@@ -4276,7 +4326,7 @@ export default function activate(
       .sort((a, b) => {
         const score = (x: NeedsYouItem) => {
           let s = 0
-          if (input?.itemNumber != null && x.number === input.itemNumber) s += 4
+          if (parsedInputItemNum !== null && x.number === parsedInputItemNum) s += 4
           if (input?.chatId && x.chatId === input.chatId) s += 2
           if (input?.chatTitle && x.chatTitle && x.chatTitle.toLowerCase() === input.chatTitle.toLowerCase()) s += 1
           return s
@@ -4284,10 +4334,11 @@ export default function activate(
         return score(b) - score(a) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
       })
     const topSnapNeed = matchedSnapshotItems[0] || null
-    const targetItemNum: number | null =
-      typeof input?.itemNumber === 'number' && Number.isFinite(input.itemNumber)
-        ? input.itemNumber
-        : (topSnapNeed?.kind === 'item' && typeof topSnapNeed.number === 'number' ? topSnapNeed.number : null)
+    const targetItemNum: number | null = hasExplicitItemInput
+      ? parsedInputItemNum
+      : (topSnapNeed?.kind === 'item' ? parsePositiveItemNumber(topSnapNeed.number) : null)
+    const safeBotForCli = isValidCliBotName(botName) ? botName.trim() : null
+    const safeBotHostForCli = botHost === 'local' || isValidCliHost(botHost) ? botHost.trim() : null
 
     let workerShow: WorkerShowDetail | null = null
     let terminalTail: string[] = []
@@ -4364,10 +4415,10 @@ export default function activate(
           worktreeExists = false
         }
       }
-      if (botName && (!botHub || !hubRelayClient.inspectSession)) {
-        const chatArgs = botHost === 'local'
-          ? ['bot', 'chats', '--bot', botName, '--json']
-          : ['bot', 'chats', '--environment', botHost, '--bot', botName, '--json']
+      if (safeBotForCli && safeBotHostForCli && (!botHub || !hubRelayClient.inspectSession)) {
+        const chatArgs = safeBotHostForCli === 'local'
+          ? ['bot', 'chats', '--bot', safeBotForCli, '--json']
+          : ['bot', 'chats', '--environment', safeBotHostForCli, '--bot', safeBotForCli, '--json']
         const rawChats = await cli(chatArgs).catch(() => null)
         botChats = mapBotChatsPreview(rawChats)
       }
@@ -4386,10 +4437,10 @@ export default function activate(
           if (Array.isArray(botRelayed.botChats)) botChats = botRelayed.botChats
           if (botRelayed.needsYouDetail && !relayedNeedsYouDetail) relayedNeedsYouDetail = botRelayed.needsYouDetail
         }
-      } else if (!botHub && (botHost === 'local' || directPairedHosts.has(botHost.toLowerCase()))) {
-        const chatArgs = botHost === 'local'
-          ? ['bot', 'chats', '--bot', botName, '--json']
-          : ['bot', 'chats', '--environment', botHost, '--bot', botName, '--json']
+      } else if (!botHub && safeBotForCli && safeBotHostForCli && (safeBotHostForCli === 'local' || directPairedHosts.has(safeBotHostForCli.toLowerCase()))) {
+        const chatArgs = safeBotHostForCli === 'local'
+          ? ['bot', 'chats', '--bot', safeBotForCli, '--json']
+          : ['bot', 'chats', '--environment', safeBotHostForCli, '--bot', safeBotForCli, '--json']
         const rawChats = await cli(chatArgs).catch(() => null)
         botChats = mapBotChatsPreview(rawChats)
       }
@@ -4399,13 +4450,14 @@ export default function activate(
       targetItemNum !== null &&
       !relayedNeedsYouDetail &&
       !botHub &&
-      (botHost === 'local' || directPairedHosts.has(botHost.toLowerCase()))
+      safeBotHostForCli &&
+      (safeBotHostForCli === 'local' || directPairedHosts.has(safeBotHostForCli.toLowerCase()))
     ) {
-      const showArgs = botHost === 'local'
+      const showArgs = safeBotHostForCli === 'local'
         ? ['bot', 'item', 'show', String(targetItemNum), '--json']
-        : ['bot', 'item', 'show', String(targetItemNum), '--environment', botHost, '--json']
+        : ['bot', 'item', 'show', String(targetItemNum), '--environment', safeBotHostForCli, '--json']
       const rawShow = await cli(showArgs).catch(() => null)
-      relayedNeedsYouDetail = extractNeedsYouDetailFromItemShow(rawShow, botHost, botName, topSnapNeed)
+      relayedNeedsYouDetail = extractNeedsYouDetailFromItemShow(rawShow, safeBotHostForCli, safeBotForCli, topSnapNeed)
     }
 
     const needsYouItems: NeedsYouInspectDetail[] = matchedSnapshotItems.map((ny) => ({
@@ -4477,16 +4529,17 @@ export default function activate(
     }
 
     const effDispatchId = workerShow?.dispatchId || dispatchId
-    const safeBot = botName ? botName.replace(/"/g, '') : ''
-    const topNeedItemNum = needsYouItems.length > 0 ? needsYouItems[0].number : null
-    const effBotHost = (needsYouItems[0]?.host && needsYouItems[0].host !== 'local' ? needsYouItems[0].host : null) || botHost
+    const safeBot = safeBotForCli ? safeBotForCli.replace(/"/g, '') : ''
+    const topNeedItemNum = needsYouItems.length > 0 ? parsePositiveItemNumber(needsYouItems[0].number) : null
+    const rawEffBotHost = (needsYouItems[0]?.host && needsYouItems[0].host !== 'local' ? needsYouItems[0].host : null) || botHost
+    const effBotHost = rawEffBotHost === 'local' || isValidCliHost(rawEffBotHost) ? rawEffBotHost.trim() : null
     let cliHint: string | null = null
-    if (kind === 'bot' || (topNeedItemNum !== null && input?.itemNumber != null)) {
-      if (topNeedItemNum !== null) {
+    if (kind === 'bot' || (topNeedItemNum !== null && parsedInputItemNum !== null)) {
+      if (topNeedItemNum !== null && effBotHost) {
         cliHint = effBotHost === 'local'
           ? `orca bot item show ${topNeedItemNum}`
           : `orca bot item show ${topNeedItemNum} --environment ${effBotHost}`
-      } else if (safeBot) {
+      } else if (safeBot && effBotHost) {
         cliHint = effBotHost === 'local'
           ? `orca bot chats --bot "${safeBot}"`
           : `orca bot chats --environment ${effBotHost} --bot "${safeBot}"`
@@ -4495,11 +4548,11 @@ export default function activate(
       cliHint = host === 'local'
         ? `orca orchestration worker-show --dispatch ${effDispatchId}`
         : `orca orchestration worker-show --environment ${host} --dispatch ${effDispatchId}`
-    } else if (topNeedItemNum !== null) {
+    } else if (topNeedItemNum !== null && effBotHost) {
       cliHint = effBotHost === 'local'
         ? `orca bot item show ${topNeedItemNum}`
         : `orca bot item show ${topNeedItemNum} --environment ${effBotHost}`
-    } else if (safeBot) {
+    } else if (safeBot && effBotHost) {
       cliHint = effBotHost === 'local'
         ? `orca bot chats --bot "${safeBot}"`
         : `orca bot chats --environment ${effBotHost} --bot "${safeBot}"`
@@ -4617,8 +4670,10 @@ export default function activate(
 
     // 2. Local Bot needs_you item -> focus exact chat via CLI first, then verified workspace.list / agents.list
     if (host === 'local') {
-      if (chatId && botName) {
-        const chatOpened = await cli(['bot', 'chats', 'open', chatId, '--bot', botName, '--focus', '--json']).catch(() => null)
+      const validChatId = parseValidChatId(chatId)
+      const validBotName = isValidCliBotName(botName) ? botName.trim() : null
+      if (validChatId && validBotName) {
+        const chatOpened = await cli(['bot', 'chats', 'open', validChatId, '--bot', validBotName, '--focus', '--json']).catch(() => null)
         const chatObj = chatOpened && typeof chatOpened === 'object' ? (chatOpened as Record<string, unknown>) : null
         const chatOpenSucceeded = Boolean(
           chatObj &&
@@ -4629,8 +4684,8 @@ export default function activate(
           if (matchedBot) {
             await orca.host.call('workspace.open', { workspaceId: matchedBot.id }).catch(() => null)
           }
-          pushLog('workspace', `FOCUSED BOT CHAT :: ${botName} · ${chatTitle || chatId}`)
-          return { opened: true, mode: 'focused', detail: `Focused ${chatTitle || botName} in Orca` }
+          pushLog('workspace', `FOCUSED BOT CHAT :: ${validBotName} · ${chatTitle || validChatId}`)
+          return { opened: true, mode: 'focused', detail: `Focused ${chatTitle || validBotName} in Orca` }
         }
       }
 
@@ -4653,7 +4708,7 @@ export default function activate(
         if (res) return res
       }
 
-      if (resolvedChatWsId && resolvedChatWsId !== matchedChat?.id && resolvedChatWsId.startsWith('folder:')) {
+      if (resolvedChatWsId && resolvedChatWsId !== matchedChat?.id && isFolderWorkspaceId(resolvedChatWsId)) {
         const directChat = await openResolvedWorkspace(
           resolvedChatWsId,
           chatTitle || botName || resolvedChatWsId,
@@ -4680,7 +4735,7 @@ export default function activate(
       }
 
       const isNonFolderTarget = Boolean(
-        (resolvedBotWsId && !resolvedBotWsId.startsWith('folder:')) ||
+        (resolvedBotWsId && !isFolderWorkspaceId(resolvedBotWsId)) ||
         (!resolvedBotWsId && wsPath)
       )
       if (isNonFolderTarget) {
