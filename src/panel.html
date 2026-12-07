@@ -282,7 +282,7 @@
   }
   body.wall-mode .deck-grid {
     flex: 1;
-    grid-template-columns: clamp(220px, 25vw, 290px) minmax(130px, 0.55fr) minmax(350px, 1.05fr);
+    grid-template-columns: clamp(190px, 24vw, 270px) minmax(115px, 0.50fr) minmax(360px, 1.10fr);
     gap: 8px;
   }
   body.wall-mode .brain-bay { padding: 6px; gap: 8px; justify-content: flex-start; }
@@ -414,21 +414,26 @@
   @media (min-width: 960px) and (max-width: 1439px) {
     .deck-grid,
     body.wall-mode .deck-grid {
-      grid-template-columns: clamp(280px, 29.5vw, 370px) minmax(170px, 0.56fr) minmax(460px, 1.04fr);
+      grid-template-columns: clamp(256px, 29vw, 370px) minmax(150px, 0.56fr) minmax(436px, 1.04fr);
       gap: 8px;
     }
   }
   @media (min-width: 1440px) {
     .deck-grid,
     body.wall-mode .deck-grid {
-      grid-template-columns: clamp(380px, 24vw, 470px) minmax(420px, 1fr) clamp(620px, 41.5vw, 840px);
+      grid-template-columns: clamp(350px, 24vw, 470px) minmax(360px, 1fr) clamp(580px, 41.5vw, 840px);
       gap: 10px;
+    }
+  }
+  @media (max-width: 959px) {
+    body.wall-mode .gauges-row.has-gpu {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
   /* LEFT BAY: BOT BRAINS HOSTED ON CONTROL PLANE */
   .brain-bay {
-    background: rgba(4, 10, 18, 0.92);
+    background: rgba(4, 9, 19, 0.95);
     border: 1px solid rgba(0, 240, 255, 0.24);
     box-shadow: inset 0 1px 0 rgba(0, 255, 136, 0.14);
     border-radius: 7px;
@@ -594,7 +599,7 @@
     padding: 3px 7px;
     margin-bottom: 4px;
     border-radius: 5px;
-    background: rgba(6, 13, 28, 0.86);
+    background: rgba(4, 9, 19, 0.96);
     border: 1px solid rgba(0, 240, 255, 0.16);
     font-family: var(--mono);
     flex-wrap: wrap;
@@ -636,7 +641,7 @@
     padding: 3.5px 8px;
     margin-bottom: 4px;
     border-radius: 5px;
-    background: linear-gradient(90deg, rgba(255, 184, 0, 0.16), rgba(255, 76, 48, 0.12), rgba(10, 18, 36, 0.92));
+    background: linear-gradient(90deg, rgba(255, 184, 0, 0.18), rgba(255, 76, 48, 0.13), rgba(6, 11, 22, 0.97));
     border: 1px solid rgba(255, 152, 24, 0.72);
     box-shadow: 0 0 14px rgba(255, 152, 24, 0.18), inset 0 0 12px rgba(255, 184, 0, 0.08);
     font-family: var(--mono);
@@ -866,7 +871,7 @@
     overflow: hidden;
     min-width: 0;
     max-width: 100%;
-    background: rgba(4, 10, 18, 0.92);
+    background: rgba(4, 9, 19, 0.95);
     border: 1.5px solid var(--host-border, rgba(34, 211, 238, 0.44));
     border-left: 4px solid var(--host-accent, var(--cyan));
     border-radius: 8px;
@@ -1705,7 +1710,8 @@
     padding: 4px 8px;
   }
   body.wall-mode .tactical-bar { padding: 3px 10px; gap: 8px; }
-  .tac-left, .tac-right { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .tac-left { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .tac-right { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; min-width: 0; }
   .tac-pill {
     font-family: var(--mono); font-size: 8.2px; font-weight: 800; letter-spacing: 0.05em;
     padding: 2px 6px; border-radius: 4px; cursor: pointer;
@@ -1719,7 +1725,7 @@
   .tac-pill.alert-pill.active { color: #04101c; background: var(--amber); border-color: var(--amber); }
 
   .tac-search-wrap {
-    position: relative; display: inline-flex; align-items: center; min-width: 140px; flex: 1 1 170px; max-width: 280px;
+    position: relative; display: inline-flex; align-items: center; min-width: 120px; flex: 1 1 150px; max-width: 225px;
   }
   .tac-search {
     width: 100%; background: rgba(4, 10, 22, 0.92); color: var(--text);
@@ -5478,11 +5484,12 @@
       return;
     }
 
-    if (isTyping) return;
+    if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (isColorPickerOpen() || isSquadModalOpen() || isInspectorOpen()) return;
     if (ev.key === '/') {
       ev.preventDefault();
       if (hqSearchInput) hqSearchInput.focus();
-    } else if (!ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+    } else {
       const k = String(ev.key || '').toLowerCase();
       if (k === '1') {
         switchCmdTab('jobs');

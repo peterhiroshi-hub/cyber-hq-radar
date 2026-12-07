@@ -15,11 +15,11 @@ We rebalance `.deck-grid, body.wall-mode .deck-grid` across explicit breakpoints
 
 | Viewport / Breakpoint | Rule (`.deck-grid` & `body.wall-mode .deck-grid`) | Left `BOT BRAINS` | Center `TAILSCALE MESH` | Right `HOSTS` |
 | --- | --- | --- | --- | --- |
-| **`1920x1080` (`>= 1440px`)** | `clamp(380px, 24vw, 470px) minmax(420px, 1fr) clamp(620px, 41.5vw, 840px)` (`gap: 10px`) | `~461px` (`24.0%`) | `~625px` (`32.6%`) | `~797px` (`41.5%`) |
-| **`1440px` (`>= 1440px` entry)** | `clamp(380px, 24vw, 470px) minmax(420px, 1fr) clamp(620px, 41.5vw, 840px)` (`gap: 10px`) | `380px` (`26.4%`) | `420px+` (`~29.2%`) | `620px` (`43.1%`) |
-| **`2560x1080` / `2560x1440` (Ultrawide)** | Same `>= 1440px` rule (`max-width: 840px` right clamp) | `470px` (`18.4%`) | `>= 1150px` (`~46.9%`) | `840px` (`32.8%`, capped) |
-| **`1175–1180px` (`960px–1439px`)** | `clamp(280px, 29.5vw, 370px) minmax(170px, 0.56fr) minmax(460px, 1.04fr)` (`gap: 8px`) | `~347–348px` (`29.5%`) | `~276–280px` (`23.7%`) | `~514–520px` (`44.1%`) |
-| **`< 960px` Wallboard Fallback** | `body.wall-mode .deck-grid`: `clamp(220px, 25vw, 290px) minmax(130px, 0.55fr) minmax(350px, 1.05fr)` (`gap: 8px`) | `220–290px` | `>= 130px` | `>= 350px` |
+| **`1920x1080` (`>= 1440px`)** | `clamp(350px, 24vw, 470px) minmax(360px, 1fr) clamp(580px, 41.5vw, 840px)` (`gap: 10px`) | `~461px` (`24.0%`) | `~604–616px` (`~31.5–32.1%`) | `~797px` (`41.5%`) |
+| **`1440px` (`>= 1440px` entry)** | `clamp(350px, 24vw, 470px) minmax(360px, 1fr) clamp(580px, 41.5vw, 840px)` (`gap: 10px`) | `350px` (`24.3%`) | `~419–431px` (`~29–30%`) | `597.6px` (`41.5%`) |
+| **`2560x1080` / `2560x1440` (Ultrawide)** | Same `>= 1440px` rule (`max-width: 840px` right clamp) | `470px` (`18.4%`) | `>= 1150px` (`~46.6%`) | `840px` (`32.8%`, capped) |
+| **`960px–1439px` (`1175–1180px` & `960px` entry)** | `clamp(256px, 29vw, 370px) minmax(150px, 0.56fr) minmax(436px, 1.04fr)` (`gap: 8px`) | `~278–342px` (`29.0%`) | `~150–280px` (`~16–24%`) | `~436–520px` (`~44–45%`) |
+| **`< 960px` Wallboard Fallback (`800px` / `761px`)** | `body.wall-mode .deck-grid`: `clamp(190px, 24vw, 270px) minmax(115px, 0.50fr) minmax(360px, 1.10fr)` (`gap: 8px`); 5-GPU gauges wrap to `repeat(3, minmax(0, 1fr))` at `<= 959px` | `190–270px` | `>= 115px` | `>= 360px` |
 | **`320px` Narrow Sidebar (`<= 760px`, non-wallboard)** | `minmax(0, 1fr)` vertical stack (untouched) | `100%` | Compact pill strip | `100%` |
 
 ---
@@ -31,7 +31,7 @@ We rebalance `.deck-grid, body.wall-mode .deck-grid` across explicit breakpoints
 - **Glyph Set**: Programmatically assembled `0xFF71-0xFF9D` half-width katakana + `0123456789ABCDEF` + geometric cyber symbols (`◈◇◊⌘`) for zero literal CJK source bytes and crisp monospace rendering.
 - **Spatial Zoning for Legibility**:
   - **Center `TAILSCALE MESH` Corridor (`laneBox`)**: Hero phosphor stream (`#e9fff4` / `#7effc2` head at `alpha 0.58–0.72`, cascading `#00ff88` -> `#00b860` -> `#004224` tail).
-  - **Left & Right Margins**: Dim ambient rain (`alpha <= 0.085`) strictly underneath `.deck-grid` (`z-index: 1` vs `z-index: 2`) behind opaque obsidian card surfaces (`rgba(4, 10, 18, 0.92)`).
+  - **Left & Right Margins**: Dim ambient rain (`alpha <= 0.085`) strictly underneath `.deck-grid` (`z-index: 1` vs `z-index: 2`) behind high-opacity obsidian surfaces (`rgba(4, 9, 19, 0.95)` on `.brain-bay`/`.host-pod`, `rgba(4, 9, 19, 0.96)` on `.model-mix-strip`, `rgba(6, 11, 22, 0.97)` end-stop on `.needs-you-bar`, and opaque `#040811` on `.compute-bay`).
 - **Live Fleet Coupling**:
   - When `activeWorkers > 0`, 11–14% of corridor drops flash cyber-cyan (`#00f0ff`) / neon-magenta (`#ff2a85`) packet glitches and rain speed accelerates by `+25%`.
   - When `needsYouCount > 0`, the outer radar perimeter ring and status readout switch to amber warning phosphor (`#ffb800`).
@@ -49,8 +49,8 @@ We rebalance `.deck-grid, body.wall-mode .deck-grid` across explicit breakpoints
 ---
 
 ## 3. Direct Usability Polish
-- **1-Click `MATRIX ON / OFF` Toggle (`#matrixToggleBtn`)**: Placed next to `#sfxToggleBtn` in `.tactical-bar`; toggles `body.matrix-off`, persists in `localStorage` (`hqRadarMatrixRain`), and wraps cleanly at `320px`.
-- **Power-User Hotkeys** (`!isTyping && !ev.metaKey && !ev.ctrlKey && !ev.altKey`):
+- **1-Click `MATRIX ON / OFF` Toggle (`#matrixToggleBtn`)**: Placed next to `#sfxToggleBtn` in `.tactical-bar` (`.tac-right` uses `flex-wrap: nowrap` on desktop `> 760px` with `max-width: 225px` search input so filter + `MATRIX ON` + `SFX OFF` stay on a single horizontal row, wrapping cleanly at `<= 760px`); toggles `body.matrix-off` and persists in `localStorage` (`hqRadarMatrixRain`).
+- **Power-User Hotkeys** (`!isTyping && !ev.metaKey && !ev.ctrlKey && !ev.altKey` and guarded against `!isColorPickerOpen() && !isSquadModalOpen() && !isInspectorOpen()` so modals/drawers and `Ctrl+/`/`Cmd+/`/`Alt+/` shortcuts are never hijacked):
   - `1` / `2` / `3`: Switch Right Pane tab (`LIVE JOBS` / `OPS FEED` / `ALERT DESK`).
   - `N`: Trigger `#kpiNeedsChip` / top `NEED ME` jump (or show `"No pending NEED ME decisions"` toast when empty).
   - `M`: Toggle `#matrixToggleBtn`.

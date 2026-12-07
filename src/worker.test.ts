@@ -4616,11 +4616,15 @@ test('v0.6.3: panel.html rebalances Bot/Mesh/Host lanes, Matrix rain + radar, ho
   }
   assert.equal(parseErr, null, 'panel.html inline script must parse cleanly')
 
-  // Wide & medium deck-grid breakpoints apply to both normal mode and wall-mode with v0.6.3 proportions
-  assert.match(panelHtml, /@media\s*\(min-width:\s*960px\)\s*and\s*\(max-width:\s*1439px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid\s*\{\s*grid-template-columns:\s*clamp\(280px,\s*29\.5vw,\s*370px\)\s+minmax\(170px,\s*0\.56fr\)\s+minmax\(460px,\s*1\.04fr\);/)
-  assert.match(panelHtml, /@media\s*\(min-width:\s*1440px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid\s*\{\s*grid-template-columns:\s*clamp\(380px,\s*24vw,\s*470px\)\s+minmax\(420px,\s*1fr\)\s+clamp\(620px,\s*41\.5vw,\s*840px\);/)
-  assert.match(panelHtml, /body\.wall-mode\s+\.deck-grid\s*\{\s*flex:\s*1;\s*grid-template-columns:\s*clamp\(220px,\s*25vw,\s*290px\)\s+minmax\(130px,\s*0\.55fr\)\s+minmax\(350px,\s*1\.05fr\);/)
+  // Wide & medium deck-grid breakpoints apply to both normal mode and wall-mode with v0.6.3 R1 proportions
+  assert.match(panelHtml, /@media\s*\(min-width:\s*960px\)\s*and\s*\(max-width:\s*1439px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid\s*\{\s*grid-template-columns:\s*clamp\(256px,\s*29vw,\s*370px\)\s+minmax\(150px,\s*0\.56fr\)\s+minmax\(436px,\s*1\.04fr\);/)
+  assert.match(panelHtml, /@media\s*\(min-width:\s*1440px\)\s*\{\s*\.deck-grid,\s*body\.wall-mode\s+\.deck-grid\s*\{\s*grid-template-columns:\s*clamp\(350px,\s*24vw,\s*470px\)\s+minmax\(360px,\s*1fr\)\s+clamp\(580px,\s*41\.5vw,\s*840px\);/)
+  assert.match(panelHtml, /body\.wall-mode\s+\.deck-grid\s*\{\s*flex:\s*1;\s*grid-template-columns:\s*clamp\(190px,\s*24vw,\s*270px\)\s+minmax\(115px,\s*0\.50fr\)\s+minmax\(360px,\s*1\.10fr\);/)
+  assert.match(panelHtml, /@media\s*\(max-width:\s*959px\)\s*\{\s*body\.wall-mode\s+\.gauges-row\.has-gpu\s*\{\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/)
   assert.match(panelHtml, /@media\s*\(max-width:\s*760px\)[\s\S]*?body:not\(\.wall-mode\)\s+\.deck-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
+  assert.match(panelHtml, /\.tac-right\s*\{[^}]*flex-wrap:\s*nowrap;/)
+  assert.match(panelHtml, /if\s*\(isTyping\s*\|\|\s*ev\.metaKey\s*\|\|\s*ev\.ctrlKey\s*\|\|\s*ev\.altKey\)\s*return;/)
+  assert.match(panelHtml, /if\s*\(isColorPickerOpen\(\)\s*\|\|\s*isSquadModalOpen\(\)\s*\|\|\s*isInspectorOpen\(\)\)\s*return;/)
 
   // v0.6.3 Matrix Digital Rain + Holographic Radar + Hotkey + Toggle contracts
   assert.match(panelHtml, /id="matrixToggleBtn"/)
@@ -5198,6 +5202,7 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
               if (!a || !b) return false;
               return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
             };
+            const deckStage = document.getElementById('deckStage');
             const deckGrid = document.getElementById('deckGrid');
             const brainBay = document.getElementById('brainBay');
             const meshLane = document.querySelector('.mesh-lane');
@@ -5219,17 +5224,21 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
             }));
 
             const overflowErrors = [];
-            for (const sel of ['.host-header', '.host-card', '.worker-slot', '.bot-node', '.host-hdr', '.host-meta']) {
+            for (const sel of ['.host-header', '.host-pod', '.worker-slot', '.bot-node', '.host-hdr', '.host-meta', '.gauge']) {
               for (const el of document.querySelectorAll(sel)) {
                 if (el.scrollWidth > el.clientWidth + 1) {
                   overflowErrors.push(sel + ' scrollWidth(' + el.scrollWidth + ') > clientWidth(' + el.clientWidth + ')');
                 }
-                const hostCard = el.closest('.host-card');
-                if (hostCard && el.getBoundingClientRect().right > hostCard.getBoundingClientRect().right + 1) {
-                  overflowErrors.push(sel + ' right(' + el.getBoundingClientRect().right + ') > hostCard.right(' + hostCard.getBoundingClientRect().right + ')');
+                const hostPod = el.closest('.host-pod');
+                if (hostPod && el.getBoundingClientRect().right > hostPod.getBoundingClientRect().right + 1) {
+                  overflowErrors.push(sel + ' right(' + el.getBoundingClientRect().right + ') > hostPod.right(' + hostPod.getBoundingClientRect().right + ')');
                 }
               }
             }
+
+            const searchRect = rect(document.getElementById('hqSearchInput'));
+            const matrixBtnRect = rect(document.getElementById('matrixToggleBtn'));
+            const sfxBtnRect = rect(document.getElementById('sfxToggleBtn'));
 
             const slotOverlaps = [];
             for (const slot of document.querySelectorAll('.worker-slot')) {
@@ -5256,10 +5265,16 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
               docScrollWidth: document.documentElement.scrollWidth,
               gridWidth: deckGrid ? deckGrid.clientWidth : 0,
               gridScrollWidth: deckGrid ? deckGrid.scrollWidth : 0,
+              deckStageRect: rect(deckStage),
               gridRect: rect(deckGrid),
               brainRect: rect(brainBay),
               meshRect: rect(meshLane),
               commandRect: rect(commandBay),
+              tacBarSingleRow: Boolean(
+                searchRect && matrixBtnRect && sfxBtnRect &&
+                Math.abs(searchRect.top - matrixBtnRect.top) <= 8 &&
+                Math.abs(matrixBtnRect.top - sfxBtnRect.top) <= 8
+              ),
               localHostWorkers,
               botTaskClamp: botTaskStyle ? botTaskStyle.webkitLineClamp : null,
               botTaskHeight: botTask ? botTask.getBoundingClientRect().height : 0,
@@ -5350,10 +5365,12 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
           docScrollWidth: number
           gridWidth: number
           gridScrollWidth: number
+          deckStageRect: { left: number; right: number; width: number }
           gridRect: { left: number; right: number; width: number }
           brainRect: { left: number; right: number; width: number }
           meshRect: { left: number; right: number; width: number }
           commandRect: { left: number; right: number; width: number }
+          tacBarSingleRow: boolean
           localHostWorkers: number
           botTaskClamp: string | null
           botTaskHeight: number
@@ -5386,6 +5403,8 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
         assert.ok(m1920.commandRect.width >= 760 && m1920.commandRect.width <= 840, `1920px (wall=${isWall}) commandBay width=${m1920.commandRect.width} must be in [760, 840]`)
         assert.ok(m1920.meshRect.width >= 580, `1920px (wall=${isWall}) meshLane width=${m1920.meshRect.width} must be >= 580px`)
         assert.ok(m1920.commandRect.width > m1920.meshRect.width, `1920px (wall=${isWall}) Hosts must be wider than mesh`)
+        assert.ok(m1920.commandRect.right <= m1920.deckStageRect.right + 1, `1920px (wall=${isWall}) commandBay right must stay inside deckStage`)
+        assert.equal(m1920.tacBarSingleRow, true, `1920px (wall=${isWall}) .tac-right controls must stay on one single row`)
         assert.ok(m1920.docScrollWidth <= m1920.innerWidth + 1, `1920px (wall=${isWall}) zero doc horizontal overflow`)
         assert.ok(m1920.gridScrollWidth <= m1920.gridWidth + 1, `1920px (wall=${isWall}) zero grid horizontal overflow`)
         assert.equal(m1920.localHostWorkers, 5, 'All 5 local host workers must render')
@@ -5400,11 +5419,33 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
       assert.ok(m2560.brainRect.width >= 380 && m2560.brainRect.width <= 480, `2560px (wall=true) brainBay width=${m2560.brainRect.width} must be in [380, 480]`)
       assert.ok(m2560.commandRect.width >= 760 && m2560.commandRect.width <= 845, `2560px (wall=true) commandBay width=${m2560.commandRect.width} must be capped <= 845px`)
       assert.ok(m2560.meshRect.width >= 1150, `2560px (wall=true) meshLane width=${m2560.meshRect.width} must be >= 1150px`)
+      assert.ok(m2560.commandRect.right <= m2560.deckStageRect.right + 1, '2560px (wall=true) commandBay right must stay inside deckStage')
       assert.ok(m2560.docScrollWidth <= m2560.innerWidth + 1, '2560px (wall=true) zero doc horizontal overflow')
       assert.ok(m2560.gridScrollWidth <= m2560.gridWidth + 1, '2560px (wall=true) zero grid horizontal overflow')
       assert.deepEqual(m2560.overflowErrors, [], '2560px (wall=true) overflowErrors')
       assert.deepEqual(m2560.slotOverlaps, [], '2560px (wall=true) slotOverlaps')
       assert.deepEqual(m2560.tallPills, [], '2560px (wall=true) tallPills')
+
+      // 1c. Breakpoint Entry Boundaries (1440x900, 960x800, 800x800 wall=true)
+      for (const isWall of [false, true]) {
+        const m1440 = await inspectViewport(1440, 900, isWall)
+        assert.ok(m1440.commandRect.right <= m1440.deckStageRect.right + 1, `1440px (wall=${isWall}) commandBay right(${m1440.commandRect.right}) <= deckStage.right(${m1440.deckStageRect.right})`)
+        assert.ok(m1440.gridScrollWidth <= m1440.gridWidth + 1, `1440px (wall=${isWall}) zero grid horizontal overflow`)
+        assert.ok(m1440.docScrollWidth <= m1440.innerWidth + 1, `1440px (wall=${isWall}) zero doc horizontal overflow`)
+        assert.deepEqual(m1440.overflowErrors, [], `1440px (wall=${isWall}) overflowErrors`)
+
+        const m960 = await inspectViewport(960, 800, isWall)
+        assert.ok(m960.commandRect.right <= m960.deckStageRect.right + 1, `960px (wall=${isWall}) commandBay right(${m960.commandRect.right}) <= deckStage.right(${m960.deckStageRect.right})`)
+        assert.ok(m960.gridScrollWidth <= m960.gridWidth + 1, `960px (wall=${isWall}) zero grid horizontal overflow`)
+        assert.ok(m960.docScrollWidth <= m960.innerWidth + 1, `960px (wall=${isWall}) zero doc horizontal overflow`)
+        assert.deepEqual(m960.overflowErrors, [], `960px (wall=${isWall}) overflowErrors`)
+      }
+
+      const m800 = await inspectViewport(800, 800, true)
+      assert.ok(m800.commandRect.right <= m800.deckStageRect.right + 1, `800px (wall=true) commandBay right(${m800.commandRect.right}) <= deckStage.right(${m800.deckStageRect.right})`)
+      assert.ok(m800.gridScrollWidth <= m800.gridWidth + 1, '800px (wall=true) zero grid horizontal overflow')
+      assert.ok(m800.docScrollWidth <= m800.innerWidth + 1, '800px (wall=true) zero doc horizontal overflow')
+      assert.deepEqual(m800.overflowErrors, [], '800px (wall=true) zero gpu-box host-pod/gauge overflow or clipping')
 
       // 2. 1175px & 1180px Wide Orca Panel
       for (const w of [1175, 1180]) {
@@ -5413,6 +5454,7 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
         assert.ok(combinedRatio >= 0.72, `${w}px Bots+Hosts combined ratio=${combinedRatio.toFixed(3)} must be >= 0.72`)
         assert.ok(mMed.meshRect.width >= 240, `${w}px Center Mesh width=${mMed.meshRect.width} must be >= 240px`)
         assert.ok(mMed.commandRect.width <= 560, `${w}px Right Bay width=${mMed.commandRect.width} must be <= 560px`)
+        assert.ok(mMed.commandRect.right <= mMed.deckStageRect.right + 1, `${w}px commandBay right must stay inside deckStage`)
         assert.ok(mMed.meshRect.left >= mMed.brainRect.right - 1, `${w}px mesh must not overlap brainBay`)
         assert.ok(mMed.commandRect.left >= mMed.meshRect.right - 1, `${w}px commandBay must not overlap mesh`)
         assert.equal(mMed.botTaskClamp, '2', `${w}px .bot-task must have -webkit-line-clamp: 2`)
@@ -5442,13 +5484,14 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
       assert.deepEqual(m320.slotOverlaps, [], '320px zero worker slot element overlap')
       assertTabsHealthy(m320, '320px')
 
-      // 4. Interactive #matrixToggleBtn (click + 'm' key) and hotkeys '1'/'2'/'3' at 1920x1080
+      // 4. Interactive #matrixToggleBtn (click + 'm' key), hotkeys '1'/'2'/'3', Ctrl+/ guard, and modal guard at 1920x1080
       await inspectViewport(1920, 1080, false)
       const uiEval = await cdp('Runtime.evaluate', {
         returnByValue: true,
         expression: `(() => {
           const btn = document.getElementById('matrixToggleBtn');
-          if (!btn) return { ok: false, reason: 'missing matrixToggleBtn' };
+          const searchEl = document.getElementById('hqSearchInput');
+          if (!btn || !searchEl) return { ok: false, reason: 'missing matrixToggleBtn or hqSearchInput' };
           const initialOff = document.body.classList.contains('matrix-off');
           const initialText = btn.textContent;
           btn.click();
@@ -5467,6 +5510,26 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
           document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
           const tab1Active = document.querySelector('[data-cmd-tab="jobs"]')?.classList.contains('active') && document.getElementById('cmdViewJobs')?.classList.contains('active');
 
+          // Ctrl+/ must NOT hijack focus to #hqSearchInput
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', ctrlKey: true, bubbles: true }));
+          const ctrlSlashFocusedSearch = document.activeElement === searchEl;
+
+          // Modal open guard: 1/2/3/m/n// must NOT fire while #sqModalOverlay.open
+          document.getElementById('railNewSquadBtn')?.click();
+          const modalOpened = Boolean(document.getElementById('sqModalOverlay')?.classList.contains('open'));
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+          const modalBlockedTabSwitch = Boolean(document.querySelector('[data-cmd-tab="jobs"]')?.classList.contains('active'));
+          const modalBlockedMatrixToggle = !document.body.classList.contains('matrix-off');
+          const modalBlockedSearchFocus = document.activeElement !== searchEl;
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          const modalClosedOnEsc = !document.getElementById('sqModalOverlay')?.classList.contains('open');
+
           return {
             ok: true,
             initialOff,
@@ -5480,6 +5543,12 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
             tab2Active,
             tab3Active,
             tab1Active,
+            ctrlSlashFocusedSearch,
+            modalOpened,
+            modalBlockedTabSwitch,
+            modalBlockedMatrixToggle,
+            modalBlockedSearchFocus,
+            modalClosedOnEsc,
             pageErrors: window.__pageErrors || [],
             consoleErrors: window.__consoleErrors || []
           };
@@ -5500,6 +5569,12 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
       assert.equal(ui.tab2Active, true)
       assert.equal(ui.tab3Active, true)
       assert.equal(ui.tab1Active, true)
+      assert.equal(ui.ctrlSlashFocusedSearch, false, 'Ctrl+/ must not focus search input')
+      assert.equal(ui.modalOpened, true, 'Squad modal must open for guard check')
+      assert.equal(ui.modalBlockedTabSwitch, true, 'Modal guard must block 2/3 tab hotkeys')
+      assert.equal(ui.modalBlockedMatrixToggle, true, 'Modal guard must block m hotkey')
+      assert.equal(ui.modalBlockedSearchFocus, true, 'Modal guard must block / search focus')
+      assert.equal(ui.modalClosedOnEsc, true, 'Escape must close squad modal')
   } finally {
     await session.close()
     server.close()
