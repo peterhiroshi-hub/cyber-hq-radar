@@ -4396,3 +4396,124 @@ test('P2-5: 2-member squad reorders cleanly in both directions without dissolvin
   assert.equal(c2.squads.length, 1)
   assert.deepEqual(c2.squads[0]?.botKeys, ['Alpha', 'Beta'])
 })
+
+test('v0.6.1: normalizeLayoutConfig accepts all 12 tactical squad colors and valid #RRGGBB hex while rejecting CSS injection', () => {
+  const expectedColors = [
+    'cyan', 'sky', 'cobalt', 'indigo',
+    'violet', 'magenta', 'rose', 'crimson',
+    'orange', 'amber', 'lime', 'emerald'
+  ]
+  assert.deepEqual([...main.SQUAD_COLORS], expectedColors)
+
+  const bots = ['Bot A', 'Bot B']
+  for (const col of expectedColors) {
+    const out = main.normalizeLayoutConfig(
+      {
+        version: 1,
+        squads: [{ id: 'sq_1', name: 'Test', color: `  ${col.toUpperCase()} `, botKeys: ['Bot A', 'Bot B'] }],
+        items: [{ kind: 'squad', squadId: 'sq_1' }]
+      },
+      bots
+    )
+    assert.equal(out.squads[0]?.color, col, `Expected ${col} to be accepted`)
+  }
+
+  // Valid 6-digit hex normalized to lowercase
+  const hexOut = main.normalizeLayoutConfig(
+    {
+      version: 1,
+      squads: [{ id: 'sq_hex', name: 'Hex Squad', color: '  #FF5500 ', botKeys: ['Bot A', 'Bot B'] }],
+      items: [{ kind: 'squad', squadId: 'sq_hex' }]
+    },
+    bots
+  )
+  assert.equal(hexOut.squads[0]?.color, '#ff5500')
+
+  // Reject arbitrary CSS injection strings, 3-digit hex, and invalid names -> fallback to 'cyan'
+  const badColors = [
+    '#fff',
+    '#12345g',
+    'red; background:url(javascript:alert(1))',
+    '#ff5500; --sq-bg: red',
+    'rgb(255, 0, 0)',
+    'expression(alert(1))',
+    'unknown-color',
+    ''
+  ]
+  for (const bad of badColors) {
+    const out = main.normalizeLayoutConfig(
+      {
+        version: 1,
+        squads: [{ id: 'sq_bad', name: 'Bad', color: bad, botKeys: ['Bot A', 'Bot B'] }],
+        items: [{ kind: 'squad', squadId: 'sq_bad' }]
+      },
+      bots
+    )
+    assert.equal(out.squads[0]?.color, 'cyan', `Expected "${bad}" to fallback to cyan`)
+  }
+})
+
+test('v0.6.1: panel.html enforces crisp SVG squad/card controls, 12-color popover, distinct squad banner, and zero selectedHostFilter', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+
+  const scripts = panelHtml.match(/<script>([\s\S]*?)<\/script>/g) || []
+  assert.equal(scripts.length, 1)
+  const scriptSrc = (scripts[0] || '').replace(/^<script>/, '').replace(/<\/script>$/, '')
+  let parseErr: unknown = null
+  try {
+    new Function(scriptSrc)
+  } catch (err) {
+    parseErr = err
+  }
+  assert.equal(parseErr, null, 'panel.html inline script must parse cleanly')
+
+  // Host-card click-to-filter must be completely removed
+  assert.equal(panelHtml.includes('selectedHostFilter'), false, 'selectedHostFilter must be removed')
+  assert.equal(panelHtml.includes('HOST: '), false, 'HOST scope chip must be removed')
+
+  // Crisp inline SVGs & >= 22px hit targets
+  assert.match(panelHtml, /\.sq-btn\s*\{[\s\S]*?width:\s*24px;\s*height:\s*24px;/)
+  assert.match(panelHtml, /\.sq-color-btn\s*\{[\s\S]*?width:\s*24px;\s*height:\s*24px;/)
+  assert.match(panelHtml, /\.ws-inspect,\s*\.bot-inspect\s*\{[\s\S]*?width:\s*22px;\s*height:\s*22px;/)
+  assert.match(panelHtml, /\.bot-grip\s*\{[\s\S]*?width:\s*22px;\s*height:\s*22px;/)
+  assert.match(panelHtml, /stroke-width="1\.75"/)
+
+  // Distinct Squad header banner vs recessed child body
+  assert.match(panelHtml, /\.squad-box-hdr\s*\{[\s\S]*?linear-gradient\(90deg,\s*var\(--sq-bg-strong/)
+  assert.match(panelHtml, /\.squad-box-hdr\s*\{[\s\S]*?border-bottom:\s*1\.5px solid var\(--sq-border/)
+  assert.match(panelHtml, /\.squad-box-body\s*\{[\s\S]*?background:\s*rgba\(4,\s*8,\s*16,\s*0\.65\)/)
+  assert.match(panelHtml, /class="sq-hdr-pill"/)
+
+  // Color Picker Popover & interaction lock
+  assert.match(panelHtml, /id="sqColorPopover"/)
+  assert.match(panelHtml, /openSquadColorPopover/)
+  assert.match(panelHtml, /isInteractionLocked\(\)\s*\{\s*return Boolean\(dragState \|\| inlineEditingSquadId \|\| isSquadModalOpen\(\) \|\| isColorPickerOpen\(\)\);/)
+
+  // Client color helper sanity + injection rejection
+  const match = panelHtml.match(/const SQUAD_COLOR_MAP[\s\S]*?(?=\n  function saveClientLayout\()/)
+  if (!match || !match[0]) throw new Error('Expected panel client color & layout helpers')
+  const buildClientHelpers = new Function(
+    'botList',
+    `let snap = { bots: botList };\n` +
+    `function isStackedLayout() { return false; }\n` +
+    `function isSquadModalOpen() { return false; }\n` +
+    `function isColorPickerOpen() { return false; }\n` +
+    `let dragState = null; let inlineEditingSquadId = null;\n` +
+    match[0].replace(/\n  function isStackedLayout[\s\S]*?(?=\n  function clientReorderInSquad)/, '\n') +
+    `\nreturn { SQUAD_COLOR_KEYS, normalizeClientSquadColor, squadAccentHex, squadColorCssVars, normalizeClientLayout };`
+  )
+  const client = buildClientHelpers([{ name: 'Bot A' }, { name: 'Bot B' }]) as {
+    SQUAD_COLOR_KEYS: string[]
+    normalizeClientSquadColor: (raw: unknown) => string
+    squadAccentHex: (c: string) => string
+    squadColorCssVars: (c: string) => string
+    normalizeClientLayout: (raw: unknown, bots: Array<{ name: string }>) => HqLayoutConfig
+  }
+  assert.equal(client.SQUAD_COLOR_KEYS.length, 12)
+  assert.equal(client.normalizeClientSquadColor('#FF5500'), '#ff5500')
+  assert.equal(client.normalizeClientSquadColor('orange; background:red'), 'cyan')
+  assert.equal(client.squadColorCssVars('orange'), '--sq-accent:#fb923c;--sq-bg:rgba(251,146,60,0.10);--sq-bg-strong:rgba(251,146,60,0.24);--sq-border:rgba(251,146,60,0.45);--sq-guide:rgba(251,146,60,0.30)')
+  assert.equal(client.squadColorCssVars('javascript:alert(1)'), '--sq-accent:#22d3ee;--sq-bg:rgba(34,211,238,0.10);--sq-bg-strong:rgba(34,211,238,0.24);--sq-border:rgba(34,211,238,0.45);--sq-guide:rgba(34,211,238,0.30)')
+})

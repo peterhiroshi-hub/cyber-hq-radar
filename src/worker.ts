@@ -674,7 +674,30 @@ export function classifySquad(name: string | null | undefined, knownSquads?: Ite
 export const HQ_LAYOUT_STORAGE_KEY = 'hq.layout.v1'
 export const HQ_SNOOZE_STORAGE_KEY = 'hq.snoozed.v1'
 export const STALL_THRESHOLD_MS = 30 * 60 * 1000
-const VALID_SQUAD_COLORS = new Set<HqSquadColor>(['cyan', 'emerald', 'amber', 'magenta', 'violet', 'slate'])
+export const SQUAD_COLORS = [
+  'cyan',
+  'sky',
+  'cobalt',
+  'indigo',
+  'violet',
+  'magenta',
+  'rose',
+  'crimson',
+  'orange',
+  'amber',
+  'lime',
+  'emerald'
+] as const
+const VALID_SQUAD_COLORS = new Set<string>(SQUAD_COLORS)
+const SQUAD_HEX_COLOR_RE = /^#[0-9a-f]{6}$/
+
+export function normalizeSquadColor(raw: unknown): HqSquadColor {
+  if (typeof raw !== 'string') return 'cyan'
+  const c = raw.trim().toLowerCase()
+  if (VALID_SQUAD_COLORS.has(c)) return c as HqSquadColor
+  if (SQUAD_HEX_COLOR_RE.test(c)) return c as `#${string}`
+  return 'cyan'
+}
 
 export type KnownBotRef = string | { id?: string | null; name: string }
 
@@ -739,8 +762,7 @@ export function normalizeLayoutConfig(raw: unknown, knownBots: KnownBotRef[] = [
     if (botKeys.length === 0) continue
     const rawName = typeof rec.name === 'string' ? rec.name.replace(/\s+/g, ' ').trim() : ''
     const name = (rawName || 'Squad').slice(0, 40)
-    const rawColor = typeof rec.color === 'string' ? rec.color.trim().toLowerCase() : ''
-    const color: HqSquadColor = VALID_SQUAD_COLORS.has(rawColor as HqSquadColor) ? (rawColor as HqSquadColor) : 'cyan'
+    const color: HqSquadColor = normalizeSquadColor(rec.color)
     const sq: HqSquad = {
       id: sid,
       name,

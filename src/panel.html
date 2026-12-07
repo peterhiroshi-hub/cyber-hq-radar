@@ -1083,31 +1083,50 @@
   .log-line + .log-line { margin-top: 2px; }
   .log-line span.ts { color: var(--cyan); margin-right: 5px; }
 
-  /* Compact Inspect Trigger Buttons on Bot & Worker Cards */
+  /* Compact Inspect Trigger & Grip Controls on Bot & Worker Cards */
   .ws-inspect, .bot-inspect {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 15px;
-    height: 15px;
-    border-radius: 3px;
-    border: 1px solid rgba(0, 240, 255, 0.30);
-    background: rgba(0, 240, 255, 0.08);
-    color: var(--cyan);
-    font-family: var(--mono);
-    font-size: 9px;
-    font-weight: 800;
-    line-height: 1;
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    border: 1px solid rgba(34, 211, 238, 0.36);
+    background: rgba(34, 211, 238, 0.10);
+    color: rgba(186, 230, 253, 0.92);
     cursor: pointer;
     flex-shrink: 0;
     padding: 0;
-    transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
+    transition: background 0.14s, border-color 0.14s, box-shadow 0.14s, color 0.14s;
   }
   .ws-inspect:hover, .bot-inspect:hover {
-    background: rgba(0, 240, 255, 0.24);
+    background: rgba(34, 211, 238, 0.24);
     border-color: var(--cyan);
-    box-shadow: 0 0 8px rgba(0, 240, 255, 0.42);
+    box-shadow: 0 0 8px rgba(34, 211, 238, 0.42);
     color: #fff;
+  }
+  .card-ico, .grip-ico {
+    width: 13.5px;
+    height: 13.5px;
+    display: block;
+    pointer-events: none;
+  }
+  .bot-grip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: -3px;
+    border-radius: 4px;
+    color: rgba(148, 163, 184, 0.72);
+    cursor: grab;
+    flex-shrink: 0;
+    transition: color 0.14s, background 0.14s;
+  }
+  .bot-node:hover .bot-grip {
+    color: var(--cyan);
+    background: rgba(34, 211, 238, 0.08);
   }
 
   /* Cyberpunk Session Inspector Slide-Over Drawer (Zero Layout Shift Overlay) */
@@ -1492,16 +1511,22 @@
 
   .squad-card {
     position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    background: rgba(9, 18, 36, 0.94); border: 1px solid rgba(0, 240, 255, 0.30);
+    background: linear-gradient(135deg, var(--sq-bg, rgba(34, 211, 238, 0.10)), rgba(9, 18, 36, 0.94));
+    border: 1px solid var(--sq-border, rgba(34, 211, 238, 0.36));
     border-left: 3px solid var(--sq-accent, var(--cyan)); border-radius: 6px;
-    padding: 4px 10px 4px 6px; cursor: pointer; transition: all 0.15s;
+    padding: 5px 10px 5px 6px; cursor: pointer; transition: all 0.15s;
   }
-  .squad-card:hover { border-color: var(--sq-accent, var(--cyan)); box-shadow: 0 0 12px rgba(0, 240, 255, 0.22); }
-  .squad-card.focused { box-shadow: 0 0 14px rgba(0, 255, 157, 0.35); border-color: var(--emerald); }
+  .squad-card:hover { border-color: var(--sq-accent, var(--cyan)); box-shadow: 0 0 12px var(--sq-border, rgba(34, 211, 238, 0.32)); }
+  .squad-card.focused {
+    border-color: var(--sq-accent, var(--emerald));
+    box-shadow: 0 0 14px var(--sq-border, rgba(0, 255, 157, 0.38)), inset 0 0 8px var(--sq-bg, rgba(0, 255, 157, 0.14));
+  }
   .sq-mini-grid {
     display: grid; grid-template-columns: repeat(2, 5px); grid-template-rows: repeat(2, 5px); gap: 2px;
-    padding: 3px; border-radius: 4px; background: rgba(4, 10, 22, 0.85);
-    border: 1px solid rgba(120, 144, 178, 0.30); flex-shrink: 0;
+    padding: 4px; border-radius: 4px; background: rgba(4, 10, 22, 0.88);
+    border: 1px solid var(--sq-border, rgba(34, 211, 238, 0.42));
+    box-shadow: inset 0 0 6px var(--sq-bg, rgba(34, 211, 238, 0.14));
+    flex-shrink: 0;
   }
   .sq-dot { width: 5px; height: 5px; border-radius: 1.5px; background: rgba(0, 240, 255, 0.45); }
   .sq-dot.working { background: var(--magenta); box-shadow: 0 0 5px var(--magenta); animation: beacon 0.85s infinite; }
@@ -1512,9 +1537,12 @@
   .sq-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .sq-card-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
   .sq-name {
-    font-family: var(--mono); font-size: 9px; font-weight: 800; color: var(--text);
+    display: inline-flex; align-items: center; gap: 3px; min-width: 0;
+    font-family: var(--mono); font-size: 9.2px; font-weight: 800; color: var(--text);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  .sq-name-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sq-mini-chevron { width: 13px; height: 13px; color: var(--sq-accent, var(--cyan)); flex-shrink: 0; }
   .sq-badges { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
   .sq-cnt {
     font-family: var(--mono); font-size: 7.4px; font-weight: 800; padding: 0 4px; border-radius: 3px;
@@ -1530,48 +1558,113 @@
   }
 
   .squad-box {
-    position: relative; display: flex; flex-direction: column; gap: 3px;
-    background: rgba(7, 14, 30, 0.88); border: 1px solid rgba(120, 144, 178, 0.26);
-    border-left: 3px solid var(--sq-accent, var(--cyan)); border-radius: 6px; padding: 4px;
+    position: relative; display: flex; flex-direction: column; gap: 0; overflow: hidden;
+    background: rgba(4, 8, 16, 0.72);
+    border: 1px solid var(--sq-border, rgba(34, 211, 238, 0.45));
+    border-left: 3.5px solid var(--sq-accent, var(--cyan)); border-radius: 7px; padding: 0;
     transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .squad-box.focused { border-color: var(--emerald); box-shadow: 0 0 14px rgba(0, 255, 157, 0.22); }
-  .squad-box-hdr {
-    display: flex; align-items: center; justify-content: space-between; gap: 4px;
-    padding: 1px 2px 3px; border-bottom: 1px dashed rgba(120, 144, 178, 0.22); cursor: grab;
+  .squad-box.focused {
+    border-color: var(--sq-accent, var(--emerald));
+    box-shadow: 0 0 14px var(--sq-border, rgba(0, 255, 157, 0.34)), inset 0 0 10px var(--sq-bg, rgba(0, 255, 157, 0.12));
   }
-  .sq-hdr-left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+  .squad-box-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    padding: 6px 7px; margin: 0;
+    background: linear-gradient(90deg, var(--sq-bg-strong, rgba(34, 211, 238, 0.24)) 0%, var(--sq-bg, rgba(34, 211, 238, 0.10)) 68%, rgba(12, 20, 36, 0.94) 100%);
+    border-bottom: 1.5px solid var(--sq-border, rgba(34, 211, 238, 0.45));
+    cursor: grab;
+  }
+  .squad-box-hdr .sq-name {
+    font-size: 9.8px; font-weight: 800; letter-spacing: 0.04em; color: #f8fafc;
+  }
+  .sq-hdr-pill {
+    font-family: var(--mono); font-size: 7.4px; font-weight: 800; letter-spacing: 0.04em;
+    padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
+    background: var(--sq-bg-strong, rgba(34, 211, 238, 0.22));
+    border: 1px solid var(--sq-border, rgba(34, 211, 238, 0.48));
+    color: #f8fafc;
+  }
+  .sq-hdr-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1 1 88px; }
+  .sq-ico { width: 14px; height: 14px; display: block; pointer-events: none; }
   .sq-chevron {
-    background: transparent; border: none; color: var(--sq-accent, var(--cyan));
-    cursor: pointer; font-size: 10px; line-height: 1; padding: 0 2px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 5px; flex-shrink: 0; padding: 0;
+    background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.28);
+    color: var(--sq-accent, var(--cyan)); cursor: pointer; transition: all 0.14s;
+  }
+  .sq-chevron:hover {
+    border-color: var(--sq-accent, var(--cyan));
+    background: var(--sq-bg, rgba(34, 211, 238, 0.18));
+    color: #fff;
   }
   .sq-rename-input {
     width: 100%; background: rgba(3, 8, 18, 0.96); color: var(--text);
-    border: 1px solid var(--cyan); border-radius: 3px; padding: 1px 4px;
-    font-family: var(--mono); font-size: 8.8px; font-weight: 800; outline: none;
+    border: 1px solid var(--cyan); border-radius: 4px; padding: 2px 5px;
+    font-family: var(--mono); font-size: 9px; font-weight: 800; outline: none;
   }
-  .sq-actions { display: inline-flex; align-items: center; gap: 2.5px; flex-shrink: 0; }
+  .sq-actions { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
   .sq-btn {
-    background: rgba(120, 144, 178, 0.14); color: var(--muted); border: 1px solid rgba(120, 144, 178, 0.28);
-    border-radius: 3px; font-family: var(--mono); font-size: 7.2px; font-weight: 800;
-    padding: 0.5px 3.5px; cursor: pointer; line-height: 1.3;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 5px; padding: 0; cursor: pointer;
+    background: rgba(15, 23, 42, 0.78);
+    color: rgba(148, 163, 184, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.30);
+    transition: color 0.14s, background 0.14s, border-color 0.14s, box-shadow 0.14s;
   }
-  .sq-btn:hover { color: var(--text); border-color: var(--cyan); }
-  .sq-btn.active { color: #04101c; background: var(--emerald); border-color: var(--emerald); }
-  .sq-btn.disband:hover { color: #ff8bc0; border-color: var(--magenta); }
+  .sq-btn:hover {
+    color: var(--sq-accent, var(--cyan));
+    background: rgba(34, 211, 238, 0.14);
+    border-color: var(--sq-accent, var(--cyan));
+    box-shadow: 0 0 8px var(--sq-border, rgba(34, 211, 238, 0.30));
+  }
+  .sq-btn.active {
+    color: #04101c;
+    background: var(--sq-accent, var(--cyan));
+    border-color: #fff;
+    box-shadow: 0 0 10px var(--sq-border, rgba(34, 211, 238, 0.45));
+  }
+  .sq-btn.disband:hover {
+    color: #fb7185;
+    background: rgba(251, 113, 133, 0.16);
+    border-color: #fb7185;
+    box-shadow: 0 0 8px rgba(251, 113, 133, 0.32);
+  }
+  .sq-color-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 5px; padding: 0; cursor: pointer; flex-shrink: 0;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(226, 232, 240, 0.36);
+    transition: border-color 0.14s, box-shadow 0.14s, transform 0.12s;
+  }
+  .sq-color-btn:hover, .sq-color-btn.open {
+    border-color: #fff;
+    box-shadow: 0 0 10px var(--sq-border, rgba(34, 211, 238, 0.52));
+    transform: scale(1.04);
+  }
   .sq-color-dot {
-    width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.55);
-    background: var(--sq-accent, var(--cyan)); cursor: pointer; flex-shrink: 0; padding: 0;
+    width: 16px; height: 16px; border-radius: 50%; display: block; pointer-events: none;
+    background: var(--sq-accent, var(--cyan));
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 0 1px rgba(4, 10, 22, 0.85), 0 0 8px var(--sq-accent, var(--cyan));
   }
-  .squad-box-body { display: flex; flex-direction: column; gap: 3px; }
+  .squad-box-body {
+    position: relative; display: flex; flex-direction: column; gap: 4px;
+    background: rgba(4, 8, 16, 0.65); padding: 7px 7px 7px 12px;
+  }
+  .squad-box-body::before {
+    content: ""; position: absolute; left: 6px; top: 6px; bottom: 6px; width: 1.5px;
+    border-radius: 1px; background: var(--sq-guide, rgba(34, 211, 238, 0.30)); pointer-events: none;
+  }
   .bot-eject-btn {
     display: none; align-items: center; justify-content: center;
-    width: 14px; height: 14px; border-radius: 3px;
-    border: 1px solid rgba(255, 184, 0, 0.35); background: rgba(255, 184, 0, 0.10);
-    color: #ffd975; font-family: var(--mono); font-size: 8px; font-weight: 800; cursor: pointer; padding: 0;
+    width: 22px; height: 22px; border-radius: 5px;
+    border: 1px solid rgba(255, 184, 0, 0.40); background: rgba(255, 184, 0, 0.12);
+    color: #ffd975; cursor: pointer; padding: 0; flex-shrink: 0;
+    transition: background 0.14s, border-color 0.14s;
   }
   .bot-node.in-squad:hover .bot-eject-btn { display: inline-flex; }
-  .bot-eject-btn:hover { background: rgba(255, 184, 0, 0.28); border-color: var(--amber); }
+  .bot-eject-btn:hover { background: rgba(255, 184, 0, 0.28); border-color: var(--amber); color: #fff; }
 
   /* Drag & Drop Insertion Lines + iPhone Folder-Merge Halo */
   .dragging { opacity: 0.42; }
@@ -1616,10 +1709,9 @@
   }
 
   /* Host Saturation, Offline Timer, Click Filter & Failed/Stalled Worker Slots */
-  .host-pod { cursor: pointer; }
+  .host-pod { cursor: pointer; transition: opacity 0.16s ease, border-color 0.15s, box-shadow 0.15s; }
   .host-pod.sat-warn { border-color: rgba(255, 184, 0, 0.72); }
   .host-pod.sat-crit { border-color: rgba(255, 42, 133, 0.88); box-shadow: 0 0 16px rgba(255, 42, 133, 0.24); }
-  .host-pod.host-filtered { border-color: var(--emerald); box-shadow: 0 0 18px rgba(0, 255, 157, 0.34); }
   .sat-pill {
     font-family: var(--mono); font-size: 7.2px; font-weight: 800; padding: 0.5px 4px; border-radius: 3px;
   }
@@ -1723,11 +1815,77 @@
     border: 1px solid rgba(0, 240, 255, 0.38); border-radius: 5px; padding: 5px 8px;
     font-family: var(--mono); font-size: 10px; outline: none;
   }
-  .sq-color-row { display: flex; align-items: center; gap: 6px; }
+  .sq-color-row { display: flex; flex-direction: column; gap: 7px; }
+  .sq-color-swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
   .sq-color-opt {
-    width: 18px; height: 18px; border-radius: 50%; cursor: pointer; border: 2px solid transparent;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 100%; height: 26px; border-radius: 6px; cursor: pointer;
+    border: 1.5px solid rgba(255, 255, 255, 0.28); padding: 0;
+    transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
   }
-  .sq-color-opt.selected { border-color: #fff; box-shadow: 0 0 8px #fff; }
+  .sq-color-opt:hover { transform: scale(1.06); border-color: #fff; }
+  .sq-color-opt.selected {
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 2px rgba(4, 10, 22, 0.9), 0 0 10px rgba(255, 255, 255, 0.55);
+  }
+
+  /* Squad Color Picker Popover (anchored & clamped inside viewport) */
+  .sq-color-popover {
+    position: fixed; z-index: 960; display: none; flex-direction: column; gap: 8px;
+    width: min(236px, calc(100vw - 16px)); padding: 10px;
+    background: rgba(7, 14, 30, 0.98);
+    border: 1px solid rgba(34, 211, 238, 0.55); border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 20px rgba(34, 211, 238, 0.22);
+    font-family: var(--mono);
+  }
+  .sq-color-popover.open { display: flex; }
+  .sq-pop-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 9.5px; font-weight: 800; color: var(--cyan); letter-spacing: 0.04em;
+  }
+  .sq-pop-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .sq-pop-close {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 4px; border: 1px solid rgba(148, 163, 184, 0.30);
+    background: rgba(15, 23, 42, 0.80); color: var(--muted); cursor: pointer; padding: 0; flex-shrink: 0;
+  }
+  .sq-pop-close:hover { color: #fff; border-color: var(--cyan); }
+  .sq-pop-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px;
+  }
+  .sq-pop-swatch {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    height: 30px; border-radius: 6px; cursor: pointer;
+    border: 1.5px solid rgba(255, 255, 255, 0.28); padding: 0;
+    transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
+  }
+  .sq-pop-swatch:hover { transform: scale(1.06); border-color: #fff; }
+  .sq-pop-swatch.selected {
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 2px rgba(4, 10, 22, 0.9), 0 0 12px rgba(255, 255, 255, 0.55);
+  }
+  .sq-pop-check { width: 14px; height: 14px; color: #04101c; filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.85)); }
+  .sq-pop-custom {
+    display: flex; align-items: center; gap: 6px; padding-top: 6px;
+    border-top: 1px dashed rgba(148, 163, 184, 0.28);
+  }
+  .sq-pop-wheel {
+    width: 28px; height: 24px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 4px; background: transparent; cursor: pointer; flex-shrink: 0;
+  }
+  .sq-pop-hex {
+    flex: 1; min-width: 0; background: rgba(3, 8, 18, 0.95); color: var(--text);
+    border: 1px solid rgba(34, 211, 238, 0.35); border-radius: 4px;
+    padding: 3px 6px; font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+    text-transform: uppercase; outline: none;
+  }
+  .sq-pop-hex:focus { border-color: var(--cyan); }
+  .sq-pop-apply {
+    padding: 3px 7px; border-radius: 4px; cursor: pointer; flex-shrink: 0;
+    background: rgba(34, 211, 238, 0.16); color: var(--cyan);
+    border: 1px solid rgba(34, 211, 238, 0.50); font-family: var(--mono); font-size: 8.5px; font-weight: 800;
+  }
+  .sq-pop-apply:hover { background: rgba(34, 211, 238, 0.30); color: #fff; }
   .sq-bot-list {
     max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
     padding: 4px; background: rgba(4, 9, 20, 0.85); border: 1px solid rgba(120, 144, 178, 0.22); border-radius: 5px;
@@ -1955,6 +2113,22 @@
   </div>
 </div>
 
+<!-- SQUAD COLOR PICKER POPOVER (NO NATIVE PROMPT/CONFIRM) -->
+<div id="sqColorPopover" class="sq-color-popover" role="dialog" aria-modal="false" aria-labelledby="sqPopTitle" aria-hidden="true">
+  <div class="sq-pop-hdr">
+    <span class="sq-pop-title" id="sqPopTitle">SQUAD COLOR</span>
+    <button type="button" class="sq-pop-close" id="sqPopCloseBtn" title="Close (Esc)" aria-label="Close color picker">
+      <svg class="sq-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>
+    </button>
+  </div>
+  <div class="sq-pop-grid" id="sqPopGrid"></div>
+  <div class="sq-pop-custom">
+    <input type="color" class="sq-pop-wheel" id="sqPopWheel" value="#22d3ee" title="Pick custom hex color" aria-label="Custom color wheel" />
+    <input type="text" class="sq-pop-hex" id="sqPopHex" maxlength="7" value="#22D3EE" placeholder="#RRGGBB" aria-label="Custom hex color" />
+    <button type="button" class="sq-pop-apply" id="sqPopApplyBtn">APPLY</button>
+  </div>
+</div>
+
 <script>
 (() => {
   const orca = window.orca;
@@ -2014,7 +2188,6 @@
   let isRecording = false;
   let activeTacFilter = 'all'; // 'all' | 'active' | 'alerts' | 'stalled'
   let searchQuery = '';
-  let selectedHostFilter = null;
   let focusedSquadId = null;
   let activeCmdTab = 'jobs'; // 'jobs' | 'feed' | 'alerts'
   let resetConfirmUntil = 0;
@@ -2022,6 +2195,7 @@
   let activeDropInfo = null; // { kind, targetKey, targetKind, zone, squadId }
   let pendingSnapshot = null;
   let inlineEditingSquadId = null;
+  let colorPickerSquadId = null;
   let knownAlertIdsForSfx = null;
   let sfxAudioCtx = null;
   const metricHist = new Map(); // hostId -> { cpu: number[], gpu: number[] }
@@ -2050,6 +2224,13 @@
   const sqColorPicker = document.getElementById('sqColorPicker');
   const sqBotList = document.getElementById('sqBotList');
   const sqModalErr = document.getElementById('sqModalErr');
+  const sqColorPopover = document.getElementById('sqColorPopover');
+  const sqPopTitle = document.getElementById('sqPopTitle');
+  const sqPopGrid = document.getElementById('sqPopGrid');
+  const sqPopWheel = document.getElementById('sqPopWheel');
+  const sqPopHex = document.getElementById('sqPopHex');
+  const sqPopApplyBtn = document.getElementById('sqPopApplyBtn');
+  const sqPopCloseBtn = document.getElementById('sqPopCloseBtn');
   const inspectorText = document.getElementById('inspectorText');
   const jumpToast = document.getElementById('jumpToast');
   const scanBtn = document.getElementById('scanBtn');
@@ -2411,16 +2592,60 @@
   }
 
   const SQUAD_COLOR_MAP = {
-    cyan: '#00f0ff',
-    emerald: '#00ff9d',
-    amber: '#ffb800',
-    magenta: '#ff2a85',
-    violet: '#a77bff',
-    slate: '#8aa4c8'
+    cyan: '#22d3ee',
+    sky: '#38bdf8',
+    cobalt: '#3b82f6',
+    indigo: '#818cf8',
+    violet: '#a78bfa',
+    magenta: '#e879f9',
+    rose: '#fb7185',
+    crimson: '#f87171',
+    orange: '#fb923c',
+    amber: '#fbbf24',
+    lime: '#a3e635',
+    emerald: '#34d399'
   };
-  const SQUAD_COLOR_KEYS = ['cyan', 'emerald', 'amber', 'magenta', 'violet', 'slate'];
+  const SQUAD_COLOR_LABELS = {
+    cyan: 'Electric Cyan',
+    sky: 'Tactical Sky',
+    cobalt: 'Cobalt Blue',
+    indigo: 'Deep Indigo',
+    violet: 'Neon Violet',
+    magenta: 'Plasma Magenta',
+    rose: 'Laser Rose',
+    crimson: 'Alert Crimson',
+    orange: 'Solar Orange',
+    amber: 'Tactical Amber',
+    lime: 'Volt Lime',
+    emerald: 'Matrix Emerald'
+  };
+  const SQUAD_COLOR_KEYS = [
+    'cyan', 'sky', 'cobalt', 'indigo',
+    'violet', 'magenta', 'rose', 'crimson',
+    'orange', 'amber', 'lime', 'emerald'
+  ];
+  const SQUAD_HEX_RE = /^#[0-9a-f]{6}$/;
+  function normalizeClientSquadColor(raw) {
+    if (typeof raw !== 'string') return 'cyan';
+    const c = raw.trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(SQUAD_COLOR_MAP, c)) return c;
+    if (SQUAD_HEX_RE.test(c)) return c;
+    return 'cyan';
+  }
   function squadAccentHex(colorName) {
-    return SQUAD_COLOR_MAP[colorName] || '#00f0ff';
+    const norm = normalizeClientSquadColor(colorName);
+    return SQUAD_COLOR_MAP[norm] || (SQUAD_HEX_RE.test(norm) ? norm : '#22d3ee');
+  }
+  function squadColorCssVars(colorName) {
+    const hex = squadAccentHex(colorName);
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return '--sq-accent:' + hex +
+      ';--sq-bg:rgba(' + r + ',' + g + ',' + b + ',0.10)' +
+      ';--sq-bg-strong:rgba(' + r + ',' + g + ',' + b + ',0.24)' +
+      ';--sq-border:rgba(' + r + ',' + g + ',' + b + ',0.45)' +
+      ';--sq-guide:rgba(' + r + ',' + g + ',' + b + ',0.30)';
   }
 
   function fmtDurationShort(ms) {
@@ -2464,7 +2689,7 @@
       const sq = {
         id: sid,
         name: (String(s.name || '').trim() || 'Squad').slice(0, 40),
-        color: SQUAD_COLOR_MAP[s.color] ? s.color : 'cyan',
+        color: normalizeClientSquadColor(s.color),
         collapsed: Boolean(s.collapsed),
         botKeys
       };
@@ -2606,7 +2831,7 @@
   }
 
   function isInteractionLocked() {
-    return Boolean(dragState || inlineEditingSquadId || isSquadModalOpen());
+    return Boolean(dragState || inlineEditingSquadId || isSquadModalOpen() || isColorPickerOpen());
   }
 
   function clientReorderInSquad(layout, squadId, sourceBotKey, targetBotKey, pos) {
@@ -2812,19 +3037,30 @@
     }
 
     const progHtml = renderProgressRow(b.progressPct);
+    const gripSvg = '<svg class="grip-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+      '<circle cx="5.5" cy="4" r="1.15"/><circle cx="10.5" cy="4" r="1.15"/>' +
+      '<circle cx="5.5" cy="8" r="1.15"/><circle cx="10.5" cy="8" r="1.15"/>' +
+      '<circle cx="5.5" cy="12" r="1.15"/><circle cx="10.5" cy="12" r="1.15"/></svg>';
+    const ejectSvg = '<svg class="card-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M10.5 3.5H13.5V6.5"/><path d="M13.5 3.5L7.5 9.5"/><path d="M7 4.5H4.5A1.5 1.5 0 0 0 3 6v5.5A1.5 1.5 0 0 0 4.5 13H10a1.5 1.5 0 0 0 1.5-1.5V9"/></svg>';
+    const inspectSvg = '<svg class="card-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<circle cx="8" cy="8" r="6"/><path d="M8 7.5v4"/><circle cx="8" cy="4.8" r="0.7" fill="currentColor" stroke="none"/></svg>';
 
     return '<div class="' + cls + '" draggable="true" data-rail-kind="bot" data-bot-name="' + escapeHtml(b.name) + '" data-bot-id="' + escapeHtml(b.id) + '" ' +
       'data-squad-id="' + escapeHtml(inSquadId || '') + '" ' +
       'data-bot-state="' + escapeHtml(b.state || '') + '" data-bot-agent="' + escapeHtml(b.agent || '') + '" ' +
       'data-ws="' + escapeHtml(b.workspaceId || '') + '" data-wpath="' + escapeHtml(b.workspacePath || '') + '" data-host="' + escapeHtml(b.botHost || 'local') + '">' +
       '<div class="bot-top">' +
-        '<div class="bot-id"><span class="led ' + ledCls + '"></span>' +
-        '<span class="bot-label" title="' + escapeHtml(b.name) + '">' + escapeHtml(b.shortName || b.name) + '</span></div>' +
+        '<div class="bot-id">' +
+          '<span class="bot-grip" title="Drag to reorder or merge into Squad" aria-hidden="true">' + gripSvg + '</span>' +
+          '<span class="led ' + ledCls + '"></span>' +
+          '<span class="bot-label" title="' + escapeHtml(b.name) + '">' + escapeHtml(b.shortName || b.name) + '</span>' +
+        '</div>' +
         '<div class="bot-tags">' +
           renderAgentBadgeHtml(b.agent) +
           '<span class="route-tag ' + rt.cls + '">' + escapeHtml(rt.text) + '</span>' +
-          (inSquadId ? '<button type="button" class="bot-eject-btn" title="Eject Bot from Squad">⤴</button>' : '') +
-          '<button type="button" class="bot-inspect" title="Inspect Bot chats &amp; telemetry">ⓘ</button>' +
+          (inSquadId ? '<button type="button" class="bot-eject-btn" title="Eject Bot from Squad" aria-label="Eject Bot from Squad">' + ejectSvg + '</button>' : '') +
+          '<button type="button" class="bot-inspect" title="Inspect Bot chats &amp; telemetry" aria-label="Inspect Bot chats and telemetry">' + inspectSvg + '</button>' +
         '</div>' +
       '</div>' +
       taskLine +
@@ -2868,7 +3104,7 @@
         '<span class="ws-via">' + escapeHtml(viaBot) + '</span>' +
         '<span class="bot-tags">' +
           renderAgentBadgeHtml(w.agent) +
-          '<button type="button" class="ws-inspect" title="Inspect session telemetry">ⓘ</button>' +
+          '<button type="button" class="ws-inspect" title="Inspect session telemetry" aria-label="Inspect session telemetry"><svg class="card-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v4"/><circle cx="8" cy="4.8" r="0.7" fill="currentColor" stroke="none"/></svg></button>' +
           '<span class="ws-jump" title="Jump to Orca session">↗</span>' +
         '</span>' +
       '</div>' +
@@ -2897,7 +3133,7 @@
   }
 
   function renderCollapsedSquadCard(sq, memberBots) {
-    const hex = squadAccentHex(sq.color);
+    const cssVars = squadColorCssVars(sq.color);
     const dots = [];
     for (let i = 0; i < 4; i++) {
       const mb = memberBots[i];
@@ -2913,14 +3149,15 @@
     const avgProg = progMembers.length > 0
       ? Math.round(progMembers.reduce((acc, b) => acc + b.progressPct, 0) / progMembers.length)
       : null;
+    const chevronRightSvg = '<svg class="sq-mini-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 
     return '<div class="squad-card' + (focusedSquadId === sq.id ? ' focused' : '') + '" draggable="true" ' +
-      'style="--sq-accent:' + hex + '" data-rail-kind="squad" data-squad-id="' + escapeHtml(sq.id) + '" ' +
+      'style="' + cssVars + '" data-rail-kind="squad" data-squad-id="' + escapeHtml(sq.id) + '" ' +
       'title="Click to expand Squad · Drag onto top/bottom edges to reorder">' +
       '<div class="sq-mini-grid">' + dots.join('') + '</div>' +
       '<div class="sq-card-main">' +
         '<div class="sq-card-top">' +
-          '<span class="sq-name">' + escapeHtml(sq.name) + ' ▸</span>' +
+          '<span class="sq-name"><span class="sq-name-txt">' + escapeHtml(sq.name) + '</span>' + chevronRightSvg + '</span>' +
           '<span class="sq-badges">' +
             '<span class="sq-cnt">' + memberBots.length + '</span>' +
             (activeOps > 0 ? '<span class="sq-run">' + activeOps + ' RUN</span>' : '') +
@@ -2935,19 +3172,29 @@
   }
 
   function renderExpandedSquadBox(sq, memberBots) {
-    const hex = squadAccentHex(sq.color);
+    const cssVars = squadColorCssVars(sq.color);
     const isFocused = focusedSquadId === sq.id;
-    return '<div class="squad-box' + (isFocused ? ' focused' : '') + '" style="--sq-accent:' + hex + '" data-rail-kind="squad" data-squad-id="' + escapeHtml(sq.id) + '">' +
+    const isPickerOpen = colorPickerSquadId === sq.id;
+    const activeOps = memberBots.filter((b) => b.state === 'working').length;
+    const countLabel = memberBots.length + (memberBots.length === 1 ? ' BOT' : ' BOTS');
+    const chevronDownSvg = '<svg class="sq-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+    const focusTargetSvg = '<svg class="sq-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.8"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/></svg>';
+    const renamePencilSvg = '<svg class="sq-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.2 2.4a1.6 1.6 0 0 1 2.4 2.2L5.6 12.6l-3.1.8.8-3.1z"/><path d="M9.8 3.8l2.4 2.4"/></svg>';
+    const disbandSvg = '<svg class="sq-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>';
+
+    return '<div class="squad-box' + (isFocused ? ' focused' : '') + '" style="' + cssVars + '" data-rail-kind="squad" data-squad-id="' + escapeHtml(sq.id) + '">' +
       '<div class="squad-box-hdr" draggable="true" data-squad-drag="' + escapeHtml(sq.id) + '">' +
         '<div class="sq-hdr-left">' +
-          '<button type="button" class="sq-chevron" data-sq-action="toggle" title="Collapse Squad">▾</button>' +
-          '<span class="sq-name" data-sq-rename="' + escapeHtml(sq.id) + '" title="Double-click to rename">' + escapeHtml(sq.name) + '</span>' +
+          '<button type="button" class="sq-chevron" data-sq-action="toggle" title="Collapse Squad" aria-label="Collapse Squad">' + chevronDownSvg + '</button>' +
+          '<span class="sq-name" data-sq-rename="' + escapeHtml(sq.id) + '" title="Double-click to rename"><span class="sq-name-txt">' + escapeHtml(sq.name) + '</span></span>' +
+          '<span class="sq-hdr-pill">' + countLabel + '</span>' +
+          (activeOps > 0 ? '<span class="sq-run">' + activeOps + ' RUN</span>' : '') +
         '</div>' +
         '<div class="sq-actions">' +
-          '<button type="button" class="sq-color-dot" data-sq-action="color" title="Cycle Squad accent color" style="background:' + hex + '"></button>' +
-          '<button type="button" class="sq-btn sq-focus-btn' + (isFocused ? ' active' : '') + '" data-sq-action="focus" title="Isolate Squad conduits &amp; jobs">◎</button>' +
-          '<button type="button" class="sq-btn" data-sq-action="rename" title="Rename Squad">✎</button>' +
-          '<button type="button" class="sq-btn disband" data-sq-action="disband" title="Disband Squad back to top-level Bots">✕</button>' +
+          '<button type="button" class="sq-color-btn' + (isPickerOpen ? ' open' : '') + '" data-sq-action="color" title="Choose Squad color" aria-label="Choose Squad color"><span class="sq-color-dot"></span></button>' +
+          '<button type="button" class="sq-btn sq-focus-btn' + (isFocused ? ' active' : '') + '" data-sq-action="focus" title="Isolate Squad conduits &amp; jobs" aria-label="Focus Squad">' + focusTargetSvg + '</button>' +
+          '<button type="button" class="sq-btn" data-sq-action="rename" title="Rename Squad" aria-label="Rename Squad">' + renamePencilSvg + '</button>' +
+          '<button type="button" class="sq-btn disband" data-sq-action="disband" title="Disband Squad back to top-level Bots" aria-label="Disband Squad">' + disbandSvg + '</button>' +
         '</div>' +
       '</div>' +
       '<div class="squad-box-body">' + memberBots.map((mb) => renderBotCard(mb, sq.id)).join('') + '</div>' +
@@ -2958,7 +3205,6 @@
     if (!opsFeedView) return;
     const feed = Array.isArray(data?.opsFeed) ? data.opsFeed : [];
     const filtered = feed.filter((it) => {
-      if (selectedHostFilter && it.host !== selectedHostFilter) return false;
       if (activeTacFilter === 'alerts' && it.severity !== 'warn' && it.severity !== 'crit') return false;
       return matchesSearchText([it.message, it.bot, it.host, it.category]);
     });
@@ -2981,7 +3227,6 @@
     const cards = [];
     const nyList = Array.isArray(data?.needsYou) ? data.needsYou : [];
     for (const ny of nyList) {
-      if (selectedHostFilter && ny.host !== selectedHostFilter) continue;
       if (!matchesSearchText([ny.bot, ny.title, ny.question, ny.host, ny.chatTitle])) continue;
       const waitTxt = ny.updatedAt ? ('WAIT ' + fmtDurationShort(Date.now() - ny.updatedAt)) : 'WAITING';
       const sqLabel = botSquadLabelFor(ny.bot);
@@ -3007,7 +3252,6 @@
 
     for (const w of data?.workers || []) {
       if (w.state !== 'failed' && !w.stalled) continue;
-      if (selectedHostFilter && w.host !== selectedHostFilter) continue;
       if (!matchesSearchText([w.title, w.bot, w.host, w.branch, w.sessionTitle])) continue;
       const isFail = w.state === 'failed';
       cards.push(
@@ -3028,7 +3272,6 @@
       const sat = hostMaxSaturation(h);
       const isSat = Boolean(sat && sat.v >= 85);
       if (h.online && !isSat) continue;
-      if (selectedHostFilter && h.id !== selectedHostFilter) continue;
       if (!matchesSearchText([h.label, h.id, h.role])) continue;
       const isCrit = !h.online || (sat && sat.v >= 93);
       cards.push(
@@ -3123,9 +3366,6 @@
     }
     if (tacScopeChips) {
       let scHtml = '';
-      if (selectedHostFilter) {
-        scHtml += '<button type="button" class="tac-scope-chip" data-clear-scope="host">HOST: ' + escapeHtml(hostShort(selectedHostFilter)) + ' ×</button>';
-      }
       if (focusedSquadId) {
         const fSq = layout.squads.find((s) => s.id === focusedSquadId);
         if (fSq) scHtml += '<button type="button" class="tac-scope-chip" data-clear-scope="squad">SQUAD: ' + escapeHtml(fSq.name) + ' ×</button>';
@@ -3136,14 +3376,14 @@
     const sig = JSON.stringify({
       h: data.hosts, b: data.bots, w: data.workers, ny: nyList,
       e: (data.events || []).slice(0, 6), l: layout, f: feedArr.slice(0, 12),
-      ui: { activeTacFilter, searchQuery, selectedHostFilter, focusedSquadId, activeCmdTab }
+      ui: { activeTacFilter, searchQuery, focusedSquadId, activeCmdTab }
     });
     if (sig === lastRenderSig) return;
     lastRenderSig = sig;
     renderModelMixChart(data);
     renderNeedsYouBar(data);
 
-    // Build bot filter predicate from tactical filter, host filter, squad focus, and search query
+    // Build bot filter predicate from tactical filter, squad focus, and search query
     const botByName = new Map((data.bots || []).map((b) => [b.name, b]));
     const focusedBotSet = focusedSquadId
       ? new Set((layout.squads.find((s) => s.id === focusedSquadId)?.botKeys || []))
@@ -3151,7 +3391,6 @@
 
     const botVisible = (b, sqName) => {
       if (focusedBotSet && !focusedBotSet.has(b.name)) return false;
-      if (selectedHostFilter && !botTargetHosts(b).includes(selectedHostFilter)) return false;
       if (activeTacFilter === 'active' && b.state !== 'working') return false;
       if (activeTacFilter === 'alerts' && !(b.needsYouCount > 0 || (data.workers || []).some((w) => w.bot === b.name && (w.state === 'failed' || w.state === 'permission')))) return false;
       if (activeTacFilter === 'stalled' && !(data.workers || []).some((w) => w.bot === b.name && w.stalled)) return false;
@@ -3205,7 +3444,6 @@
     };
 
     const sortedHosts = sortHostsForDeck(data.hosts || []).filter((h) => {
-      if (selectedHostFilter && h.id !== selectedHostFilter) return false;
       const hostWs = (data.workers || []).filter((w) => w.host === h.id && workerMatches(w));
       if (activeTacFilter === 'stalled' || activeTacFilter === 'active') {
         if (hostWs.length === 0) return false;
@@ -3260,7 +3498,7 @@
         ? ('OFFLINE' + (h.offlineSince ? (' ' + fmtDurationShort(Date.now() - h.offlineSince)) : ''))
         : ('ONLINE · ' + h.activeWorkers + 'W');
 
-      return '<div class="host-pod ' + (h.activeWorkers > 0 ? 'active ' : '') + satCls + (selectedHostFilter === h.id ? ' host-filtered' : '') + '" data-host-pod="' + escapeHtml(h.id) + '">' +
+      return '<div class="host-pod ' + (h.activeWorkers > 0 ? 'active ' : '') + satCls + '" data-host-pod="' + escapeHtml(h.id) + '">' +
         '<span class="host-port-in"></span>' +
         '<div class="host-hdr">' +
           '<span class="host-name">' + escapeHtml(h.label) + '</span>' +
@@ -3905,9 +4143,16 @@
     });
   }
 
-  // Global click handler: clicking any blank area cancels selection; clicking a Host toggles pin
+  // Global click handler: clicking any blank area cancels selection; clicking a Host toggles Spotlight pin
   document.addEventListener('click', async (ev) => {
     const target = ev.target;
+    if (isColorPickerOpen()) {
+      if (target && target.closest && target.closest('#sqColorPopover')) return;
+      if (!(target && target.closest && target.closest('[data-sq-action="color"]'))) {
+        closeSquadColorPopover();
+        return;
+      }
+    }
     if (target && target.closest && target.closest('#siOverlay')) return;
 
     const wsInspBtn = target && target.closest ? target.closest('.ws-inspect') : null;
@@ -4018,12 +4263,10 @@
     const hEl = target && target.closest ? target.closest('.host-pod') : null;
     if (hEl) {
       const hId = hEl.getAttribute('data-host-pod');
-      selectedHostFilter = selectedHostFilter === hId ? null : hId;
-      const nextPin = selectedHostFilter ? { kind: 'host', id: hId, hostId: hId } : null;
-      pinned = nextPin;
+      const nextPin = { kind: 'host', id: hId, hostId: hId };
+      pinned = sameFocus(pinned, nextPin) ? null : nextPin;
       if (!pinned) hovered = null;
-      lastRenderSig = '';
-      if (snap) renderDom(snap);
+      applyHoverClasses();
       return;
     }
 
@@ -4040,7 +4283,6 @@
       const clearBtn = ev.target?.closest?.('[data-clear-scope]');
       if (clearBtn) {
         const sc = clearBtn.getAttribute('data-clear-scope');
-        if (sc === 'host') { selectedHostFilter = null; if (pinned?.kind === 'host') pinned = null; }
         if (sc === 'squad') focusedSquadId = null;
         lastRenderSig = '';
         if (snap) renderDom(snap);
@@ -4137,10 +4379,9 @@
         }
       }
       if (hId) {
-        selectedHostFilter = hId;
         switchCmdTab('jobs');
-        lastRenderSig = '';
-        renderDom(snap);
+        pinned = { kind: 'host', id: hId, hostId: hId };
+        applyHoverClasses();
       }
     });
   }
@@ -4226,6 +4467,121 @@
     renderDom(snap);
   }
 
+  // Squad Color Picker Popover (anchored & clamped inside viewport, defers snapshots while open)
+  function isColorPickerOpen() {
+    return Boolean(colorPickerSquadId && sqColorPopover && sqColorPopover.classList.contains('open'));
+  }
+  function closeSquadColorPopover(opts) {
+    colorPickerSquadId = null;
+    if (sqColorPopover) {
+      sqColorPopover.classList.remove('open');
+      sqColorPopover.setAttribute('aria-hidden', 'true');
+    }
+    brainBay.querySelectorAll('.sq-color-btn.open').forEach((btn) => btn.classList.remove('open'));
+    if (!opts?.skipFlush) flushPendingSnapshot();
+  }
+  function positionSquadColorPopover(anchorEl) {
+    if (!sqColorPopover || !anchorEl) return;
+    const vw = window.innerWidth || 320;
+    const vh = window.innerHeight || 640;
+    const ar = anchorEl.getBoundingClientRect();
+    const pr = sqColorPopover.getBoundingClientRect();
+    const pw = pr.width || 236;
+    const ph = pr.height || 184;
+    const prefLeft = Math.min(ar.left, vw - pw - 8);
+    const left = Math.max(8, Math.min(vw - pw - 8, prefLeft));
+    const belowTop = ar.bottom + 6;
+    const aboveTop = ar.top - ph - 6;
+    const top = (belowTop + ph <= vh - 8)
+      ? belowTop
+      : (aboveTop >= 8 ? aboveTop : Math.max(8, Math.min(vh - ph - 8, belowTop)));
+    sqColorPopover.style.left = Math.round(left) + 'px';
+    sqColorPopover.style.top = Math.round(top) + 'px';
+  }
+  function applySquadColor(squadId, rawColor) {
+    if (!snap || !squadId) return;
+    const cleanColor = normalizeClientSquadColor(rawColor);
+    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const nextSq = layout.squads.map((s) => s.id === squadId ? { ...s, color: cleanColor } : s);
+    closeSquadColorPopover({ skipFlush: true });
+    saveClientLayout({ ...layout, squads: nextSq }, '✓ Squad color updated');
+  }
+  function openSquadColorPopover(squadId, anchorBtn) {
+    if (!sqColorPopover || !snap) return;
+    if (colorPickerSquadId === squadId && isColorPickerOpen()) {
+      closeSquadColorPopover();
+      return;
+    }
+    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const sq = layout.squads.find((s) => s.id === squadId);
+    if (!sq) return;
+    const currentNorm = normalizeClientSquadColor(sq.color);
+    const currentHex = squadAccentHex(currentNorm);
+    colorPickerSquadId = squadId;
+    brainBay.querySelectorAll('.sq-color-btn.open').forEach((btn) => btn.classList.remove('open'));
+    if (anchorBtn) anchorBtn.classList.add('open');
+    if (sqPopTitle) sqPopTitle.textContent = 'COLOR · ' + sq.name.toUpperCase();
+    const checkSvg = '<svg class="sq-pop-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>';
+    if (sqPopGrid) {
+      sqPopGrid.innerHTML = SQUAD_COLOR_KEYS.map((c) => {
+        const hex = squadAccentHex(c);
+        const label = SQUAD_COLOR_LABELS[c] || c;
+        const sel = c === currentNorm || hex === currentHex;
+        return '<button type="button" class="sq-pop-swatch' + (sel ? ' selected' : '') + '" ' +
+          'data-sq-pick-color="' + c + '" title="' + escapeHtml(label + ' (' + hex + ')') + '" ' +
+          'aria-label="' + escapeHtml(label) + '" style="background:' + hex + '">' +
+          (sel ? checkSvg : '') + '</button>';
+      }).join('');
+    }
+    if (sqPopWheel) sqPopWheel.value = currentHex;
+    if (sqPopHex) sqPopHex.value = currentHex.toUpperCase();
+    sqColorPopover.classList.add('open');
+    sqColorPopover.setAttribute('aria-hidden', 'false');
+    positionSquadColorPopover(anchorBtn);
+  }
+  if (sqPopCloseBtn) sqPopCloseBtn.addEventListener('click', () => closeSquadColorPopover());
+  if (sqPopGrid) {
+    sqPopGrid.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-sq-pick-color]');
+      if (!btn || !colorPickerSquadId) return;
+      applySquadColor(colorPickerSquadId, btn.getAttribute('data-sq-pick-color') || 'cyan');
+    });
+  }
+  if (sqPopWheel) {
+    sqPopWheel.addEventListener('input', () => {
+      if (sqPopHex) sqPopHex.value = String(sqPopWheel.value || '#22d3ee').toUpperCase();
+    });
+    sqPopWheel.addEventListener('change', () => {
+      if (!colorPickerSquadId) return;
+      applySquadColor(colorPickerSquadId, sqPopWheel.value);
+    });
+  }
+  if (sqPopHex) {
+    sqPopHex.addEventListener('input', () => {
+      const v = String(sqPopHex.value || '').trim().toLowerCase();
+      if (SQUAD_HEX_RE.test(v) && sqPopWheel) sqPopWheel.value = v;
+    });
+    sqPopHex.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && colorPickerSquadId) {
+        ev.preventDefault();
+        const raw = String(sqPopHex.value || '').trim().toLowerCase();
+        if (!SQUAD_HEX_RE.test(raw)) { showToast('! Enter a valid #RRGGBB hex color'); return; }
+        applySquadColor(colorPickerSquadId, raw);
+      }
+    });
+  }
+  if (sqPopApplyBtn) {
+    sqPopApplyBtn.addEventListener('click', () => {
+      if (!colorPickerSquadId) return;
+      const raw = String(sqPopHex ? sqPopHex.value : (sqPopWheel ? sqPopWheel.value : '')).trim().toLowerCase();
+      if (!SQUAD_HEX_RE.test(raw)) {
+        showToast('! Enter a valid #RRGGBB hex color');
+        return;
+      }
+      applySquadColor(colorPickerSquadId, raw);
+    });
+  }
+
   // Squad Builder Modal (custom DOM overlay, zero window.prompt/confirm/alert)
   let sqModalColor = 'cyan';
   function isSquadModalOpen() {
@@ -4237,16 +4593,32 @@
     sqModalOverlay.setAttribute('aria-hidden', 'true');
     flushPendingSnapshot();
   }
+  function renderSquadModalColors() {
+    if (!sqColorPicker) return;
+    const norm = normalizeClientSquadColor(sqModalColor);
+    const curHex = squadAccentHex(norm);
+    const checkSvg = '<svg class="sq-pop-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>';
+    sqColorPicker.innerHTML =
+      '<div class="sq-color-swatches">' +
+      SQUAD_COLOR_KEYS.map((c) => {
+        const hex = squadAccentHex(c);
+        const label = SQUAD_COLOR_LABELS[c] || c;
+        const sel = c === norm || hex === curHex;
+        return '<button type="button" class="sq-color-opt' + (sel ? ' selected' : '') + '" data-sq-col="' + c + '" title="' + escapeHtml(label + ' (' + hex + ')') + '" aria-label="' + escapeHtml(label) + '" style="background:' + hex + '">' + (sel ? checkSvg : '') + '</button>';
+      }).join('') +
+      '</div>' +
+      '<div class="sq-pop-custom">' +
+        '<input type="color" class="sq-pop-wheel" id="sqModalColorWheel" value="' + curHex + '" title="Pick custom hex color" aria-label="Custom Squad color wheel" />' +
+        '<input type="text" class="sq-pop-hex" id="sqModalColorHex" maxlength="7" value="' + curHex.toUpperCase() + '" placeholder="#RRGGBB" aria-label="Custom Squad hex color" />' +
+      '</div>';
+  }
   function openSquadModal() {
     if (!sqModalOverlay || !snap) return;
+    if (isColorPickerOpen()) closeSquadColorPopover({ skipFlush: true });
     sqModalColor = 'cyan';
     if (sqNameInput) sqNameInput.value = '';
     if (sqModalErr) sqModalErr.textContent = '';
-    if (sqColorPicker) {
-      sqColorPicker.innerHTML = SQUAD_COLOR_KEYS.map((c) =>
-        '<button type="button" class="sq-color-opt' + (c === sqModalColor ? ' selected' : '') + '" data-sq-col="' + c + '" style="background:' + squadAccentHex(c) + '"></button>'
-      ).join('');
-    }
+    renderSquadModalColors();
     if (sqBotList) {
       sqBotList.innerHTML = (snap.bots || []).map((b) =>
         '<label class="sq-bot-opt"><input type="checkbox" value="' + escapeHtml(b.name) + '" /> <span>' + escapeHtml(b.name) + '</span></label>'
@@ -4260,8 +4632,25 @@
     sqColorPicker.addEventListener('click', (ev) => {
       const btn = ev.target?.closest?.('[data-sq-col]');
       if (!btn) return;
-      sqModalColor = btn.getAttribute('data-sq-col') || 'cyan';
-      sqColorPicker.querySelectorAll('.sq-color-opt').forEach((b) => b.classList.toggle('selected', b === btn));
+      sqModalColor = normalizeClientSquadColor(btn.getAttribute('data-sq-col') || 'cyan');
+      renderSquadModalColors();
+    });
+    sqColorPicker.addEventListener('input', (ev) => {
+      const t = ev.target;
+      if (t && t.id === 'sqModalColorWheel') {
+        sqModalColor = normalizeClientSquadColor(t.value);
+        const hexEl = document.getElementById('sqModalColorHex');
+        if (hexEl) hexEl.value = squadAccentHex(sqModalColor).toUpperCase();
+        sqColorPicker.querySelectorAll('.sq-color-opt').forEach((b) => { b.classList.remove('selected'); b.innerHTML = ''; });
+      } else if (t && t.id === 'sqModalColorHex') {
+        const raw = String(t.value || '').trim().toLowerCase();
+        if (SQUAD_HEX_RE.test(raw)) {
+          sqModalColor = raw;
+          const wheelEl = document.getElementById('sqModalColorWheel');
+          if (wheelEl) wheelEl.value = raw;
+          sqColorPicker.querySelectorAll('.sq-color-opt').forEach((b) => { b.classList.remove('selected'); b.innerHTML = ''; });
+        }
+      }
     });
   }
   document.getElementById('sqModalCloseBtn')?.addEventListener('click', closeSquadModal);
@@ -4282,7 +4671,11 @@
       const d = detachClientBot(cur.items, cur.squads, bk);
       cur = { ...cur, items: d.items, squads: d.squads };
     }
-    const newSq = { id: sid, name: nm.slice(0, 40), color: sqModalColor, collapsed: false, botKeys: picked };
+    const modalHexEl = document.getElementById('sqModalColorHex');
+    const modalRawColor = modalHexEl && SQUAD_HEX_RE.test(String(modalHexEl.value || '').trim().toLowerCase()) && String(modalHexEl.value || '').trim().toLowerCase() !== squadAccentHex(sqModalColor)
+      ? String(modalHexEl.value || '').trim().toLowerCase()
+      : sqModalColor;
+    const newSq = { id: sid, name: nm.slice(0, 40), color: normalizeClientSquadColor(modalRawColor), collapsed: false, botKeys: picked };
     cur.items.unshift({ kind: 'squad', squadId: sid });
     cur.squads.push(newSq);
     closeSquadModal();
@@ -4404,12 +4797,7 @@
         const nextSq = layout.squads.map((s) => s.id === sqId ? { ...s, collapsed: !s.collapsed } : s);
         saveClientLayout({ ...layout, squads: nextSq });
       } else if (action === 'color') {
-        const nextSq = layout.squads.map((s) => {
-          if (s.id !== sqId) return s;
-          const idx = SQUAD_COLOR_KEYS.indexOf(s.color || 'cyan');
-          return { ...s, color: SQUAD_COLOR_KEYS[(idx + 1) % SQUAD_COLOR_KEYS.length] };
-        });
-        saveClientLayout({ ...layout, squads: nextSq });
+        openSquadColorPopover(sqId, sqActBtn);
       } else if (action === 'focus') {
         focusedSquadId = focusedSquadId === sqId ? null : sqId;
         lastRenderSig = '';
@@ -4597,6 +4985,7 @@
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(ev.target && ev.target.isContentEditable);
 
     if (ev.key === 'Escape') {
+      if (isColorPickerOpen()) { closeSquadColorPopover(); return; }
       if (isSquadModalOpen()) { closeSquadModal(); return; }
       if (isInspectorOpen()) { closeSessionInspector(); return; }
       if (isTyping && hqSearchInput && ev.target === hqSearchInput) hqSearchInput.blur();
@@ -4607,7 +4996,6 @@
         if (hqSearchClear) hqSearchClear.classList.remove('show');
         changed = true;
       }
-      if (selectedHostFilter) { selectedHostFilter = null; changed = true; }
       if (focusedSquadId) { focusedSquadId = null; changed = true; }
       clearSelection();
       if (changed && snap) { lastRenderSig = ''; renderDom(snap); }
@@ -4802,7 +5190,13 @@
     rebuildLayoutCache();
     if (!isStackedLayout() && typeof startLoop === 'function') startLoop();
   }
-  window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('resize', () => {
+    resizeCanvas();
+    if (isColorPickerOpen() && colorPickerSquadId) {
+      const anchor = brainBay.querySelector('[data-squad-id="' + CSS.escape(colorPickerSquadId) + '"] [data-sq-action="color"]');
+      if (anchor) positionSquadColorPopover(anchor);
+    }
+  });
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => resizeCanvas()).observe(deckStage);
   }

@@ -108,7 +108,21 @@ export type WorkerNodeInfo = {
   stalled?: boolean
 }
 
-export type HqSquadColor = 'cyan' | 'emerald' | 'amber' | 'magenta' | 'violet' | 'slate'
+export type HqSquadNamedColor =
+  | 'cyan'
+  | 'sky'
+  | 'cobalt'
+  | 'indigo'
+  | 'violet'
+  | 'magenta'
+  | 'rose'
+  | 'crimson'
+  | 'orange'
+  | 'amber'
+  | 'lime'
+  | 'emerald'
+
+export type HqSquadColor = HqSquadNamedColor | `#${string}`
 
 export type HqSquad = {
   id: string
