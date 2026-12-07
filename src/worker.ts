@@ -82,6 +82,7 @@ export type RawNeedsYouItem = {
   uid?: string | null
   number?: number | null
   bot?: string | null
+  botId?: string | null
   owner?: { botId?: string | null; name?: string | null } | null
   title?: string | null
   status?: string | null
@@ -356,6 +357,36 @@ export async function runRelayedOrcaCliJson(hubSshTarget: string, args: string[]
     return parsed && parsed.ok !== false ? (parsed.result ?? parsed) : null
   } catch {
     return null
+  }
+}
+
+export type DeepLinkOpener = (url: string) => Promise<boolean>
+
+export async function defaultDeepLinkOpener(deepLink: string): Promise<boolean> {
+  if (
+    !/^orca:\/\/bot\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\?botItem=[1-9][0-9]{0,9})?$/i.test(
+      deepLink
+    )
+  ) {
+    return false
+  }
+  try {
+    const plat = os.platform()
+    if (plat === 'darwin') {
+      await execFileAsync('open', [deepLink], { timeout: 3500 })
+      return true
+    }
+    if (plat === 'linux') {
+      await execFileAsync('xdg-open', [deepLink], { timeout: 3500 })
+      return true
+    }
+    if (plat === 'win32') {
+      await execFileAsync('cmd', ['/c', 'start', '', deepLink], { timeout: 3500 })
+      return true
+    }
+    return false
+  } catch {
+    return false
   }
 }
 
@@ -1615,6 +1646,14 @@ function isValidCliHost(raw: unknown): raw is string {
     !/[\x00-\x1f\x7f]/.test(trimmed) &&
     /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(trimmed)
   )
+}
+
+function parseValidBotUuid(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)
+    ? trimmed.toLowerCase()
+    : null
 }
 
 function parsePositiveItemNumber(raw: unknown): number | null {
@@ -3245,13 +3284,14 @@ export async function collectHqSnapshot(
     }
     return false
   }
-  const botMetaByNameLower = new Map<string, { name: string; workspaceId: string | null; workspacePath: string | null }>()
+  const botMetaByNameLower = new Map<string, { name: string; botId: string | null; workspaceId: string | null; workspacePath: string | null }>()
   for (const b of rawBots) {
     if (!b.name) continue
     const home = psByBotHome.get(b.name)
     const wsId = home?.worktreeId ?? hostWsByBotName.get(b.name.toLowerCase()) ?? null
     const wsPath = home?.path ?? null
-    botMetaByNameLower.set(b.name.toLowerCase(), { name: b.name, workspaceId: wsId, workspacePath: wsPath })
+    const botId = parseValidBotUuid(b.id) ?? (typeof b.id === 'string' && b.id.trim() ? b.id.trim() : null)
+    botMetaByNameLower.set(b.name.toLowerCase(), { name: b.name, botId, workspaceId: wsId, workspacePath: wsPath })
   }
 
   const dedupedNeedsYou = new Map<string, NeedsYouItem>()
@@ -3294,11 +3334,17 @@ export async function collectHqSnapshot(
           (sourceHost === 'local' ? folderWorkspaceByTitle.get(chatTitleLower) : null) ||
           null)
       : null
+    const rawBotId =
+      (typeof raw.botId === 'string' && raw.botId.trim() ? raw.botId.trim() : null) ??
+      (typeof raw.owner?.botId === 'string' && raw.owner.botId.trim() ? raw.owner.botId.trim() : null) ??
+      botMeta?.botId ??
+      null
     upsertNeedsYou({
       id,
       kind: 'item',
       number: num,
       bot: botMeta?.name || botName,
+      botId: rawBotId,
       host: sourceHost,
       title,
       question: extracted.question,
@@ -3321,6 +3367,7 @@ export async function collectHqSnapshot(
       kind: 'permission',
       number: null,
       bot: botMeta?.name || w.bot || w.title,
+      botId: botMeta?.botId ?? null,
       host: w.host,
       title: w.title,
       question: normalizeNeedsYouText(w.sessionTitle, 110) || 'Worker awaiting permission approval',
@@ -3522,6 +3569,7 @@ const sseClients = new Set<http.ServerResponse>()
 export type ActivateOptions = {
   eagerWallServer?: boolean
   sseHeartbeatMs?: number
+  deepLinkOpener?: DeepLinkOpener
 }
 
 export function getWallServerState(): { port: number; token: string; url: string } | null {
@@ -3583,6 +3631,15 @@ export default function activate(
   activeDisposeFn = () => {
     disposed = true
   }
+  const isProductionRuntime =
+    cli === runOrcaCliJson &&
+    metricsRunner === defaultMetricsRunner &&
+    videoSaver === defaultVideoSaver &&
+    wallOpener === defaultWallOpener &&
+    relayCli === runRelayedOrcaCliJson &&
+    hubRelayClient === defaultHubRelayClient
+  const deepLinkOpener: DeepLinkOpener =
+    options?.deepLinkOpener ?? (isProductionRuntime ? defaultDeepLinkOpener : async () => false)
 
   const eventLog: HqEventEntry[] = [
     { ts: Date.now(), kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }
@@ -4128,6 +4185,42 @@ export default function activate(
     return null
   }
 
+  const tryOpenBotDeepLink = async (
+    rawBotId: string | null | undefined,
+    botName: string | null | undefined,
+    rawItemNum: number | null | undefined,
+    chatTitle: string | null | undefined,
+    targetHost: string
+  ): Promise<OpenNeedsYouOutput | null> => {
+    if (targetHost !== 'local' && !directPairedHosts.has(targetHost.toLowerCase())) {
+      return null
+    }
+    const matchedSnapBot = botName
+      ? (latestSnapshot?.bots || []).find((b) => b.name.toLowerCase() === botName.toLowerCase()) || null
+      : null
+    const validBotId = parseValidBotUuid(rawBotId) || parseValidBotUuid(matchedSnapBot?.id)
+    if (!validBotId) return null
+    let validItemNum: number | null = null
+    if (rawItemNum !== null && rawItemNum !== undefined) {
+      validItemNum = parsePositiveItemNumber(rawItemNum)
+      if (validItemNum === null) return null
+    }
+    const deepLink = validItemNum !== null
+      ? `orca://bot/${validBotId}?botItem=${validItemNum}`
+      : `orca://bot/${validBotId}`
+    const ok = await deepLinkOpener(deepLink)
+    if (!ok) return null
+    pushLog(
+      'workspace',
+      `DEEP-LINKED BOT :: ${targetHost} · ${botName || validBotId}${validItemNum !== null ? ` #${validItemNum}` : ''}`
+    )
+    return {
+      opened: true,
+      mode: 'focused',
+      detail: `Focused ${chatTitle || botName || 'Bot'} in Orca`
+    }
+  }
+
   const handleOpenSession = async (input: OpenSessionInput): Promise<OpenSessionOutput> => {
     const host = input?.host || 'local'
     const wsId = input?.workspaceId || null
@@ -4227,6 +4320,12 @@ export default function activate(
     }
 
     orca.log(`hq.openSession unresolved: host=${host} wsId=${wsId || ''} path=${wsPath || ''} bot=${botName || ''} listed=${allWorkspaces.length}`)
+    if (botName && (!wsPath || isFolder)) {
+      const deepRes = await tryOpenBotDeepLink(input?.botId, botName, null, title || botName, host)
+      if (deepRes) {
+        return { opened: true, mode: 'focused', detail: deepRes.detail }
+      }
+    }
     const isBotRequest = Boolean(isFolder || (!wsId && !wsPath && botName && !title))
     if (isBotRequest) {
       return {
@@ -4743,11 +4842,15 @@ export default function activate(
           workspaceId: resolvedBotWsId,
           workspacePath: wsPath,
           botName,
+          botId: input?.botId || snapBot?.id || null,
           host: 'local',
           terminalId: termId
         })
         if (sess.opened) return sess
       }
+
+      const deepRes = await tryOpenBotDeepLink(input?.botId, botName, input?.itemNumber, chatTitle, 'local')
+      if (deepRes) return deepRes
 
       return {
         opened: false,
@@ -4776,6 +4879,9 @@ export default function activate(
       )
       if (res) return res
     }
+
+    const remoteDeepRes = await tryOpenBotDeepLink(input?.botId, botName, input?.itemNumber, chatTitle, host)
+    if (remoteDeepRes) return remoteDeepRes
 
     return {
       opened: false,
@@ -4860,13 +4966,6 @@ export default function activate(
   }
 
   const workerBootId = crypto.randomBytes(8).toString('hex')
-  const isProductionRuntime =
-    cli === runOrcaCliJson &&
-    metricsRunner === defaultMetricsRunner &&
-    videoSaver === defaultVideoSaver &&
-    wallOpener === defaultWallOpener &&
-    relayCli === runRelayedOrcaCliJson &&
-    hubRelayClient === defaultHubRelayClient
   const usePersistentWallEndpoint = isProductionRuntime
   const shouldEagerStartWallServer =
     options?.eagerWallServer !== undefined ? options.eagerWallServer : isProductionRuntime

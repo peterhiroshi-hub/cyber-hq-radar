@@ -71,6 +71,7 @@ export type NeedsYouItem = {
   kind: 'item' | 'permission'
   number: number | null
   bot: string
+  botId?: string | null
   host: HostId
   title: string
   question: string | null
@@ -194,6 +195,7 @@ export type HqSnapshot = {
 export type OpenNeedsYouInput = {
   host?: HostId | null
   botName?: string | null
+  botId?: string | null
   workspaceId?: string | null
   workspacePath?: string | null
   chatId?: string | null
@@ -218,6 +220,7 @@ export type OpenSessionInput = {
   sessionId?: string | null
   workspacePath?: string | null
   botName?: string | null
+  botId?: string | null
   title?: string | null
   fallbackWorkspaceId?: string | null
 }
@@ -263,6 +266,7 @@ export type NeedsYouInspectDetail = {
   kind: 'item' | 'permission'
   number: number | null
   bot: string
+  botId?: string | null
   host: HostId
   title: string
   question: string | null

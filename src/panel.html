@@ -2723,6 +2723,10 @@
   const reducedMotionQuery = typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
     : null;
+  function isCompactGpuRowLayout() {
+    return Boolean(wallMode || (densityCompact && typeof window !== 'undefined' && window.innerWidth >= 960));
+  }
+  let lastCompactGpuRow = isCompactGpuRowLayout();
 
   const deckStage = document.getElementById('deckStage');
   const brainBay = document.getElementById('brainBay');
@@ -3546,6 +3550,7 @@
       return '<div class="ny-pill" data-ny-idx="' + idx + '" ' +
         'data-ny-id="' + escapeHtml(it.id || '') + '" ' +
         'data-bot-name="' + escapeHtml(it.bot || '') + '" ' +
+        'data-bot-id="' + escapeHtml(it.botId || matchedBot?.id || '') + '" ' +
         'data-host="' + escapeHtml(it.host || 'local') + '" ' +
         'data-ws="' + escapeHtml(it.workspaceId || '') + '" ' +
         'data-wpath="' + escapeHtml(it.workspacePath || '') + '" ' +
@@ -3795,8 +3800,10 @@
       if (!matchesSearchText([ny.bot, ny.title, ny.question, ny.host, ny.chatTitle])) continue;
       const waitTxt = ny.updatedAt ? ('WAIT ' + fmtDurationShort(Date.now() - ny.updatedAt)) : 'WAITING';
       const sqLabel = botSquadLabelFor(ny.bot);
+      const nyBotId = ny.botId || (data.bots || []).find((b) => b.name === ny.bot)?.id || '';
       cards.push(
         '<div class="alert-card" data-ny-id="' + escapeHtml(ny.id) + '" data-bot-name="' + escapeHtml(ny.bot || '') + '" ' +
+          'data-bot-id="' + escapeHtml(nyBotId) + '" ' +
           'data-host="' + escapeHtml(ny.host || 'local') + '" data-ws="' + escapeHtml(ny.workspaceId || '') + '" ' +
           'data-wpath="' + escapeHtml(ny.workspacePath || '') + '" data-chat-id="' + escapeHtml(ny.chatId || '') + '" ' +
           'data-chat-title="' + escapeHtml(ny.chatTitle || '') + '" ' +
@@ -3939,10 +3946,12 @@
       tacScopeChips.innerHTML = scHtml;
     }
 
+    const useCompactGpuRow = isCompactGpuRowLayout();
+    lastCompactGpuRow = useCompactGpuRow;
     const sig = JSON.stringify({
       h: data.hosts, b: data.bots, w: data.workers, ny: nyList,
       e: (data.events || []).slice(0, 6), l: layout, f: feedArr.slice(0, 12),
-      ui: { activeTacFilter, searchQuery, focusedSquadId, activeCmdTab, densityCompact, expDone: [...expandedDoneHosts].sort() }
+      ui: { activeTacFilter, searchQuery, focusedSquadId, activeCmdTab, densityCompact, compactGpuRow: useCompactGpuRow, expDone: [...expandedDoneHosts].sort() }
     });
     if (sig === lastRenderSig) return;
     lastRenderSig = sig;
@@ -4025,9 +4034,9 @@
     });
 
     const isFoldedMode = densityCompact && activeTacFilter === 'all' && !searchQuery;
-    const useCompactGpuRow = wallMode || (densityCompact && typeof window !== 'undefined' && window.innerWidth >= 960);
     const hostEntries = sortedHosts.map((h) => {
-      const hostWorkers = (data.workers || []).filter((w) => w.host === h.id && workerMatches(w));
+      const allHostWorkers = (data.workers || []).filter((w) => w.host === h.id);
+      const hostWorkers = allHostWorkers.filter(workerMatches);
       const isLiveWorker = (w) => w.state === 'working' || w.state === 'permission' || w.state === 'failed' || w.stalled;
       const liveWorkers = hostWorkers.filter(isLiveWorker);
       const doneWorkers = hostWorkers.filter((w) => !isLiveWorker(w));
@@ -4042,7 +4051,7 @@
         visibleWorkers.length >= 2 ||
         !h.online ||
         isSatAlert;
-      return { h, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat, isWide };
+      return { h, allHostWorkers, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat, isWide };
     });
 
     // Zero Orphan Hole Rule: promote last item in any odd-length contiguous host-half run to host-wide
@@ -4057,9 +4066,9 @@
     }
 
     computeBay.innerHTML = hostEntries.length ? hostEntries.map((entry) => {
-      const { h, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat, isWide } = entry;
+      const { h, allHostWorkers, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat, isWide } = entry;
       const m = h.metrics;
-      const isCompactStandby = densityCompact && hostWorkers.length === 0 && !m?.gpu;
+      const isCompactStandby = densityCompact && allHostWorkers.length === 0 && (h.activeWorkers || 0) === 0 && Boolean(h.online) && !m?.gpu;
       let gaugesHtml = '<div class="hw-empty">TELEMETRY STANDBY...</div>';
       if (m) {
         const baseGauges =
@@ -4124,10 +4133,16 @@
         ? ('OFFLINE' + (h.offlineSince ? (' ' + fmtDurationShort(Date.now() - h.offlineSince)) : ''))
         : ('ONLINE · ' + h.activeWorkers + 'W');
       const hostMeta = hostAccentMeta(h);
-      const spanCls = isWide ? 'host-wide' : 'host-half';
-      const standbyCls = isCompactStandby ? 'host-standby-compact' : '';
+      const podCls = [
+        'host-pod',
+        'host-card',
+        isWide ? 'host-wide' : 'host-half',
+        isCompactStandby ? 'host-standby-compact' : '',
+        h.activeWorkers > 0 ? 'active' : '',
+        satCls
+      ].filter(Boolean).join(' ');
 
-      return '<div class="host-pod host-card ' + spanCls + ' ' + standbyCls + (h.activeWorkers > 0 ? 'active ' : '') + satCls + '" style="' + hostMeta.cssVars + '" data-host-pod="' + escapeHtml(h.id) + '">' +
+      return '<div class="' + podCls + '" style="' + hostMeta.cssVars + '" data-host-pod="' + escapeHtml(h.id) + '">' +
         '<span class="host-port-in"></span>' +
         '<div class="host-header">' +
           '<div class="host-hdr">' +
@@ -4499,6 +4514,7 @@
         void jumpToNeedsYou({
           host: it.host || 'local',
           botName: it.bot || null,
+          botId: it.botId || (snap?.bots || []).find((b) => b.name === it.bot)?.id || null,
           workspaceId: it.workspaceId || null,
           workspacePath: it.workspacePath || null,
           chatId: it.chatId || null,
@@ -4931,6 +4947,7 @@
       await jumpToNeedsYou({
         host: nyEl.getAttribute('data-host') || 'local',
         botName: bName,
+        botId: nyEl.getAttribute('data-bot-id') || null,
         workspaceId: nyEl.getAttribute('data-ws') || null,
         workspacePath: nyEl.getAttribute('data-wpath') || null,
         chatId: nyEl.getAttribute('data-chat-id') || null,
@@ -4965,6 +4982,7 @@
     const bEl = target && target.closest ? target.closest('.bot-node') : null;
     if (bEl) {
       const bName = bEl.getAttribute('data-bot-name') || 'Bot';
+      const bId = bEl.getAttribute('data-bot-id') || null;
       const ws = bEl.getAttribute('data-ws') || null;
       const wpath = bEl.getAttribute('data-wpath') || null;
       const host = bEl.getAttribute('data-host') || 'local';
@@ -4974,6 +4992,7 @@
         await jumpToNeedsYou({
           host: nyItem?.host || host,
           botName: bName,
+          botId: nyItem?.botId || bId,
           workspaceId: nyItem?.workspaceId || ws,
           workspacePath: nyItem?.workspacePath || wpath,
           chatId: nyItem?.chatId || bEl.getAttribute('data-chat-id') || null,
@@ -4991,6 +5010,7 @@
           workspaceId: ws,
           workspacePath: wpath,
           botName: bName,
+          botId: bId,
           host
         });
         if (res?.opened) {
@@ -5222,6 +5242,7 @@
       if (action === 'jump') {
         await jumpToNeedsYou({
           host, botName: bName,
+          botId: card.getAttribute('data-bot-id') || null,
           workspaceId: card.getAttribute('data-ws') || null,
           workspacePath: card.getAttribute('data-wpath') || null,
           chatId: card.getAttribute('data-chat-id') || null,
@@ -5883,6 +5904,7 @@
   // ZERO-REFLOW CACHED GEOMETRY + ZERO-SHADOWBLUR 60FPS RENDER ENGINE
   function relPos(el, stageRect) {
     const r = el.getBoundingClientRect();
+    if (r.width <= 0 && r.height <= 0) return null;
     return {
       x: r.left - stageRect.left + r.width / 2,
       y: r.top - stageRect.top + r.height / 2
@@ -5935,19 +5957,24 @@
 
     const botPorts = new Map();
     deckStage.querySelectorAll('.bot-node').forEach((el) => {
+      const er = el.getBoundingClientRect();
+      if (er.width <= 0 && er.height <= 0) return;
       const port = el.querySelector('.port-out');
-      if (port) botPorts.set(el.getAttribute('data-bot-name'), relPos(port, stageRect));
+      const pos = port ? relPos(port, stageRect) : null;
+      if (pos) botPorts.set(el.getAttribute('data-bot-name'), pos);
     });
     // Route conduits of bots inside collapsed squads cleanly to their visible collapsed squad card port (never 0,0)
     if (snap) {
       const layout = normalizeClientLayout(snap.layout, snap.bots || []);
       deckStage.querySelectorAll('.squad-card[data-squad-id]').forEach((sqEl) => {
+        const sr = sqEl.getBoundingClientRect();
+        if (sr.width <= 0 && sr.height <= 0) return;
         const port = sqEl.querySelector('.port-out');
-        if (!port) return;
+        const pos = port ? relPos(port, stageRect) : null;
+        if (!pos) return;
         const sqId = sqEl.getAttribute('data-squad-id');
         const sq = layout.squads.find((s) => s.id === sqId);
         if (!sq) return;
-        const pos = relPos(port, stageRect);
         for (const bk of sq.botKeys) {
           if (!botPorts.has(bk)) botPorts.set(bk, pos);
         }
@@ -5955,13 +5982,19 @@
     }
     const hostPorts = new Map();
     deckStage.querySelectorAll('.host-pod').forEach((el) => {
+      const hr = el.getBoundingClientRect();
+      if (hr.width <= 0 && hr.height <= 0) return;
       const port = el.querySelector('.host-port-in');
-      if (port) hostPorts.set(el.getAttribute('data-host-pod'), relPos(port, stageRect));
+      const pos = port ? relPos(port, stageRect) : null;
+      if (pos) hostPorts.set(el.getAttribute('data-host-pod'), pos);
     });
     const workerPorts = new Map();
     deckStage.querySelectorAll('.worker-slot').forEach((el) => {
+      const wr = el.getBoundingClientRect();
+      if (wr.width <= 0 && wr.height <= 0) return;
       const port = el.querySelector('.w-port-in');
-      if (port) workerPorts.set(el.getAttribute('data-worker-id'), relPos(port, stageRect));
+      const pos = port ? relPos(port, stageRect) : null;
+      if (pos) workerPorts.set(el.getAttribute('data-worker-id'), pos);
     });
 
     cachedLayout = { w, h, cx, cy, maxR, laneBox, brainBox, visBot, brainRect, computeRect, clipRect };
@@ -6077,7 +6110,13 @@
     if (!isStackedLayout() && typeof startLoop === 'function') startLoop();
   }
   window.addEventListener('resize', () => {
-    resizeCanvas();
+    const nextCompactGpuRow = isCompactGpuRowLayout();
+    if (snap && nextCompactGpuRow !== lastCompactGpuRow) {
+      lastRenderSig = '';
+      renderDom(snap);
+    } else {
+      resizeCanvas();
+    }
     if (isColorPickerOpen() && colorPickerSquadId) {
       const anchor = brainBay.querySelector('[data-squad-id="' + CSS.escape(colorPickerSquadId) + '"] [data-sq-action="color"]');
       if (anchor) positionSquadColorPopover(anchor);
@@ -6089,6 +6128,9 @@
     scrollCacheRaf = requestAnimationFrame(() => {
       scrollCacheRaf = 0;
       rebuildLayoutCache();
+      if ((reducedMotionQuery && reducedMotionQuery.matches) || !rafId) {
+        drawFrame();
+      }
     });
   }
   if (brainBay) brainBay.addEventListener('scroll', scheduleLayoutCacheRefresh, { passive: true });

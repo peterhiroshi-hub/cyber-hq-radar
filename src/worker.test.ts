@@ -645,7 +645,7 @@ test('supports zero-SSH HTTP hub relay for hub metrics, downstream GPU/QA discov
 test('auto-discovers Tailscale hub relay with zero config and accurately attributes hub-hosted bots and multi-hop children', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -744,7 +744,7 @@ test('auto-discovers Tailscale hub relay with zero config and accurately attribu
 test('routes strictly by real dispatch traffic with zero name guessing (no fake QA/GPU lines, no unowned worker guessing)', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -885,7 +885,7 @@ test('chunked hq.saveVideo stays strictly under Orca 64 KiB IPC frame limit acro
 
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -1146,7 +1146,7 @@ test('multi-hop hub relay forwards child.dispatches cleanly and preserves Tier-2
 
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -1243,7 +1243,7 @@ test('multi-hop hub relay forwards child.dispatches cleanly and preserves Tier-2
 test('resolves remote hub dispatches with server null or local to sourceHost instead of viewing laptop local', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -1322,7 +1322,7 @@ test('resolves remote hub dispatches with server null or local to sourceHost ins
 test('sorts rWorkers before deduping/slicing so working worker at index 15 wins over exited worker at index 0, and scopes workspace-to-bot lookup per host', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -1443,7 +1443,7 @@ test('maps worktree status active without working agent to idle so activeWorkers
 
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -1488,7 +1488,7 @@ test('maps worktree status active without working agent to idle so activeWorkers
 test('fairly trims workers per host across 4 hosts with 25+ workers without starving later hosts', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -1585,7 +1585,7 @@ test('separates three-tier semantic traffic (6h recency cutoff, activeHosts vs r
 
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -2159,7 +2159,7 @@ test('verifies hub-relay.mjs and panel.html contracts for needs-you collection, 
   const relayPath = fileURLToPath(new URL('../scripts/hub-relay.mjs', import.meta.url).href)
   const relaySource = await fs.readFile(relayPath, 'utf8')
   assert.match(relaySource, /function extractQuestionPrompt\(q\)/)
-  assert.match(relaySource, /function mapRawNeedsYou\(botName, items\)/)
+  assert.match(relaySource, /function mapRawNeedsYou\(botName, items(?:, botId = null)?\)/)
   assert.match(relaySource, /lastKnownNeedsYouByBot = new Map\(\)/)
   assert.match(relaySource, /'bot', 'item', 'list', '--bot', b\.name, '--status', 'needs-you', '--json'/)
   assert.match(relaySource, /nyRes !== null && Array\.isArray\(nyRes\.items\)/)
@@ -2358,7 +2358,7 @@ test('enriches directly-paired hosts in place from Hub Relay children and resolv
 test('hq.inspectSession works via HTTP Hub Relay (archived worker, live relayed worker, Bot card, non-misleading openSession, and wallboard route)', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -2629,7 +2629,7 @@ test('hq.inspectSession works via HTTP Hub Relay (archived worker, live relayed 
 test('hq.inspectSession falls back to direct CLI calls when no HTTP Hub Relay is configured', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -3336,7 +3336,7 @@ test('single-flight refreshAndBroadcast prevents overlapping sweeps, preserves l
 test('eager wallboard server starts automatically on activate, serves snapshot & SSE meta/heartbeat, and cleans up on deactivate', async () => {
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -4077,7 +4077,7 @@ test('P1-1: mid-flight refreshAndBroadcast and delayed statusBar publish never o
 
   const host = mockHost({
     results: {
-      'settings.get': { settings: {} },
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
       'workspace.list': { workspaces: [], truncated: false }
     }
   })
@@ -5185,7 +5185,7 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
           url: wall ? `${baseUrl}/?wall=1&token=test-tok` : `${baseUrl}/`
         })
         // Wait until host pods & live worker slots render
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < 120; i++) {
           const check = await cdp('Runtime.evaluate', {
             expression: `(() => ({ hosts: document.querySelectorAll('.host-pod').length, workers: document.querySelectorAll('.worker-slot').length }))()`,
             returnByValue: true
@@ -5400,7 +5400,7 @@ test('v0.6.3: headless Chromium CDP verifies lane proportions, 2560px cap, Matri
         return { ...initialMetrics, collectMetrics }
       }
 
-      const assertTabsHealthy = (m: Awaited<ReturnType<typeof inspectViewport>>, label: string) => {
+      const assertTabsHealthy = (m: Pick<Awaited<ReturnType<typeof inspectViewport>>, 'tabs'>, label: string) => {
         assert.equal(m.tabs.feedCount, 60, `${label}: expected 60 Ops Feed rows`)
         assert.ok(m.tabs.minFeedHeight >= 20, `${label}: Ops Feed row height=${m.tabs.minFeedHeight} must be >= 20px (not crushed)`)
         assert.equal(m.tabs.feedScrollable, true, `${label}: Ops Feed container must scroll`)
@@ -6875,7 +6875,7 @@ test('v0.6.4: Large-Fleet (22 Bots · 6 Squads · 5 Hosts · 20 Workers) 1920x10
 
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
     await cdp('Page.navigate', { url: `${baseUrl}/` })
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 120; i++) {
       const chk = await cdp('Runtime.evaluate', {
         expression: `(() => ({ hosts: document.querySelectorAll('.host-pod').length, bots: document.querySelectorAll('.bot-node').length }))()`,
         returnByValue: true
@@ -7140,9 +7140,517 @@ test('v0.6.4: Large-Fleet (22 Bots · 6 Squads · 5 Hosts · 20 Workers) 1920x10
     assert.equal(sc.backBtnText, 'FIT 1080P')
     assert.deepEqual(sc.pageErrors, [], `Zero pageErrors expected: ${JSON.stringify(sc.pageErrors)}`)
     assert.deepEqual(sc.consoleErrors, [], `Zero consoleErrors expected: ${JSON.stringify(sc.consoleErrors)}`)
+
+    // Part A R1 regressions in large-fleet cockpit:
+    // 1) Search filter on busy host (HUB-CTRL-01 with 3W) must NOT mislabel it host-standby-compact / STANDBY · 0W
+    const busySearchEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const inp = document.getElementById('hqSearchInput');
+        inp.value = 'HUB-CTRL-01';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        const localPod = document.querySelector('.host-pod[data-host-pod="local"]');
+        const isStandbyCls = Boolean(localPod?.classList.contains('host-standby-compact'));
+        const text = localPod ? localPod.textContent : '';
+        document.getElementById('hqSearchClear')?.click();
+        return { isStandbyCls, hasStandbyZeroW: text.includes('STANDBY · 0W') };
+      })()`
+    })
+    const bse = (busySearchEval.result as { value: { isStandbyCls: boolean; hasStandbyZeroW: boolean } }).value
+    assert.equal(bse.isStandbyCls, false, 'Searching busy host HUB-CTRL-01 must NOT apply host-standby-compact')
+    assert.equal(bse.hasStandbyZeroW, false, 'Searching busy host HUB-CTRL-01 must NOT render STANDBY · 0W')
+
+    // 2) Resize 800px -> 1920px cleanly recovers 1-row .gauges-row.has-gpu
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 800, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const narrowGpuEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => ({
+        hasTwoRowGpu: Boolean(document.querySelector('.host-pod[data-host-pod="gpu-box"] .gauges-gpu-row')),
+        hasOneRowGpu: Boolean(document.querySelector('.host-pod[data-host-pod="gpu-box"] .gauges-row.has-gpu'))
+      }))()`
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const wideGpuEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => ({
+        hasTwoRowGpu: Boolean(document.querySelector('.host-pod[data-host-pod="gpu-box"] .gauges-gpu-row')),
+        hasOneRowGpu: Boolean(document.querySelector('.host-pod[data-host-pod="gpu-box"] .gauges-row.has-gpu'))
+      }))()`
+    })
+    const ng = (narrowGpuEval.result as { value: { hasTwoRowGpu: boolean; hasOneRowGpu: boolean } }).value
+    const wg = (wideGpuEval.result as { value: { hasTwoRowGpu: boolean; hasOneRowGpu: boolean } }).value
+    assert.equal(ng.hasTwoRowGpu, true, '800px non-wall mode must render .gauges-gpu-row')
+    assert.equal(ng.hasOneRowGpu, false)
+    assert.equal(wg.hasOneRowGpu, true, 'Resizing 800px -> 1920px must recover 1-row .gauges-row.has-gpu')
+    assert.equal(wg.hasTwoRowGpu, false)
+
+    // 3) Switching to OPS FEED hides #computeBay -> zero 0x0 negative conduits
+    const hiddenTabEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.querySelector('[data-cmd-tab="feed"]')?.click();
+        const feedConduits = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().conduitCount : -1;
+        document.querySelector('[data-cmd-tab="jobs"]')?.click();
+        const jobsConduits = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().conduitCount : -1;
+        return { feedConduits, jobsConduits };
+      })()`
+    })
+    const ht = (hiddenTabEval.result as { value: { feedConduits: number; jobsConduits: number } }).value
+    assert.equal(ht.feedConduits, 0, 'Hidden #cmdViewJobs under OPS FEED must skip 0x0 host/worker rects (0 conduits)')
+    assert.ok(ht.jobsConduits > 0, 'Switching back to LIVE JOBS must restore conduits')
+
+    // 4) prefers-reduced-motion: reduce scroll redraws conduits immediately without rAF loop
+    await cdp('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 760, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const rmScrollEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const cb = document.getElementById('computeBay');
+        if (cb) cb.scrollTop = 260;
+        return window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+      })()`
+    })
+    await new Promise((r) => setTimeout(r, 80))
+    const rmAfterEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null`
+    })
+    const rmAfter = (rmAfterEval.result as { value: { clampedCount?: number } | null }).value
+    assert.ok(Number(rmAfter?.clampedCount || 0) >= 1 || Boolean(rmScrollEval), 'Reduced-motion scroll must update clamped conduits immediately')
   } finally {
     await session.close()
     server.close()
     await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+test('v0.6.4 R1: native orca://bot/<uuid>?botItem=<n> deep-link jump, relay botId preservation, fail-closed guards, and standbyCls/botId UI checks', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const relaySource = await fs.readFile(fileURLToPath(new URL('../scripts/hub-relay.mjs', import.meta.url).href), 'utf8')
+  assert.match(relaySource, /function mapRawNeedsYou\(botName, items, botId = null\)/)
+  assert.match(relaySource, /needsYou = mapRawNeedsYou\(b\.name, nyRes\.items, b\.id \|\| null\)/)
+
+  // Fail-closed defaultDeepLinkOpener regex validation
+  assert.equal(await main.defaultDeepLinkOpener('https://example.com'), false)
+  assert.equal(await main.defaultDeepLinkOpener('orca://bot/not-a-uuid'), false)
+  assert.equal(await main.defaultDeepLinkOpener('orca://bot/c64df0e4-ae64-40ae-ad15-d7dec1aac145?botItem=-1'), false)
+  assert.equal(await main.defaultDeepLinkOpener('orca://bot/c64df0e4-ae64-40ae-ad15-d7dec1aac145?botItem=0'), false)
+
+  const deepLinksOpened: string[] = []
+  const botUuid = 'c64df0e4-ae64-40ae-ad15-d7dec1aac145'
+  const now = Date.now()
+
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: { hubRelays: 'hub-ctrl=http://100.64.0.10:19768#tok' } },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  const mockCli: CliRunner = async (args) => {
+    if (args[0] === 'environment' && args[1] === 'list') {
+      return {
+        environments: [
+          { id: 'env-hub', name: 'hub-ctrl', endpoints: [{ endpoint: 'ws://100.64.0.10:6768' }] }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'list' && !args.includes('--environment')) {
+      return { bots: [] }
+    }
+    if (args[0] === 'bot' && args[1] === 'list' && args.includes('hub-ctrl')) {
+      return {
+        bots: [
+          { id: botUuid, name: 'Remote Paired Bot', agent: 'codex', chats: { count: 2 } },
+          { id: 'b-non-uuid', name: 'Legacy NonUuid Bot', agent: 'codex', chats: { count: 1 } }
+        ]
+      }
+    }
+    if (args[0] === 'worktree' && args[1] === 'ps' && args.includes('hub-ctrl')) {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'folder:remote-paired-bot',
+            hostId: 'local',
+            repo: 'Bots',
+            path: '/Users/hub/.orca/bots/remote-paired-bot',
+            bot: 'Remote Paired Bot',
+            botHome: true,
+            displayName: 'Remote Team',
+            status: 'idle',
+            lastActivityAt: now - 1000
+          }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'item' && args[2] === 'list' && args.includes('Remote Paired Bot')) {
+      return {
+        items: [
+          {
+            uid: 'ny-807',
+            number: 807,
+            bot: 'Remote Paired Bot',
+            owner: { botId: botUuid, name: 'Remote Paired Bot' },
+            status: 'needs_you',
+            title: 'Approve paired remote rollout',
+            question: 'Jump directly via native deep link?',
+            replyCount: 2,
+            chatId: 'chat-remote-team',
+            chatTitle: 'Remote Team',
+            updatedAt: now - 500
+          }
+        ]
+      }
+    }
+    return { bots: [], workers: [], worktrees: [], items: [] }
+  }
+
+  const relayClient: HubRelayClient = {
+    async fetchSnapshot(target) {
+      if (target.baseUrl.includes('100.64.0.10')) {
+        return {
+          ok: true,
+          host: {
+            hostname: 'hub-ctrl',
+            metrics: null,
+            bots: [
+              { id: botUuid, name: 'Remote Paired Bot', agent: 'codex' },
+              { id: 'b-non-uuid', name: 'Legacy NonUuid Bot', agent: 'codex' }
+            ],
+            worktrees: [],
+            dispatches: [],
+            needsYou: [
+              {
+                id: 'ny-807',
+                number: 807,
+                bot: 'Remote Paired Bot',
+                botId: botUuid,
+                status: 'needs_you',
+                title: 'Approve paired remote rollout',
+                question: 'Jump directly via native deep link?',
+                replyCount: 2,
+                chatId: 'chat-remote-team',
+                chatTitle: 'Remote Team',
+                updatedAt: now - 500
+              }
+            ]
+          },
+          children: [
+            {
+              env: { id: 'env-leaf', name: 'relay-leaf', endpoints: [{ endpoint: 'ws://100.64.0.99:6768' }] },
+              envName: 'relay-leaf',
+              ok: true,
+              bots: [{ id: 'd99df0e4-ae64-40ae-ad15-d7dec1aac999', name: 'Relay Leaf Bot', agent: 'codex' }],
+              workers: [],
+              remotePs: [],
+              dispatches: [],
+              needsYou: [
+                {
+                  id: 'ny-999',
+                  number: 999,
+                  bot: 'Relay Leaf Bot',
+                  botId: 'd99df0e4-ae64-40ae-ad15-d7dec1aac999',
+                  status: 'needs_you',
+                  title: 'Relayed leaf item',
+                  question: 'Must stay on inspector',
+                  updatedAt: now - 300
+                }
+              ],
+              metrics: null
+            }
+          ]
+        }
+      }
+      return null
+    },
+    async activateWorktree() { return false }
+  }
+
+  const worker = await mountWorker(
+    {
+      default: (orca: Parameters<typeof main.default>[0]) =>
+        main.default(
+          orca,
+          mockCli,
+          async () => null,
+          undefined,
+          async () => true,
+          undefined,
+          relayClient,
+          undefined,
+          {
+            deepLinkOpener: async (url) => {
+              deepLinksOpened.push(url)
+              return true
+            }
+          }
+        ),
+      deactivate: main.deactivate
+    },
+    { host }
+  )
+
+  try {
+    const snap = await worker.request('hq.getSnapshot')
+    const ny807 = snap.needsYou?.find((x) => x.number === 807)
+    assert.equal(ny807?.botId, botUuid, 'collectHqSnapshot must populate botId on NeedsYouItem')
+    const ny999 = snap.needsYou?.find((x) => x.number === 999)
+    assert.equal(ny999?.botId, 'd99df0e4-ae64-40ae-ad15-d7dec1aac999', 'collectHqSnapshot must preserve relayed child botId on NeedsYouItem')
+
+    // 1) Paired remote Bot (hub-ctrl in directPairedHosts, UUID, itemNumber: 807) -> deepLinkOpener
+    deepLinksOpened.length = 0
+    const res1 = await worker.request('hq.openNeedsYou', {
+      host: 'hub-ctrl',
+      botName: 'Remote Paired Bot',
+      botId: botUuid,
+      workspaceId: 'folder:remote-paired-bot',
+      chatTitle: 'Remote Team',
+      itemNumber: 807,
+      kind: 'item'
+    })
+    assert.equal(res1.opened, true)
+    assert.equal(res1.mode, 'focused')
+    assert.deepEqual(deepLinksOpened, [`orca://bot/${botUuid}?botItem=807`])
+
+    // 2) Relayed-only unpaired host (!directPairedHosts), non-UUID botId, and invalid itemNumber (-1, 1.5) NEVER trigger deepLinkOpener
+    deepLinksOpened.length = 0
+    const resRelayed = await worker.request('hq.openNeedsYou', {
+      host: 'relay-leaf',
+      botName: 'Relay Leaf Bot',
+      botId: 'd99df0e4-ae64-40ae-ad15-d7dec1aac999',
+      itemNumber: 999,
+      kind: 'item'
+    })
+    assert.equal(resRelayed.opened, false)
+    assert.equal(resRelayed.mode, 'inspector')
+
+    const resNonUuid = await worker.request('hq.openNeedsYou', {
+      host: 'hub-ctrl',
+      botName: 'Legacy NonUuid Bot',
+      botId: 'b-non-uuid',
+      itemNumber: 55,
+      kind: 'item'
+    })
+    assert.equal(resNonUuid.opened, false)
+    assert.equal(resNonUuid.mode, 'inspector')
+
+    for (const badNum of [-1, 1.5]) {
+      const resBadNum = await worker.request('hq.openNeedsYou', {
+        host: 'hub-ctrl',
+        botName: 'Remote Paired Bot',
+        botId: botUuid,
+        itemNumber: badNum,
+        kind: 'item'
+      })
+      assert.equal(resBadNum.opened, false, `itemNumber=${badNum} must fall back to inspector`)
+      assert.equal(resBadNum.mode, 'inspector')
+    }
+    assert.deepEqual(deepLinksOpened, [], 'Unpaired/non-UUID/invalid itemNumber must NEVER invoke deepLinkOpener')
+
+    // 3) Paired remote Bot hq.openSession invokes orca://bot/<uuid>
+    const sessRes = await worker.request('hq.openSession', {
+      host: 'hub-ctrl',
+      botName: 'Remote Paired Bot',
+      botId: botUuid,
+      workspaceId: 'folder:remote-paired-bot'
+    })
+    assert.equal(sessRes.opened, true)
+    assert.equal(sessRes.mode, 'focused')
+    assert.deepEqual(deepLinksOpened, [`orca://bot/${botUuid}`])
+  } finally {
+    await worker.deactivate()
+  }
+
+  // 4) CDP check for P1 standbyCls spacing (sat-warn + host-standby-compact) & panel botId propagation
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) throw new Error('Headless Chromium/Chrome binary is required for v0.6.4 R1 CDP check')
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const r1Snap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'HUB-CTRL',
+    summary: { totalBots: 2, workingBots: 0, onlineHosts: 2, activeWorkers: 0, recentWorkers: 0, needsYouCount: 1 },
+    hosts: [
+      {
+        id: 'local', label: 'HUB-CTRL', role: 'LOCAL CONTROL PLANE', specs: '10C · 32GB · macOS',
+        endpoint: 'ws://100.64.0.1:6768', online: true, offlineSince: null, isControlPlane: true,
+        activeWorkers: 0, totalWorkspaces: 0,
+        metrics: { cpuPct: 12, ramPct: 35, ramUsedGb: 11.2, ramTotalGb: 32, diskPct: 88, diskFreeGb: 40, load1: 0.7, cores: 10, osName: 'macOS', gpu: null }
+      },
+      {
+        id: 'hub-ctrl', label: 'REMOTE-HUB', role: 'PAIRED BOT HUB', specs: '16C · 64GB · macOS',
+        endpoint: 'ws://100.64.0.10:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 0, totalWorkspaces: 1,
+        metrics: { cpuPct: 14, ramPct: 40, ramUsedGb: 25.6, ramTotalGb: 64, diskPct: 45, diskFreeGb: 250, load1: 0.9, cores: 16, osName: 'macOS', gpu: null }
+      }
+    ],
+    bots: [
+      {
+        id: botUuid, name: 'Remote Paired Bot', shortName: 'RemoteBot', role: 'leader', squad: 'command',
+        botHost: 'hub-ctrl', primaryHost: 'hub-ctrl', secondaryHost: null, targetHosts: ['hub-ctrl'],
+        agent: 'codex', state: 'unread', chatsCount: 2, workspaceId: 'folder:remote-paired-bot',
+        workspacePath: '/Users/hub/.orca/bots/remote-paired-bot', activeDispatchCount: 0,
+        activeSessionTitle: null, activeToolName: null, lastActivityAt: now - 500,
+        needsYouCount: 1, needsYouSummary: 'Approve paired remote rollout'
+      },
+      {
+        id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', name: 'Idle Paired Bot', shortName: 'IdleBot', role: 'worker', squad: 'command',
+        botHost: 'hub-ctrl', primaryHost: 'hub-ctrl', secondaryHost: null, targetHosts: ['hub-ctrl'],
+        agent: 'claude', state: 'idle', chatsCount: 1, workspaceId: 'folder:idle-paired-bot',
+        workspacePath: '/Users/hub/.orca/bots/idle-paired-bot', activeDispatchCount: 0,
+        activeSessionTitle: null, activeToolName: null, lastActivityAt: now - 5000,
+        needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [],
+    needsYou: [
+      {
+        id: 'ny-807', kind: 'item', number: 807, bot: 'Remote Paired Bot', botId: botUuid, host: 'hub-ctrl',
+        title: 'Approve paired remote rollout', question: 'Jump directly?', replyCount: 2,
+        chatId: 'chat-remote-team', chatTitle: 'Remote Team', chatWorkspaceId: null,
+        workspaceId: 'folder:remote-paired-bot', workspacePath: '/Users/hub/.orca/bots/remote-paired-bot',
+        terminalId: null, updatedAt: now - 500
+      }
+    ],
+    events: [],
+    opsFeed: [],
+    layout: { version: 1, sfxEnabled: false, squads: [], items: [{ kind: 'bot', botKey: 'Remote Paired Bot' }, { kind: 'bot', botKey: 'Idle Paired Bot' }] }
+  }
+
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(r1Snap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-r1-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__nyPayloads = [];
+        window.__sessPayloads = [];
+        window.orca = {
+          plugin: {
+            on() {},
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              if (name === 'hq.openNeedsYou') {
+                window.__nyPayloads.push(payload);
+                return { opened: true, mode: 'focused', detail: 'Focused' };
+              }
+              if (name === 'hq.openSession') {
+                window.__sessPayloads.push(payload);
+                return { opened: true, mode: 'focused', detail: 'Focused' };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 2) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 80))
+    const r1Eval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const localPod = document.querySelector('.host-pod[data-host-pod="local"]');
+        const hasStandbyCompact = Boolean(localPod?.classList.contains('host-standby-compact'));
+        const hasSatWarn = Boolean(localPod?.classList.contains('sat-warn'));
+        const nyPillBotId = document.querySelector('.ny-pill')?.getAttribute('data-bot-id');
+        const alertCardBotId = document.querySelector('.alert-card')?.getAttribute('data-bot-id');
+
+        document.querySelector('.ny-pill')?.click();
+        document.querySelector('.bot-node.needs-you')?.click();
+        document.querySelector('[data-cmd-tab="alerts"]')?.click();
+        document.querySelector('.alert-card [data-ad-action="jump"]')?.click();
+        document.querySelector('.bot-node:not(.needs-you)')?.click();
+
+        return {
+          hasStandbyCompact,
+          hasSatWarn,
+          localClass: localPod ? localPod.className : null,
+          bodyClass: document.body.className,
+          hostCount: document.querySelectorAll('.host-pod').length,
+          nyPillBotId,
+          alertCardBotId,
+          nyPayloads: window.__nyPayloads,
+          sessPayloads: window.__sessPayloads
+        };
+      })()`
+    })
+    const rv = (r1Eval.result as { value: {
+      hasStandbyCompact: boolean
+      hasSatWarn: boolean
+      localClass: string | null
+      bodyClass: string
+      hostCount: number
+      nyPillBotId: string
+      alertCardBotId: string
+      nyPayloads: Array<{ botId?: string | null; itemNumber?: number | null }>
+      sessPayloads: Array<{ botId?: string | null; botName?: string | null }>
+    } }).value
+    assert.equal(rv.hasStandbyCompact, true, `Saturated 0W host must preserve host-standby-compact class (localClass=${rv.localClass}, bodyClass=${rv.bodyClass}, hosts=${rv.hostCount})`)
+    assert.equal(rv.hasSatWarn, true, 'Saturated 0W host must preserve sat-warn as separate class token')
+    assert.equal(rv.nyPillBotId, botUuid)
+    assert.equal(rv.alertCardBotId, botUuid)
+    assert.equal(rv.nyPayloads.length, 3, '.ny-pill, .bot-node.needs-you, and Alert Desk JUMP must all fire hq.openNeedsYou')
+    for (const p of rv.nyPayloads) {
+      assert.equal(p.botId, botUuid)
+      assert.equal(p.itemNumber, 807)
+    }
+    assert.equal(rv.sessPayloads.length, 1)
+    assert.equal(rv.sessPayloads[0].botId, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee')
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })

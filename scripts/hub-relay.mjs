@@ -366,7 +366,7 @@ function extractQuestionPrompt(q) {
   return null
 }
 
-function mapRawNeedsYou(botName, items) {
+function mapRawNeedsYou(botName, items, botId = null) {
   if (!Array.isArray(items) || items.length === 0) return []
   const now = Date.now()
   const out = []
@@ -392,6 +392,7 @@ function mapRawNeedsYou(botName, items) {
       id: String(it.uid || it.id || (typeof it.number === 'number' ? `item-${it.number}` : `${ownerName}-${i}`)),
       number: typeof it.number === 'number' ? it.number : null,
       bot: ownerName,
+      botId: typeof it.owner?.botId === 'string' && it.owner.botId.trim() ? it.owner.botId.trim() : (botId || null),
       title,
       question,
       replyCount,
@@ -465,7 +466,7 @@ function refreshRelaySnapshot(depth = 0, visited = new Set()) {
       // Critical cache safety: clear cached needs_you immediately when CLI succeeds with items: []
       let needsYou = []
       if (nyRes !== null && Array.isArray(nyRes.items)) {
-        needsYou = mapRawNeedsYou(b.name, nyRes.items)
+        needsYou = mapRawNeedsYou(b.name, nyRes.items, b.id || null)
         lastKnownNeedsYouByBot.set(b.name, needsYou)
       } else {
         const now = Date.now()
