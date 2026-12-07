@@ -2365,10 +2365,11 @@
     body.density-compact .ops-feed-list::-webkit-scrollbar-track,
     body.density-compact .alert-desk-list::-webkit-scrollbar-track { background: transparent; }
 
-    body:not(.density-compact) .mesh-lane {
+    body:not(.density-compact) .mesh-lane,
+    body.wall-mode:not(.density-compact) .mesh-lane {
       position: sticky;
       top: 8px;
-      height: calc(100vh - 16px);
+      height: 100%;
       min-height: 280px;
       max-height: calc(100vh - 16px);
       align-self: start;
@@ -2378,6 +2379,13 @@
     body:not(.density-compact) .command-bay,
     body:not(.density-compact) .cmd-view.active {
       height: auto;
+      overflow: visible;
+    }
+    body:not(.density-compact) .ops-feed-list,
+    body:not(.density-compact) .alert-desk-list,
+    body.wall-mode:not(.density-compact) .ops-feed-list,
+    body.wall-mode:not(.density-compact) .alert-desk-list {
+      max-height: none;
       overflow: visible;
     }
   }
@@ -6125,8 +6133,9 @@
     const cs = getComputedStyle(bayEl);
     const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
     const availH = Math.max(40, bayEl.clientHeight - padY - 2);
+    const offsetW = bayEl.offsetWidth || 0;
     const prev = fitCache.get(scaleEl);
-    if (!force && prev && Math.abs(prev.availH - availH) < 0.5 && prev.enabled === enabled) {
+    if (!force && prev && Math.abs(prev.availH - availH) < 0.5 && Math.abs(prev.offsetW - offsetW) < 1 && prev.enabled === enabled) {
       return prev.scale;
     }
     if (scaleEl.style.zoom !== '') scaleEl.style.zoom = '';
@@ -6160,7 +6169,7 @@
     if (bayEl.scrollHeight <= bayEl.clientHeight + 1) {
       bayEl.scrollTop = 0;
     }
-    fitCache.set(scaleEl, { availH, enabled, naturalH, scale: nextScale });
+    fitCache.set(scaleEl, { availH, offsetW, enabled, naturalH, scale: nextScale });
     return nextScale;
   }
 
