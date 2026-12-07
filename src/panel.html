@@ -1414,6 +1414,327 @@
     background: rgba(0, 255, 157, 0.22);
     box-shadow: 0 0 10px rgba(0, 255, 157, 0.35);
   }
+
+  /* v0.6.0 War-Room Readiness HUD, Tactical Bar & Right Command Tabs */
+  .readiness-pill {
+    font-family: var(--mono); font-size: 8.5px; font-weight: 800; letter-spacing: 0.08em;
+    padding: 2.5px 7px; border-radius: 4px; border: 1px solid currentColor; flex-shrink: 0;
+  }
+  .readiness-pill.nominal { color: var(--emerald); background: rgba(0, 255, 157, 0.10); border-color: rgba(0, 255, 157, 0.48); }
+  .readiness-pill.active { color: var(--cyan); background: rgba(0, 240, 255, 0.12); border-color: rgba(0, 240, 255, 0.55); }
+  .readiness-pill.defcon {
+    color: #ffe38e; background: linear-gradient(135deg, rgba(255, 42, 133, 0.28), rgba(255, 184, 0, 0.22));
+    border-color: rgba(255, 76, 84, 0.88);
+    animation: needPulse 1.5s infinite ease-in-out;
+  }
+  .kpi-chip.prog .kv { color: var(--emerald); }
+
+  .tactical-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    padding: 4px 8px;
+  }
+  body.wall-mode .tactical-bar { padding: 3px 10px; gap: 8px; }
+  .tac-left, .tac-right { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .tac-pill {
+    font-family: var(--mono); font-size: 8.2px; font-weight: 800; letter-spacing: 0.05em;
+    padding: 2px 6px; border-radius: 4px; cursor: pointer;
+    background: rgba(9, 18, 37, 0.88); color: var(--muted); border: 1px solid rgba(120, 144, 178, 0.28);
+    transition: all 0.14s ease;
+  }
+  .tac-pill:hover { color: var(--text); border-color: rgba(0, 240, 255, 0.45); }
+  .tac-pill.active { color: #04101c; background: var(--cyan); border-color: var(--cyan); }
+  .tac-pill.alert-pill.has-cnt { color: #ffd975; border-color: rgba(255, 184, 0, 0.55); }
+  .tac-pill.alert-pill.active { color: #04101c; background: var(--amber); border-color: var(--amber); }
+
+  .tac-search-wrap {
+    position: relative; display: inline-flex; align-items: center; min-width: 140px; flex: 1 1 170px; max-width: 280px;
+  }
+  .tac-search {
+    width: 100%; background: rgba(4, 10, 22, 0.92); color: var(--text);
+    border: 1px solid rgba(0, 240, 255, 0.28); border-radius: 4px;
+    padding: 2.5px 20px 2.5px 7px; font-family: var(--mono); font-size: 9px; outline: none;
+  }
+  .tac-search:focus { border-color: var(--cyan); box-shadow: 0 0 8px rgba(0, 240, 255, 0.28); }
+  .tac-search::placeholder { color: rgba(123, 149, 184, 0.65); }
+  .tac-clear {
+    position: absolute; right: 4px; background: transparent; border: none; color: var(--muted);
+    cursor: pointer; font-size: 11px; line-height: 1; padding: 0 2px; display: none;
+  }
+  .tac-clear.show { display: block; }
+  .tac-scope-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-family: var(--mono); font-size: 8px; font-weight: 800;
+    padding: 2px 6px; border-radius: 4px; cursor: pointer;
+    color: var(--emerald); background: rgba(0, 255, 157, 0.12); border: 1px solid rgba(0, 255, 157, 0.45);
+  }
+  .sfx-btn {
+    font-family: var(--mono); font-size: 8px; font-weight: 800; letter-spacing: 0.05em;
+    padding: 2px 6px; border-radius: 4px; cursor: pointer;
+    background: rgba(9, 18, 37, 0.88); color: var(--muted); border: 1px solid rgba(120, 144, 178, 0.30);
+  }
+  .sfx-btn.on { color: var(--emerald); border-color: rgba(0, 255, 157, 0.55); background: rgba(0, 255, 157, 0.12); }
+
+  /* Left-Rail Toolbar & iPhone SpringBoard Flat Squads */
+  .rail-tools {
+    display: flex; align-items: center; justify-content: space-between; gap: 3px;
+    margin-bottom: 2px;
+  }
+  .rail-btn {
+    flex: 1; font-family: var(--mono); font-size: 7.4px; font-weight: 800; letter-spacing: 0.04em;
+    padding: 2px 4px; border-radius: 3px; cursor: pointer;
+    background: rgba(0, 240, 255, 0.08); color: var(--cyan); border: 1px solid rgba(0, 240, 255, 0.28);
+    text-align: center; transition: all 0.14s;
+  }
+  .rail-btn:hover { background: rgba(0, 240, 255, 0.20); border-color: var(--cyan); }
+  .rail-btn.confirm { color: #ffe38e; background: rgba(255, 184, 0, 0.22); border-color: var(--amber); }
+
+  .squad-card {
+    position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    background: rgba(9, 18, 36, 0.94); border: 1px solid rgba(0, 240, 255, 0.30);
+    border-left: 3px solid var(--sq-accent, var(--cyan)); border-radius: 6px;
+    padding: 4px 10px 4px 6px; cursor: pointer; transition: all 0.15s;
+  }
+  .squad-card:hover { border-color: var(--sq-accent, var(--cyan)); box-shadow: 0 0 12px rgba(0, 240, 255, 0.22); }
+  .squad-card.focused { box-shadow: 0 0 14px rgba(0, 255, 157, 0.35); border-color: var(--emerald); }
+  .sq-mini-grid {
+    display: grid; grid-template-columns: repeat(2, 5px); grid-template-rows: repeat(2, 5px); gap: 2px;
+    padding: 3px; border-radius: 4px; background: rgba(4, 10, 22, 0.85);
+    border: 1px solid rgba(120, 144, 178, 0.30); flex-shrink: 0;
+  }
+  .sq-dot { width: 5px; height: 5px; border-radius: 1.5px; background: rgba(0, 240, 255, 0.45); }
+  .sq-dot.working { background: var(--magenta); box-shadow: 0 0 5px var(--magenta); animation: beacon 0.85s infinite; }
+  .sq-dot.need { background: var(--amber); box-shadow: 0 0 5px var(--amber); animation: beacon 0.8s infinite; }
+  .sq-dot.unread { background: var(--amber); }
+  .sq-dot.empty { background: rgba(120, 144, 178, 0.16); }
+
+  .sq-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .sq-card-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .sq-name {
+    font-family: var(--mono); font-size: 9px; font-weight: 800; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sq-badges { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+  .sq-cnt {
+    font-family: var(--mono); font-size: 7.4px; font-weight: 800; padding: 0 4px; border-radius: 3px;
+    background: rgba(120, 144, 178, 0.16); color: var(--text);
+  }
+  .sq-run {
+    font-family: var(--mono); font-size: 7.2px; font-weight: 800; padding: 0 4px; border-radius: 3px;
+    background: rgba(255, 42, 133, 0.22); color: #ff8bc0; border: 1px solid rgba(255, 42, 133, 0.55);
+  }
+  .sq-need {
+    font-family: var(--mono); font-size: 7.2px; font-weight: 800; padding: 0 4px; border-radius: 3px;
+    background: var(--amber); color: #081220; animation: needPulse 1.5s infinite;
+  }
+
+  .squad-box {
+    position: relative; display: flex; flex-direction: column; gap: 3px;
+    background: rgba(7, 14, 30, 0.88); border: 1px solid rgba(120, 144, 178, 0.26);
+    border-left: 3px solid var(--sq-accent, var(--cyan)); border-radius: 6px; padding: 4px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .squad-box.focused { border-color: var(--emerald); box-shadow: 0 0 14px rgba(0, 255, 157, 0.22); }
+  .squad-box-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    padding: 1px 2px 3px; border-bottom: 1px dashed rgba(120, 144, 178, 0.22); cursor: grab;
+  }
+  .sq-hdr-left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+  .sq-chevron {
+    background: transparent; border: none; color: var(--sq-accent, var(--cyan));
+    cursor: pointer; font-size: 10px; line-height: 1; padding: 0 2px; flex-shrink: 0;
+  }
+  .sq-rename-input {
+    width: 100%; background: rgba(3, 8, 18, 0.96); color: var(--text);
+    border: 1px solid var(--cyan); border-radius: 3px; padding: 1px 4px;
+    font-family: var(--mono); font-size: 8.8px; font-weight: 800; outline: none;
+  }
+  .sq-actions { display: inline-flex; align-items: center; gap: 2.5px; flex-shrink: 0; }
+  .sq-btn {
+    background: rgba(120, 144, 178, 0.14); color: var(--muted); border: 1px solid rgba(120, 144, 178, 0.28);
+    border-radius: 3px; font-family: var(--mono); font-size: 7.2px; font-weight: 800;
+    padding: 0.5px 3.5px; cursor: pointer; line-height: 1.3;
+  }
+  .sq-btn:hover { color: var(--text); border-color: var(--cyan); }
+  .sq-btn.active { color: #04101c; background: var(--emerald); border-color: var(--emerald); }
+  .sq-btn.disband:hover { color: #ff8bc0; border-color: var(--magenta); }
+  .sq-color-dot {
+    width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.55);
+    background: var(--sq-accent, var(--cyan)); cursor: pointer; flex-shrink: 0; padding: 0;
+  }
+  .squad-box-body { display: flex; flex-direction: column; gap: 3px; }
+  .bot-eject-btn {
+    display: none; align-items: center; justify-content: center;
+    width: 14px; height: 14px; border-radius: 3px;
+    border: 1px solid rgba(255, 184, 0, 0.35); background: rgba(255, 184, 0, 0.10);
+    color: #ffd975; font-family: var(--mono); font-size: 8px; font-weight: 800; cursor: pointer; padding: 0;
+  }
+  .bot-node.in-squad:hover .bot-eject-btn { display: inline-flex; }
+  .bot-eject-btn:hover { background: rgba(255, 184, 0, 0.28); border-color: var(--amber); }
+
+  /* Drag & Drop Insertion Lines + iPhone Folder-Merge Halo */
+  .dragging { opacity: 0.42; }
+  .drop-before::before, .drop-after::after {
+    content: ""; position: absolute; left: 2px; right: 2px; height: 2.5px;
+    background: var(--cyan); box-shadow: 0 0 10px var(--cyan); border-radius: 2px; z-index: 20; pointer-events: none;
+  }
+  .drop-before::before { top: -3px; }
+  .drop-after::after { bottom: -3px; }
+  .drop-merge {
+    border-color: var(--emerald) !important;
+    background: linear-gradient(135deg, rgba(0, 255, 157, 0.18), rgba(0, 240, 255, 0.14)) !important;
+    box-shadow: 0 0 18px rgba(0, 255, 157, 0.55), inset 0 0 12px rgba(0, 255, 157, 0.25) !important;
+    transform: scale(1.02);
+  }
+  .drop-merge::before, .drop-add::before {
+    position: absolute; right: 6px; top: -7px; z-index: 22; pointer-events: none;
+    font-family: var(--mono); font-size: 7px; font-weight: 800; letter-spacing: 0.05em;
+    padding: 0.5px 4px; border-radius: 3px;
+  }
+  .drop-merge::before { content: "DROP TO CREATE SQUAD"; background: var(--emerald); color: #04101c; }
+  .drop-add {
+    border-color: var(--cyan) !important;
+    box-shadow: 0 0 16px rgba(0, 240, 255, 0.48), inset 0 0 10px rgba(0, 240, 255, 0.18) !important;
+  }
+  .drop-add::before { content: "+ ADD TO SQUAD"; background: var(--cyan); color: #04101c; }
+
+  /* Progress % Indicator (strictly rendered only when explicit progressPct != null) */
+  .prog-row { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+  .prog-track {
+    flex: 1; height: 3px; border-radius: 999px; background: rgba(120, 144, 178, 0.22); overflow: hidden;
+  }
+  .prog-fill {
+    height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, var(--cyan), var(--emerald));
+    transition: width 0.35s ease;
+  }
+  .prog-badge {
+    font-family: var(--mono); font-size: 7.4px; font-weight: 800; color: var(--emerald);
+    padding: 0 3.5px; border-radius: 3px; border: 1px solid rgba(0, 255, 157, 0.40);
+    background: rgba(0, 255, 157, 0.10); flex-shrink: 0;
+  }
+
+  /* Host Saturation, Offline Timer, Click Filter & Failed/Stalled Worker Slots */
+  .host-pod { cursor: pointer; }
+  .host-pod.sat-warn { border-color: rgba(255, 184, 0, 0.72); }
+  .host-pod.sat-crit { border-color: rgba(255, 42, 133, 0.88); box-shadow: 0 0 16px rgba(255, 42, 133, 0.24); }
+  .host-pod.host-filtered { border-color: var(--emerald); box-shadow: 0 0 18px rgba(0, 255, 157, 0.34); }
+  .sat-pill {
+    font-family: var(--mono); font-size: 7.2px; font-weight: 800; padding: 0.5px 4px; border-radius: 3px;
+  }
+  .sat-pill.warn { color: #081220; background: var(--amber); }
+  .sat-pill.crit { color: #fff; background: var(--magenta); box-shadow: 0 0 8px rgba(255, 42, 133, 0.5); }
+
+  .worker-slot.failed {
+    border-left-color: #ff4d6d; border-color: rgba(255, 77, 109, 0.72);
+    background: linear-gradient(90deg, rgba(255, 77, 109, 0.16), rgba(9, 18, 37, 0.95));
+  }
+  .worker-slot.stalled {
+    border-left-color: #ff9f1c; border-color: rgba(255, 159, 28, 0.65);
+  }
+  .pill.fail { color: #fff; background: rgba(255, 42, 95, 0.88); border-color: #ff6b8b; }
+  .pill.stall { color: #081220; background: #ff9f1c; border-color: #ffd166; margin-left: 3px; }
+
+  /* Right Command Pane Tabs + Ops Feed + Alert Desk */
+  .command-bay { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .cmd-tabs {
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(5, 11, 24, 0.92); border: 1px solid rgba(0, 240, 255, 0.22);
+    border-radius: 6px; padding: 3px;
+  }
+  .cmd-tab {
+    flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    font-family: var(--mono); font-size: 8.2px; font-weight: 800; letter-spacing: 0.05em;
+    padding: 3.5px 6px; border-radius: 4px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); cursor: pointer; transition: all 0.14s;
+  }
+  .cmd-tab:hover { color: var(--text); background: rgba(0, 240, 255, 0.08); }
+  .cmd-tab.active {
+    color: var(--cyan); background: rgba(0, 240, 255, 0.14); border-color: rgba(0, 240, 255, 0.48);
+  }
+  .cmd-cnt {
+    font-size: 7.4px; padding: 0 4px; border-radius: 999px;
+    background: rgba(120, 144, 178, 0.22); color: var(--text);
+  }
+  .cmd-tab.alert-tab .cmd-cnt.hot { background: var(--amber); color: #081220; }
+
+  .cmd-view { display: none; flex-direction: column; gap: 5px; }
+  .cmd-view.active { display: flex; }
+
+  .ops-feed-list, .alert-desk-list {
+    display: flex; flex-direction: column; gap: 4px; max-height: 460px; overflow-y: auto;
+  }
+  body.wall-mode .ops-feed-list, body.wall-mode .alert-desk-list { max-height: 76vh; }
+  .feed-item {
+    display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 5px;
+    background: rgba(7, 15, 32, 0.92); border: 1px solid rgba(0, 240, 255, 0.18);
+    font-family: var(--mono); font-size: 8.4px; cursor: pointer; transition: border-color 0.14s;
+  }
+  .feed-item:hover { border-color: var(--cyan); background: rgba(12, 24, 50, 0.96); }
+  .feed-sev {
+    font-size: 7.2px; font-weight: 800; padding: 1px 4px; border-radius: 3px; flex-shrink: 0;
+  }
+  .feed-sev.info { color: var(--cyan); background: rgba(0, 240, 255, 0.14); }
+  .feed-sev.ok { color: var(--emerald); background: rgba(0, 255, 157, 0.14); }
+  .feed-sev.warn { color: #081220; background: var(--amber); }
+  .feed-sev.crit { color: #fff; background: var(--magenta); }
+  .feed-ts { color: var(--muted); flex-shrink: 0; font-size: 7.8px; }
+  .feed-msg { color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .alert-card {
+    display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 6px;
+    background: rgba(10, 18, 36, 0.95); border: 1px solid rgba(255, 184, 0, 0.48);
+    border-left: 3px solid var(--amber); font-family: var(--mono);
+  }
+  .alert-card.crit { border-color: rgba(255, 42, 133, 0.72); border-left-color: var(--magenta); }
+  .alert-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 8.6px; font-weight: 800; }
+  .alert-wait { color: #ffd975; font-size: 7.6px; }
+  .alert-sq-tag {
+    font-size: 7.2px; padding: 0.5px 4px; border-radius: 3px;
+    border: 1px solid rgba(0, 240, 255, 0.4); color: var(--cyan); background: rgba(0, 240, 255, 0.08);
+  }
+  .alert-sub { font-size: 8.2px; color: #d8ecff; line-height: 1.35; }
+  .alert-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .alert-btn {
+    font-family: var(--mono); font-size: 7.5px; font-weight: 800; padding: 2px 6px; border-radius: 3px; cursor: pointer;
+    border: 1px solid rgba(0, 240, 255, 0.42); background: rgba(0, 240, 255, 0.10); color: var(--cyan);
+  }
+  .alert-btn:hover { background: rgba(0, 240, 255, 0.24); }
+  .alert-btn.amber { color: #ffe38e; border-color: rgba(255, 184, 0, 0.65); background: rgba(255, 184, 0, 0.14); }
+  .alert-btn.snooze { color: var(--muted); border-color: rgba(120, 144, 178, 0.35); background: rgba(120, 144, 178, 0.10); }
+  .alert-btn.snooze:hover { color: var(--text); border-color: var(--amber); }
+
+  /* Squad Builder Modal (zero native prompt/confirm/alert) */
+  .sq-modal-overlay {
+    position: fixed; inset: 0; z-index: 950; display: none; align-items: center; justify-content: center;
+    background: rgba(3, 7, 16, 0.78); backdrop-filter: blur(3px); padding: 12px;
+  }
+  .sq-modal-overlay.open { display: flex; }
+  .sq-modal {
+    width: min(360px, 95vw); background: rgba(7, 14, 30, 0.98);
+    border: 1px solid rgba(0, 240, 255, 0.48); border-radius: 8px; padding: 12px;
+    box-shadow: 0 0 32px rgba(0, 240, 255, 0.25); font-family: var(--mono);
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .sq-modal-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 800; color: var(--cyan); }
+  .sq-modal-input {
+    width: 100%; background: rgba(3, 8, 18, 0.95); color: var(--text);
+    border: 1px solid rgba(0, 240, 255, 0.38); border-radius: 5px; padding: 5px 8px;
+    font-family: var(--mono); font-size: 10px; outline: none;
+  }
+  .sq-color-row { display: flex; align-items: center; gap: 6px; }
+  .sq-color-opt {
+    width: 18px; height: 18px; border-radius: 50%; cursor: pointer; border: 2px solid transparent;
+  }
+  .sq-color-opt.selected { border-color: #fff; box-shadow: 0 0 8px #fff; }
+  .sq-bot-list {
+    max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+    padding: 4px; background: rgba(4, 9, 20, 0.85); border: 1px solid rgba(120, 144, 178, 0.22); border-radius: 5px;
+  }
+  .sq-bot-opt {
+    display: flex; align-items: center; gap: 6px; font-size: 9px; color: var(--text); cursor: pointer; padding: 2px 4px;
+  }
+  .sq-modal-err { color: #ff8bc0; font-size: 8.5px; min-height: 12px; }
+  .sq-modal-foot { display: flex; justify-content: flex-end; gap: 6px; }
 </style>
 </head>
 <body>
@@ -1430,15 +1751,34 @@
         <div class="brand-title">CYBER HQ // ALL-IN-ONE COMMAND</div>
         <div class="brand-sub" id="clockLine">SYNCING LIVE ORCA MESH...</div>
       </div>
+      <span class="readiness-pill nominal" id="readinessPill">NOMINAL</span>
     </div>
     <div class="top-right">
       <button class="kpi-chip need-btn" id="kpiNeedsChip" title="Items &amp; approvals needing your decision — click to jump or open Agent Dashboard"><span class="kl">NEED ME</span><span class="kv" id="kpiNeedsYou">0</span></button>
       <span class="kpi-chip"><span class="kl">BOTS</span><span class="kv" id="kpiBots">-</span></span>
       <span class="kpi-chip ok"><span class="kl">NODES</span><span class="kv" id="kpiHosts">-</span></span>
       <span class="kpi-chip hot"><span class="kl">ACTIVE</span><span class="kv" id="kpiActive">-</span></span>
+      <span class="kpi-chip prog" id="kpiFleetProgChip" style="display:none" title="Mean explicit progress across active jobs"><span class="kl">FLEET</span><span class="kv" id="kpiFleetProg">-</span></span>
       <button class="cyber-btn fs-btn" id="fsBtn" title="Open Fullscreen Command Wallboard">⛶ FULLSCREEN</button>
       <button class="cyber-btn rec-btn" id="recBtn" title="Export 1080p Showcase Video to ~/Downloads">● REC 1080P</button>
       <button class="cyber-btn" id="scanBtn">SCAN</button>
+    </div>
+  </div>
+
+  <div class="box tactical-bar" id="tacticalBar">
+    <div class="tac-left" id="tacFilterGroup">
+      <button type="button" class="tac-pill active" data-tac-filter="all">ALL</button>
+      <button type="button" class="tac-pill" data-tac-filter="active">ACTIVE</button>
+      <button type="button" class="tac-pill alert-pill" data-tac-filter="alerts">ALERTS</button>
+      <button type="button" class="tac-pill" data-tac-filter="stalled">STALLED</button>
+      <span id="tacScopeChips"></span>
+    </div>
+    <div class="tac-right">
+      <div class="tac-search-wrap">
+        <input type="text" class="tac-search" id="hqSearchInput" placeholder="Filter bots, squads, jobs, hosts (/)" aria-label="Filter command center" />
+        <button type="button" class="tac-clear" id="hqSearchClear" title="Clear search (Esc)">×</button>
+      </div>
+      <button type="button" class="sfx-btn" id="sfxToggleBtn" title="Toggle Web Audio alert chime on new NEED ME or failed jobs">SFX OFF</button>
     </div>
   </div>
 
@@ -1469,7 +1809,22 @@
         <div class="mesh-pill">TAILSCALE MESH</div>
         <div class="mesh-pill" id="meshStatusPill">LIVE LINK</div>
       </div>
-      <div class="compute-bay" id="computeBay"></div>
+      <div class="command-bay" id="commandBay">
+        <div class="cmd-tabs" id="cmdTabs">
+          <button type="button" class="cmd-tab active" data-cmd-tab="jobs">LIVE JOBS <span class="cmd-cnt" id="tabJobsCnt">0</span></button>
+          <button type="button" class="cmd-tab" data-cmd-tab="feed">OPS FEED <span class="cmd-cnt" id="tabFeedCnt">0</span></button>
+          <button type="button" class="cmd-tab alert-tab" data-cmd-tab="alerts">ALERT DESK <span class="cmd-cnt" id="tabAlertsCnt">0</span></button>
+        </div>
+        <div class="cmd-view active" id="cmdViewJobs">
+          <div class="compute-bay" id="computeBay"></div>
+        </div>
+        <div class="cmd-view" id="cmdViewFeed">
+          <div class="ops-feed-list" id="opsFeedView"></div>
+        </div>
+        <div class="cmd-view" id="cmdViewAlerts">
+          <div class="alert-desk-list" id="alertDeskView"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1508,6 +1863,24 @@
   </aside>
 </div>
 
+<!-- CUSTOM SQUAD BUILDER MODAL (NO NATIVE PROMPT/CONFIRM) -->
+<div id="sqModalOverlay" class="sq-modal-overlay" aria-hidden="true">
+  <div class="sq-modal" role="dialog" aria-modal="true" aria-labelledby="sqModalTitle">
+    <div class="sq-modal-hdr">
+      <span id="sqModalTitle">CREATE FLAT SQUAD</span>
+      <button type="button" class="si-close" id="sqModalCloseBtn" title="Close (Esc)">×</button>
+    </div>
+    <input type="text" class="sq-modal-input" id="sqNameInput" placeholder="Squad name (e.g. Alpha Squad)" maxlength="40" />
+    <div class="sq-color-row" id="sqColorPicker"></div>
+    <div class="sq-bot-list" id="sqBotList"></div>
+    <div class="sq-modal-err" id="sqModalErr"></div>
+    <div class="sq-modal-foot">
+      <button type="button" class="si-btn" id="sqModalCancelBtn">CANCEL</button>
+      <button type="button" class="si-btn emerald" id="sqModalSaveBtn">CREATE SQUAD</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (() => {
   const orca = window.orca;
@@ -1528,6 +1901,9 @@
     }
     const routeMap = {
       'hq.refresh': '/api/refresh',
+      'hq.saveLayout': '/api/layout',
+      'hq.resetLayout': '/api/layout/reset',
+      'hq.snoozeNeedsYou': '/api/snooze-needs-you',
       'hq.openSession': '/api/open-session',
       'hq.inspectSession': '/api/inspect-session',
       'hq.openNeedsYou': '/api/open-needs-you',
@@ -1562,6 +1938,16 @@
   let wavePhase = 0;
   let toastTimer = null;
   let isRecording = false;
+  let activeTacFilter = 'all'; // 'all' | 'active' | 'alerts' | 'stalled'
+  let searchQuery = '';
+  let selectedHostFilter = null;
+  let focusedSquadId = null;
+  let activeCmdTab = 'jobs'; // 'jobs' | 'feed' | 'alerts'
+  let resetConfirmUntil = 0;
+  let dragState = null; // { kind: 'bot'|'squad', key: string, fromSquadId: string|null }
+  let activeDropInfo = null; // { kind, targetKey, targetKind, zone, squadId }
+  let knownAlertIdsForSfx = null;
+  let sfxAudioCtx = null;
   const metricHist = new Map(); // hostId -> { cpu: number[], gpu: number[] }
   const motes = Array.from({ length: 24 }, (_, i) => ({
     rx: (i * 0.137 + 0.11) % 1,
@@ -1574,6 +1960,20 @@
   const deckStage = document.getElementById('deckStage');
   const brainBay = document.getElementById('brainBay');
   const computeBay = document.getElementById('computeBay');
+  const opsFeedView = document.getElementById('opsFeedView');
+  const alertDeskView = document.getElementById('alertDeskView');
+  const hqSearchInput = document.getElementById('hqSearchInput');
+  const hqSearchClear = document.getElementById('hqSearchClear');
+  const sfxToggleBtn = document.getElementById('sfxToggleBtn');
+  const tacScopeChips = document.getElementById('tacScopeChips');
+  const readinessPill = document.getElementById('readinessPill');
+  const kpiFleetProgChip = document.getElementById('kpiFleetProgChip');
+  const kpiFleetProg = document.getElementById('kpiFleetProg');
+  const sqModalOverlay = document.getElementById('sqModalOverlay');
+  const sqNameInput = document.getElementById('sqNameInput');
+  const sqColorPicker = document.getElementById('sqColorPicker');
+  const sqBotList = document.getElementById('sqBotList');
+  const sqModalErr = document.getElementById('sqModalErr');
   const inspectorText = document.getElementById('inspectorText');
   const jumpToast = document.getElementById('jumpToast');
   const scanBtn = document.getElementById('scanBtn');
@@ -1934,6 +2334,313 @@
     }));
   }
 
+  const SQUAD_COLOR_MAP = {
+    cyan: '#00f0ff',
+    emerald: '#00ff9d',
+    amber: '#ffb800',
+    magenta: '#ff2a85',
+    violet: '#a77bff',
+    slate: '#8aa4c8'
+  };
+  const SQUAD_COLOR_KEYS = ['cyan', 'emerald', 'amber', 'magenta', 'violet', 'slate'];
+  function squadAccentHex(colorName) {
+    return SQUAD_COLOR_MAP[colorName] || '#00f0ff';
+  }
+
+  function fmtDurationShort(ms) {
+    if (!ms || ms < 0) return '0m';
+    const mins = Math.floor(ms / 60000);
+    if (mins < 60) return mins + 'm';
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 48) return hrs + 'h';
+    return Math.floor(hrs / 24) + 'd';
+  }
+
+  function renderProgressRow(pct) {
+    if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100) return '';
+    const v = Math.round(pct);
+    return '<div class="prog-row">' +
+      '<div class="prog-track"><div class="prog-fill" style="width:' + v + '%"></div></div>' +
+      '<span class="prog-badge">' + v + '%</span>' +
+    '</div>';
+  }
+
+  function normalizeClientLayout(rawLayout, bots) {
+    const knownNames = (bots || []).map((b) => b.name).filter(Boolean);
+    const obj = rawLayout && typeof rawLayout === 'object' ? rawLayout : {};
+    const rawSquads = Array.isArray(obj.squads) ? obj.squads : [];
+    const rawSquadIds = new Set(rawSquads.map((s) => String(s?.id || '').trim()).filter(Boolean));
+    const seenBots = new Set();
+    const squads = [];
+    const squadMap = new Map();
+    for (const s of rawSquads) {
+      if (!s || typeof s !== 'object') continue;
+      const sid = String(s.id || '').trim();
+      if (!sid || sid.startsWith('bot:') || squadMap.has(sid)) continue;
+      const botKeys = [];
+      for (const bk of (Array.isArray(s.botKeys) ? s.botKeys : [])) {
+        const k = typeof bk === 'string' ? bk.trim() : '';
+        if (!k || rawSquadIds.has(k) || k.startsWith('squad:') || seenBots.has(k)) continue;
+        seenBots.add(k);
+        botKeys.push(k);
+      }
+      if (!botKeys.length) continue;
+      const sq = {
+        id: sid,
+        name: (String(s.name || '').trim() || 'Squad').slice(0, 40),
+        color: SQUAD_COLOR_MAP[s.color] ? s.color : 'cyan',
+        collapsed: Boolean(s.collapsed),
+        botKeys
+      };
+      squads.push(sq);
+      squadMap.set(sid, sq);
+    }
+    const items = [];
+    const placedSquads = new Set();
+    for (const it of (Array.isArray(obj.items) ? obj.items : [])) {
+      if (!it || typeof it !== 'object') continue;
+      if (it.kind === 'squad') {
+        const sid = String(it.squadId || '').trim();
+        if (sid && squadMap.has(sid) && !placedSquads.has(sid)) {
+          placedSquads.add(sid);
+          items.push({ kind: 'squad', squadId: sid });
+        }
+      } else if (it.kind === 'bot') {
+        const bk = typeof it.botKey === 'string' ? it.botKey.trim() : '';
+        if (bk && !rawSquadIds.has(bk) && !bk.startsWith('squad:') && !seenBots.has(bk)) {
+          seenBots.add(bk);
+          items.push({ kind: 'bot', botKey: bk });
+        }
+      }
+    }
+    for (const sq of squads) {
+      if (!placedSquads.has(sq.id)) {
+        placedSquads.add(sq.id);
+        items.push({ kind: 'squad', squadId: sq.id });
+      }
+    }
+    for (const bk of knownNames) {
+      if (!seenBots.has(bk)) {
+        seenBots.add(bk);
+        items.push({ kind: 'bot', botKey: bk });
+      }
+    }
+    return { version: 1, items, squads, sfxEnabled: Boolean(obj.sfxEnabled) };
+  }
+
+  function inferClientSquadName(botA, botB, existingSquads) {
+    const generic = new Set(['the', 'my', 'orca', 'ai', 'bot', 'copilot', 'agent']);
+    const tok = (s) => (String(s || '').trim().split(/[\s/_-]+/).filter(Boolean)[0] || '');
+    const tA = tok(botA), tB = tok(botB);
+    const used = new Set((existingSquads || []).map((s) => s.name.trim().toLowerCase()));
+    if (tA && tB && tA.toLowerCase() === tB.toLowerCase() && tA.length >= 2 && !generic.has(tA.toLowerCase())) {
+      const base = tA.charAt(0).toUpperCase() + tA.slice(1) + ' Squad';
+      if (!used.has(base.toLowerCase())) return base;
+      let n = 2;
+      while (used.has((base + ' ' + n).toLowerCase())) n++;
+      return base + ' ' + n;
+    }
+    let n = 1;
+    while (used.has('squad ' + n)) n++;
+    return 'Squad ' + n;
+  }
+
+  function detachClientBot(items, squads, botKey) {
+    const nextItems = items.filter((it) => !(it.kind === 'bot' && it.botKey === botKey));
+    const nextSquads = [];
+    const dissolved = new Map();
+    for (const sq of squads) {
+      const filtered = sq.botKeys.filter((k) => k !== botKey);
+      if (filtered.length <= 1) dissolved.set(sq.id, filtered[0] || null);
+      else nextSquads.push({ ...sq, botKeys: filtered });
+    }
+    const finalItems = [];
+    for (const it of nextItems) {
+      if (it.kind === 'squad' && dissolved.has(it.squadId)) {
+        const rem = dissolved.get(it.squadId);
+        if (rem) finalItems.push({ kind: 'bot', botKey: rem });
+      } else {
+        finalItems.push(it);
+      }
+    }
+    return { items: finalItems, squads: nextSquads };
+  }
+
+  function clientMergeBots(layout, targetBotKey, draggedBotKey) {
+    if (!targetBotKey || !draggedBotKey || targetBotKey === draggedBotKey) return layout;
+    const owner = layout.squads.find((s) => s.botKeys.includes(targetBotKey));
+    if (owner) return clientMoveBotToSquad(layout, draggedBotKey, owner.id);
+    const detached = detachClientBot(layout.items, layout.squads, draggedBotKey);
+    const sid = 'sq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const newSq = {
+      id: sid,
+      name: inferClientSquadName(targetBotKey, draggedBotKey, detached.squads),
+      color: 'cyan',
+      collapsed: false,
+      botKeys: [targetBotKey, draggedBotKey]
+    };
+    const nextItems = [];
+    let replaced = false;
+    for (const it of detached.items) {
+      if (it.kind === 'bot' && it.botKey === targetBotKey) {
+        nextItems.push({ kind: 'squad', squadId: sid });
+        replaced = true;
+      } else {
+        nextItems.push(it);
+      }
+    }
+    if (!replaced) nextItems.push({ kind: 'squad', squadId: sid });
+    return normalizeClientLayout({ version: 1, items: nextItems, squads: [...detached.squads, newSq], sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
+  }
+
+  function clientMoveBotToSquad(layout, botKey, targetSquadId) {
+    if (!botKey || !targetSquadId) return layout;
+    const owner = layout.squads.find((s) => s.botKeys.includes(botKey));
+    if (owner && owner.id === targetSquadId) return layout;
+    const detached = detachClientBot(layout.items, layout.squads, botKey);
+    const nextSquads = detached.squads.map((sq) =>
+      sq.id === targetSquadId ? { ...sq, botKeys: [...sq.botKeys, botKey] } : sq
+    );
+    return normalizeClientLayout({ version: 1, items: detached.items, squads: nextSquads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
+  }
+
+  function clientReorderTop(layout, source, target, pos) {
+    if (source.kind === target.kind && source.key === target.key) return layout;
+    let items = [...layout.items];
+    let squads = [...layout.squads];
+    if (source.kind === 'bot') {
+      const d = detachClientBot(items, squads, source.key);
+      items = d.items; squads = d.squads;
+    } else {
+      items = items.filter((it) => !(it.kind === 'squad' && it.squadId === source.key));
+    }
+    let idx = items.findIndex((it) => target.kind === 'squad' ? (it.kind === 'squad' && it.squadId === target.key) : (it.kind === 'bot' && it.botKey === target.key));
+    if (idx < 0 && target.kind === 'bot') {
+      const ownerSq = squads.find((s) => s.botKeys.includes(target.key));
+      if (ownerSq) idx = items.findIndex((it) => it.kind === 'squad' && it.squadId === ownerSq.id);
+    }
+    const newItem = source.kind === 'squad' ? { kind: 'squad', squadId: source.key } : { kind: 'bot', botKey: source.key };
+    if (idx < 0) items.push(newItem);
+    else items.splice(pos === 'after' ? idx + 1 : idx, 0, newItem);
+    return normalizeClientLayout({ version: 1, items, squads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
+  }
+
+  function clientReorderInSquad(layout, squadId, sourceBotKey, targetBotKey, pos) {
+    if (!squadId || !sourceBotKey || !targetBotKey || sourceBotKey === targetBotKey) return layout;
+    const d = detachClientBot(layout.items, layout.squads, sourceBotKey);
+    const sq = d.squads.find((s) => s.id === squadId);
+    if (!sq) return layout;
+    const keys = sq.botKeys.filter((k) => k !== sourceBotKey);
+    const tIdx = keys.indexOf(targetBotKey);
+    if (tIdx < 0) keys.push(sourceBotKey);
+    else keys.splice(pos === 'after' ? tIdx + 1 : tIdx, 0, sourceBotKey);
+    const nextSquads = d.squads.map((s) => s.id === squadId ? { ...s, botKeys: keys } : s);
+    return normalizeClientLayout({ version: 1, items: d.items, squads: nextSquads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
+  }
+
+  function clientEjectBot(layout, botKey) {
+    const owner = layout.squads.find((s) => s.botKeys.includes(botKey));
+    if (!owner) return layout;
+    const sqIdx = layout.items.findIndex((it) => it.kind === 'squad' && it.squadId === owner.id);
+    const d = detachClientBot(layout.items, layout.squads, botKey);
+    const items = [...d.items];
+    items.splice(sqIdx >= 0 ? Math.min(items.length, sqIdx + 1) : items.length, 0, { kind: 'bot', botKey });
+    return normalizeClientLayout({ version: 1, items, squads: d.squads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
+  }
+
+  function clientDisbandSquad(layout, squadId) {
+    const sq = layout.squads.find((s) => s.id === squadId);
+    if (!sq) return layout;
+    const nextSquads = layout.squads.filter((s) => s.id !== squadId);
+    const nextItems = [];
+    for (const it of layout.items) {
+      if (it.kind === 'squad' && it.squadId === squadId) {
+        for (const bk of sq.botKeys) nextItems.push({ kind: 'bot', botKey: bk });
+      } else nextItems.push(it);
+    }
+    return normalizeClientLayout({ version: 1, items: nextItems, squads: nextSquads, sfxEnabled: layout.sfxEnabled }, snap?.bots || []);
+  }
+
+  function saveClientLayout(nextLayout, toastMsg) {
+    if (!snap) return;
+    const norm = normalizeClientLayout(nextLayout, snap.bots || []);
+    snap.layout = norm;
+    lastRenderSig = '';
+    renderDom(snap);
+    if (toastMsg) showToast(toastMsg);
+    void apiRequest('hq.saveLayout', norm).then((updated) => {
+      if (updated && typeof updated === 'object' && !updated.error) {
+        snap = updated;
+        lastRenderSig = '';
+        renderDom(snap);
+      }
+    }).catch(() => {});
+  }
+
+  function botSquadLabelFor(botName) {
+    if (!botName || !snap) return null;
+    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const sq = layout.squads.find((s) => s.botKeys.includes(botName));
+    if (sq) return sq.name;
+    const b = (snap.bots || []).find((x) => x.name === botName);
+    return b?.squad ? b.squad.toUpperCase() : null;
+  }
+
+  function playAlertChime(kind) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!sfxAudioCtx) sfxAudioCtx = new Ctx();
+      if (sfxAudioCtx.state === 'suspended') void sfxAudioCtx.resume();
+      const now = sfxAudioCtx.currentTime;
+      const freqs = kind === 'failed' ? [520, 390] : [880, 1175];
+      freqs.forEach((freq, idx) => {
+        const osc = sfxAudioCtx.createOscillator();
+        const gain = sfxAudioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.06, now + idx * 0.11 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.14);
+        osc.connect(gain);
+        gain.connect(sfxAudioCtx.destination);
+        osc.start(now + idx * 0.11);
+        osc.stop(now + idx * 0.11 + 0.15);
+      });
+    } catch {}
+  }
+
+  function checkSfxAlerts(nextSnap) {
+    if (!nextSnap) return;
+    const curIds = new Set();
+    let hasNewNy = false;
+    let hasNewFail = false;
+    for (const ny of nextSnap.needsYou || []) {
+      const k = 'ny:' + ny.id;
+      curIds.add(k);
+      if (knownAlertIdsForSfx && !knownAlertIdsForSfx.has(k)) hasNewNy = true;
+    }
+    for (const w of nextSnap.workers || []) {
+      if (w.state === 'failed') {
+        const k = 'fail:' + w.id;
+        curIds.add(k);
+        if (knownAlertIdsForSfx && !knownAlertIdsForSfx.has(k)) hasNewFail = true;
+      }
+    }
+    const isFirst = knownAlertIdsForSfx === null;
+    knownAlertIdsForSfx = curIds;
+    if (!isFirst && nextSnap.layout?.sfxEnabled) {
+      if (hasNewFail) playAlertChime('failed');
+      else if (hasNewNy) playAlertChime('needs_you');
+    }
+  }
+
+  function matchesSearchText(parts) {
+    if (!searchQuery) return true;
+    const q = searchQuery.toLowerCase();
+    return parts.some((p) => p && String(p).toLowerCase().includes(q));
+  }
+
   function renderNeedsYouBar(data) {
     if (!needsYouBar) return;
     const list = Array.isArray(data?.needsYou) ? data.needsYou : [];
@@ -1950,8 +2657,10 @@
       const isPerm = it.kind === 'permission';
       const numTag = isPerm ? 'PERM' : (it.number != null ? ('#' + it.number) : 'ITEM');
       const promptTxt = it.question || it.title || 'Needs your decision';
+      const waitTxt = it.updatedAt ? ('WAIT ' + fmtDurationShort(Date.now() - it.updatedAt)) : '';
       const optsHtml = it.replyCount > 0 ? ('<span class="ny-opts">' + it.replyCount + ' opts</span>') : '';
       return '<div class="ny-pill" data-ny-idx="' + idx + '" ' +
+        'data-ny-id="' + escapeHtml(it.id || '') + '" ' +
         'data-bot-name="' + escapeHtml(it.bot || '') + '" ' +
         'data-host="' + escapeHtml(it.host || 'local') + '" ' +
         'data-ws="' + escapeHtml(it.workspaceId || '') + '" ' +
@@ -1965,6 +2674,7 @@
         '<span class="ny-num ' + (isPerm ? 'perm' : '') + '">' + escapeHtml(numTag) + '</span>' +
         '<span class="ny-bot">' + escapeHtml(botLbl) + '</span>' +
         '<span class="ny-host">@' + escapeHtml(hostLbl) + '</span>' +
+        (waitTxt ? '<span class="ny-opts">' + escapeHtml(waitTxt) + '</span>' : '') +
         '<span class="ny-q">' + escapeHtml(promptTxt) + '</span>' +
         optsHtml +
         '<span class="ny-jump">JUMP ↗</span>' +
@@ -1979,10 +2689,11 @@
       '<div class="ny-pills">' + pillsHtml + '</div>';
   }
 
-  function renderBotCard(b) {
+  function renderBotCard(b, inSquadId) {
     const hasNeedsYou = (b.needsYouCount || 0) > 0;
     const cls = [
       'bot-node',
+      inSquadId ? 'in-squad' : '',
       b.squad === 'command' ? 'command' : '',
       hasNeedsYou ? 'needs-you' : '',
       b.state === 'working' ? 'working' : b.state === 'unread' ? 'unread' : ''
@@ -2001,7 +2712,10 @@
         toolHtml + escapeHtml(txt) + '</div>';
     }
 
-    return '<div class="' + cls + '" data-bot-name="' + escapeHtml(b.name) + '" data-bot-id="' + escapeHtml(b.id) + '" ' +
+    const progHtml = renderProgressRow(b.progressPct);
+
+    return '<div class="' + cls + '" draggable="true" data-rail-kind="bot" data-bot-name="' + escapeHtml(b.name) + '" data-bot-id="' + escapeHtml(b.id) + '" ' +
+      'data-squad-id="' + escapeHtml(inSquadId || '') + '" ' +
       'data-bot-state="' + escapeHtml(b.state || '') + '" data-bot-agent="' + escapeHtml(b.agent || '') + '" ' +
       'data-ws="' + escapeHtml(b.workspaceId || '') + '" data-wpath="' + escapeHtml(b.workspacePath || '') + '" data-host="' + escapeHtml(b.botHost || 'local') + '">' +
       '<div class="bot-top">' +
@@ -2010,23 +2724,29 @@
         '<div class="bot-tags">' +
           renderAgentBadgeHtml(b.agent) +
           '<span class="route-tag ' + rt.cls + '">' + escapeHtml(rt.text) + '</span>' +
+          (inSquadId ? '<button type="button" class="bot-eject-btn" title="Eject Bot from Squad">⤴</button>' : '') +
           '<button type="button" class="bot-inspect" title="Inspect Bot chats &amp; telemetry">ⓘ</button>' +
         '</div>' +
       '</div>' +
       taskLine +
+      progHtml +
       '<span class="port-out"></span>' +
     '</div>';
   }
 
   function renderWorkerSlot(w) {
-    const pillCls = w.state === 'working' ? 'work' : w.state === 'permission' ? 'perm' : w.state === 'succeeded' ? 'done' : 'idle';
+    const pillCls = w.state === 'working' ? 'work' : w.state === 'permission' ? 'perm' : w.state === 'succeeded' ? 'done' : w.state === 'failed' ? 'fail' : 'idle';
     const stateLbl = w.state === 'permission' ? 'NEED YOU' : w.state.toUpperCase();
     const matchedBot = w.bot ? snap?.bots?.find((b) => b.name === w.bot) : null;
     const viaBot = w.bot ? ('via ' + (matchedBot?.shortName || w.bot)) : ('@ ' + hostShort(w.host));
     const taskTxt = w.sessionTitle || (w.branch ? ('branch: ' + w.branch) : w.workspacePath);
     const toolChip = w.activeToolName ? ('[' + w.activeToolName + '] ') : '';
+    const stallBadge = w.stalled
+      ? ('<span class="pill stall" title="Inactive for >= 30m">STALLED ' + (w.lastActivityAt ? fmtDurationShort(Date.now() - w.lastActivityAt) : '') + '</span>')
+      : '';
+    const progHtml = renderProgressRow(w.progressPct);
 
-    return '<div class="worker-slot ' + escapeHtml(w.state) + '" ' +
+    return '<div class="worker-slot ' + escapeHtml(w.state) + (w.stalled ? ' stalled' : '') + '" ' +
       'data-worker-id="' + escapeHtml(w.id) + '" ' +
       'data-worker-bot="' + escapeHtml(w.bot || '') + '" ' +
       'data-worker-host="' + escapeHtml(w.host) + '" ' +
@@ -2043,7 +2763,7 @@
       '<span class="w-port-in"></span>' +
       '<div class="ws-top">' +
         '<span class="ws-title" title="' + escapeHtml(w.title) + '">' + escapeHtml(w.title) + '</span>' +
-        '<span class="pill ' + pillCls + '">' + escapeHtml(stateLbl) + '</span>' +
+        '<span><span class="pill ' + pillCls + '">' + escapeHtml(stateLbl) + '</span>' + stallBadge + '</span>' +
       '</div>' +
       '<div class="ws-sub">' +
         '<span class="ws-via">' + escapeHtml(viaBot) + '</span>' +
@@ -2054,13 +2774,189 @@
         '</span>' +
       '</div>' +
       (taskTxt ? '<div class="ws-task" title="' + escapeHtml(taskTxt) + '">' + escapeHtml(toolChip + taskTxt) + '</div>' : '') +
+      progHtml +
     '</div>';
+  }
+
+  function hostMaxSaturation(h) {
+    const m = h?.metrics;
+    if (!m) return null;
+    const vals = [
+      { k: 'CPU', v: m.cpuPct },
+      { k: 'RAM', v: m.ramPct },
+      { k: 'DISK', v: m.diskPct }
+    ];
+    if (m.gpu) {
+      vals.push({ k: 'GPU', v: m.gpu.utilPct });
+      if (m.gpu.vramTotalMiB > 0) vals.push({ k: 'VRAM', v: Math.round((m.gpu.vramUsedMiB / m.gpu.vramTotalMiB) * 100) });
+    }
+    let worst = null;
+    for (const c of vals) {
+      if (typeof c.v === 'number' && Number.isFinite(c.v) && (!worst || c.v > worst.v)) worst = c;
+    }
+    return worst;
+  }
+
+  function renderCollapsedSquadCard(sq, memberBots) {
+    const hex = squadAccentHex(sq.color);
+    const dots = [];
+    for (let i = 0; i < 4; i++) {
+      const mb = memberBots[i];
+      if (!mb) dots.push('<span class="sq-dot empty"></span>');
+      else if ((mb.needsYouCount || 0) > 0) dots.push('<span class="sq-dot need"></span>');
+      else if (mb.state === 'working') dots.push('<span class="sq-dot working"></span>');
+      else if (mb.state === 'unread') dots.push('<span class="sq-dot unread"></span>');
+      else dots.push('<span class="sq-dot"></span>');
+    }
+    const activeOps = memberBots.filter((b) => b.state === 'working').length;
+    const needCnt = memberBots.reduce((acc, b) => acc + (b.needsYouCount || 0), 0);
+    const progMembers = memberBots.filter((b) => typeof b.progressPct === 'number' && Number.isFinite(b.progressPct));
+    const avgProg = progMembers.length > 0
+      ? Math.round(progMembers.reduce((acc, b) => acc + b.progressPct, 0) / progMembers.length)
+      : null;
+
+    return '<div class="squad-card' + (focusedSquadId === sq.id ? ' focused' : '') + '" draggable="true" ' +
+      'style="--sq-accent:' + hex + '" data-rail-kind="squad" data-squad-id="' + escapeHtml(sq.id) + '" ' +
+      'title="Click to expand Squad · Drag onto top/bottom edges to reorder">' +
+      '<div class="sq-mini-grid">' + dots.join('') + '</div>' +
+      '<div class="sq-card-main">' +
+        '<div class="sq-card-top">' +
+          '<span class="sq-name">' + escapeHtml(sq.name) + ' ▸</span>' +
+          '<span class="sq-badges">' +
+            '<span class="sq-cnt">' + memberBots.length + '</span>' +
+            (activeOps > 0 ? '<span class="sq-run">' + activeOps + ' RUN</span>' : '') +
+            (needCnt > 0 ? '<span class="sq-need">' + needCnt + ' NEED</span>' : '') +
+            (avgProg !== null ? '<span class="prog-badge">' + avgProg + '%</span>' : '') +
+          '</span>' +
+        '</div>' +
+        renderProgressRow(avgProg) +
+      '</div>' +
+      '<span class="port-out"></span>' +
+    '</div>';
+  }
+
+  function renderExpandedSquadBox(sq, memberBots) {
+    const hex = squadAccentHex(sq.color);
+    const isFocused = focusedSquadId === sq.id;
+    return '<div class="squad-box' + (isFocused ? ' focused' : '') + '" style="--sq-accent:' + hex + '" data-rail-kind="squad" data-squad-id="' + escapeHtml(sq.id) + '">' +
+      '<div class="squad-box-hdr" draggable="true" data-squad-drag="' + escapeHtml(sq.id) + '">' +
+        '<div class="sq-hdr-left">' +
+          '<button type="button" class="sq-chevron" data-sq-action="toggle" title="Collapse Squad">▾</button>' +
+          '<span class="sq-name" data-sq-rename="' + escapeHtml(sq.id) + '" title="Double-click to rename">' + escapeHtml(sq.name) + '</span>' +
+        '</div>' +
+        '<div class="sq-actions">' +
+          '<button type="button" class="sq-color-dot" data-sq-action="color" title="Cycle Squad accent color" style="background:' + hex + '"></button>' +
+          '<button type="button" class="sq-btn sq-focus-btn' + (isFocused ? ' active' : '') + '" data-sq-action="focus" title="Isolate Squad conduits &amp; jobs">◎</button>' +
+          '<button type="button" class="sq-btn" data-sq-action="rename" title="Rename Squad">✎</button>' +
+          '<button type="button" class="sq-btn disband" data-sq-action="disband" title="Disband Squad back to top-level Bots">✕</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="squad-box-body">' + memberBots.map((mb) => renderBotCard(mb, sq.id)).join('') + '</div>' +
+    '</div>';
+  }
+
+  function renderOpsFeedTab(data) {
+    if (!opsFeedView) return;
+    const feed = Array.isArray(data?.opsFeed) ? data.opsFeed : [];
+    const filtered = feed.filter((it) => {
+      if (selectedHostFilter && it.host !== selectedHostFilter) return false;
+      if (activeTacFilter === 'alerts' && it.severity !== 'warn' && it.severity !== 'crit') return false;
+      return matchesSearchText([it.message, it.bot, it.host, it.category]);
+    });
+    if (!filtered.length) {
+      opsFeedView.innerHTML = '<div class="hw-empty">NO OPS TRANSITIONS RECORDED YET · LISTENING FOR REAL DELTA EVENTS</div>';
+      return;
+    }
+    opsFeedView.innerHTML = filtered.slice(0, 60).map((it) =>
+      '<div class="feed-item" data-feed-host="' + escapeHtml(it.host || '') + '" data-feed-bot="' + escapeHtml(it.bot || '') + '" ' +
+        'data-feed-worker="' + escapeHtml(it.workerId || '') + '" data-feed-ws="' + escapeHtml(it.workspaceId || '') + '" data-feed-dispatch="' + escapeHtml(it.dispatchId || '') + '">' +
+        '<span class="feed-sev ' + escapeHtml(it.severity || 'info') + '">' + escapeHtml((it.severity || 'info').toUpperCase()) + '</span>' +
+        '<span class="feed-ts">' + fmtTime(it.ts) + '</span>' +
+        '<span class="feed-msg" title="' + escapeHtml(it.message) + '">' + escapeHtml(it.message) + '</span>' +
+      '</div>'
+    ).join('');
+  }
+
+  function renderAlertDeskTab(data) {
+    if (!alertDeskView) return;
+    const cards = [];
+    const nyList = Array.isArray(data?.needsYou) ? data.needsYou : [];
+    for (const ny of nyList) {
+      if (selectedHostFilter && ny.host !== selectedHostFilter) continue;
+      if (!matchesSearchText([ny.bot, ny.title, ny.question, ny.host, ny.chatTitle])) continue;
+      const waitTxt = ny.updatedAt ? ('WAIT ' + fmtDurationShort(Date.now() - ny.updatedAt)) : 'WAITING';
+      const sqLabel = botSquadLabelFor(ny.bot);
+      cards.push(
+        '<div class="alert-card" data-ny-id="' + escapeHtml(ny.id) + '" data-bot-name="' + escapeHtml(ny.bot || '') + '" ' +
+          'data-host="' + escapeHtml(ny.host || 'local') + '" data-ws="' + escapeHtml(ny.workspaceId || '') + '" ' +
+          'data-wpath="' + escapeHtml(ny.workspacePath || '') + '" data-chat-title="' + escapeHtml(ny.chatTitle || '') + '" ' +
+          'data-chat-ws="' + escapeHtml(ny.chatWorkspaceId || '') + '" data-term="' + escapeHtml(ny.terminalId || '') + '" ' +
+          'data-num="' + escapeHtml(ny.number != null ? String(ny.number) : '') + '" data-kind="' + escapeHtml(ny.kind || 'item') + '">' +
+          '<div class="alert-top">' +
+            '<span>' + escapeHtml((ny.kind === 'permission' ? '[PERM] ' : (ny.number != null ? '#' + ny.number + ' ' : '')) + ny.bot) + ' @' + escapeHtml(hostShort(ny.host)) + '</span>' +
+            '<span>' + (sqLabel ? '<span class="alert-sq-tag">' + escapeHtml(sqLabel) + '</span> ' : '') + '<span class="alert-wait">' + escapeHtml(waitTxt) + '</span></span>' +
+          '</div>' +
+          '<div class="alert-sub">' + escapeHtml(ny.question || ny.title) + '</div>' +
+          '<div class="alert-actions">' +
+            '<button type="button" class="alert-btn amber" data-ad-action="jump">JUMP ↗</button>' +
+            '<button type="button" class="alert-btn" data-ad-action="inspect">INSPECT ⓘ</button>' +
+            '<button type="button" class="alert-btn snooze" data-ad-action="snooze">SNOOZE 15m</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    for (const w of data?.workers || []) {
+      if (w.state !== 'failed' && !w.stalled) continue;
+      if (selectedHostFilter && w.host !== selectedHostFilter) continue;
+      if (!matchesSearchText([w.title, w.bot, w.host, w.branch, w.sessionTitle])) continue;
+      const isFail = w.state === 'failed';
+      cards.push(
+        '<div class="alert-card' + (isFail ? ' crit' : '') + '" data-ad-worker="' + escapeHtml(w.id) + '">' +
+          '<div class="alert-top">' +
+            '<span>' + (isFail ? 'FAILED JOB' : 'STALLED JOB') + ' · ' + escapeHtml(w.title) + '</span>' +
+            '<span class="alert-wait">@' + escapeHtml(hostShort(w.host)) + (w.lastActivityAt ? (' · ' + fmtDurationShort(Date.now() - w.lastActivityAt)) : '') + '</span>' +
+          '</div>' +
+          '<div class="alert-sub">' + escapeHtml(w.sessionTitle || w.workspacePath || 'Worker alert') + '</div>' +
+          '<div class="alert-actions">' +
+            '<button type="button" class="alert-btn" data-ad-action="inspect-worker" data-worker-id="' + escapeHtml(w.id) + '">INSPECT ⓘ</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    for (const h of data?.hosts || []) {
+      const sat = hostMaxSaturation(h);
+      const isSat = Boolean(sat && sat.v >= 85);
+      if (h.online && !isSat) continue;
+      if (selectedHostFilter && h.id !== selectedHostFilter) continue;
+      if (!matchesSearchText([h.label, h.id, h.role])) continue;
+      const isCrit = !h.online || (sat && sat.v >= 93);
+      cards.push(
+        '<div class="alert-card' + (isCrit ? ' crit' : '') + '">' +
+          '<div class="alert-top">' +
+            '<span>' + (!h.online ? 'HOST OFFLINE' : 'HOST SATURATION') + ' · ' + escapeHtml(h.label) + '</span>' +
+            '<span class="alert-wait">' + (!h.online ? (h.offlineSince ? fmtDurationShort(Date.now() - h.offlineSince) : 'DISCONNECTED') : (sat.k + ' ' + sat.v + '%')) + '</span>' +
+          '</div>' +
+          '<div class="alert-sub">' + escapeHtml(h.specs || h.endpoint) + '</div>' +
+        '</div>'
+      );
+    }
+
+    alertDeskView.innerHTML = cards.length
+      ? cards.join('')
+      : '<div class="hw-empty">ALL CLEAR · ZERO ACTIVE ALERTS, STALLS OR FAILURES</div>';
   }
 
   function renderDom(data) {
     if (!data) return;
     const nyList = Array.isArray(data.needsYou) ? data.needsYou : [];
     const nyCount = typeof data.summary?.needsYouCount === 'number' ? data.summary.needsYouCount : nyList.length;
+    const stalledWorkers = (data.workers || []).filter((w) => w.stalled);
+    const failedWorkers = (data.workers || []).filter((w) => w.state === 'failed');
+    const offlineHosts = (data.hosts || []).filter((h) => !h.online);
+    const satHosts = (data.hosts || []).filter((h) => { const s = hostMaxSaturation(h); return Boolean(s && s.v >= 85); });
+
     document.getElementById('clockLine').textContent =
       (wallMode && wallDisconnected)
         ? formatStaleClockLine()
@@ -2076,33 +2972,156 @@
         ? ('! ' + nyCount + ' NEED YOU')
         : (data.summary.activeWorkers > 0 ? (data.summary.activeWorkers + ' LIVE FLOWS') : 'MESH READY');
 
-    const sig = JSON.stringify({ h: data.hosts, b: data.bots, w: data.workers, ny: nyList, e: (data.events || []).slice(0, 6) });
+    // Readiness pill
+    if (readinessPill) {
+      const isDefcon = nyCount > 0 || offlineHosts.length > 0 || failedWorkers.length > 0;
+      const isActive = data.summary.activeWorkers > 0 || data.summary.workingBots > 0;
+      readinessPill.className = 'readiness-pill ' + (isDefcon ? 'defcon' : isActive ? 'active' : 'nominal');
+      readinessPill.textContent = isDefcon ? 'DEFCON ALERT' : isActive ? 'ACTIVE OPS' : 'NOMINAL';
+    }
+
+    // Fleet active progress rollup badge (hidden when 0 active jobs have explicit progressPct)
+    if (kpiFleetProgChip && kpiFleetProg) {
+      const activeProgVals = (data.workers || [])
+        .filter((w) => w.state === 'working' && typeof w.progressPct === 'number' && Number.isFinite(w.progressPct))
+        .map((w) => w.progressPct);
+      if (activeProgVals.length === 0) {
+        for (const b of data.bots || []) {
+          if (b.state === 'working' && typeof b.progressPct === 'number' && Number.isFinite(b.progressPct)) {
+            activeProgVals.push(b.progressPct);
+          }
+        }
+      }
+      if (activeProgVals.length > 0) {
+        const avg = Math.round(activeProgVals.reduce((a, v) => a + v, 0) / activeProgVals.length);
+        kpiFleetProg.textContent = avg + '%';
+        kpiFleetProgChip.style.display = 'inline-flex';
+      } else {
+        kpiFleetProgChip.style.display = 'none';
+      }
+    }
+
+    // Command tab counts + tactical alert badge
+    const feedArr = Array.isArray(data.opsFeed) ? data.opsFeed : [];
+    const alertTotal = nyCount + stalledWorkers.length + failedWorkers.length + offlineHosts.length + satHosts.length;
+    const tabJobsCnt = document.getElementById('tabJobsCnt');
+    const tabFeedCnt = document.getElementById('tabFeedCnt');
+    const tabAlertsCnt = document.getElementById('tabAlertsCnt');
+    if (tabJobsCnt) tabJobsCnt.textContent = String((data.workers || []).length);
+    if (tabFeedCnt) tabFeedCnt.textContent = String(feedArr.length);
+    if (tabAlertsCnt) {
+      tabAlertsCnt.textContent = String(alertTotal);
+      tabAlertsCnt.classList.toggle('hot', alertTotal > 0);
+    }
+
+    // Tactical scope chips & SFX button
+    const layout = normalizeClientLayout(data.layout, data.bots || []);
+    if (focusedSquadId && !layout.squads.some((s) => s.id === focusedSquadId)) focusedSquadId = null;
+    if (sfxToggleBtn) {
+      const sfxOn = Boolean(layout.sfxEnabled);
+      sfxToggleBtn.classList.toggle('on', sfxOn);
+      sfxToggleBtn.textContent = sfxOn ? 'SFX ON' : 'SFX OFF';
+    }
+    if (tacScopeChips) {
+      let scHtml = '';
+      if (selectedHostFilter) {
+        scHtml += '<button type="button" class="tac-scope-chip" data-clear-scope="host">HOST: ' + escapeHtml(hostShort(selectedHostFilter)) + ' ×</button>';
+      }
+      if (focusedSquadId) {
+        const fSq = layout.squads.find((s) => s.id === focusedSquadId);
+        if (fSq) scHtml += '<button type="button" class="tac-scope-chip" data-clear-scope="squad">SQUAD: ' + escapeHtml(fSq.name) + ' ×</button>';
+      }
+      tacScopeChips.innerHTML = scHtml;
+    }
+
+    const sig = JSON.stringify({
+      h: data.hosts, b: data.bots, w: data.workers, ny: nyList,
+      e: (data.events || []).slice(0, 6), l: layout, f: feedArr.slice(0, 12),
+      ui: { activeTacFilter, searchQuery, selectedHostFilter, focusedSquadId, activeCmdTab }
+    });
     if (sig === lastRenderSig) return;
     lastRenderSig = sig;
     renderModelMixChart(data);
     renderNeedsYouBar(data);
 
-    // Left Bay: All Bots explicitly grouped by squad with per-host ownership badge
-    const groups = orderBotGroups(data.bots || []);
+    // Build bot filter predicate from tactical filter, host filter, squad focus, and search query
+    const botByName = new Map((data.bots || []).map((b) => [b.name, b]));
+    const focusedBotSet = focusedSquadId
+      ? new Set((layout.squads.find((s) => s.id === focusedSquadId)?.botKeys || []))
+      : null;
+
+    const botVisible = (b, sqName) => {
+      if (focusedBotSet && !focusedBotSet.has(b.name)) return false;
+      if (selectedHostFilter && !botTargetHosts(b).includes(selectedHostFilter)) return false;
+      if (activeTacFilter === 'active' && b.state !== 'working') return false;
+      if (activeTacFilter === 'alerts' && !(b.needsYouCount > 0 || (data.workers || []).some((w) => w.bot === b.name && (w.state === 'failed' || w.state === 'permission')))) return false;
+      if (activeTacFilter === 'stalled' && !(data.workers || []).some((w) => w.bot === b.name && w.stalled)) return false;
+      return matchesSearchText([b.name, b.shortName, b.agent, b.activeSessionTitle, b.squad, sqName]);
+    };
+
+    // Left Bay: Flat 1-level Custom Squads + Standalone Bots + Rail Tools
     const ctrlLabel = data.controlHostLabel || 'LOCAL';
     const botHosts = new Set((data.bots || []).map((b) => b.botHost || data.controlHostId || 'local'));
     const bayPill = botHosts.size > 1 ? ('MULTI-HOST · ' + botHosts.size) : ('@' + ctrlLabel);
     let brainHtml =
-      '<div class="bay-banner"><span>BOT BRAINS</span><span class="host-pill">' + escapeHtml(bayPill) + '</span></div>';
-    for (const g of groups) {
-      brainHtml += '<div class="squad-hdr ' + (g.squad === 'command' ? 'command' : '') + '" style="color:' + g.color + '">' +
-        '<span>' + escapeHtml(g.label) + '</span><span>' + g.bots.length + '</span></div>' +
-        g.bots.map(renderBotCard).join('');
+      '<div class="bay-banner"><span>BOT BRAINS</span><span class="host-pill">' + escapeHtml(bayPill) + '</span></div>' +
+      '<div class="rail-tools">' +
+        '<button type="button" class="rail-btn" id="railNewSquadBtn" title="Create flat Squad from 2+ Bots">+ SQUAD</button>' +
+        '<button type="button" class="rail-btn" id="railAutoGroupBtn" title="Auto-group ungrouped Bots by shared prefix">AUTO</button>' +
+        '<button type="button" class="rail-btn" id="railResetLayoutBtn" title="Reset Squads &amp; order to default">RESET</button>' +
+      '</div>';
+
+    const squadMap = new Map(layout.squads.map((s) => [s.id, s]));
+    let renderedCount = 0;
+    for (const item of layout.items) {
+      if (item.kind === 'squad') {
+        const sq = squadMap.get(item.squadId);
+        if (!sq) continue;
+        const allMembers = sq.botKeys.map((k) => botByName.get(k)).filter(Boolean);
+        const visMembers = allMembers.filter((b) => botVisible(b, sq.name));
+        if (visMembers.length === 0) continue;
+        renderedCount += visMembers.length;
+        brainHtml += sq.collapsed
+          ? renderCollapsedSquadCard(sq, visMembers)
+          : renderExpandedSquadBox(sq, visMembers);
+      } else {
+        const b = botByName.get(item.botKey);
+        if (!b || !botVisible(b, '')) continue;
+        renderedCount += 1;
+        brainHtml += renderBotCard(b, null);
+      }
     }
-    if (!groups.length) {
-      brainHtml += '<div class="hw-empty">NO BOTS DETECTED</div>';
+    if (renderedCount === 0) {
+      brainHtml += '<div class="hw-empty">NO MATCHING BOTS</div>';
     }
     brainBay.innerHTML = brainHtml;
 
-    // Right Bay: Compute Pods with Live Gauges + Nested Hosted Workers
-    const sortedHosts = sortHostsForDeck(data.hosts || []);
+    // Right Bay: Compute Pods with Live Gauges, Saturation Warnings, Offline Timer & Nested Workers
+    const workerMatches = (w) => {
+      if (focusedBotSet && (!w.bot || !focusedBotSet.has(w.bot))) return false;
+      if (activeTacFilter === 'active' && w.state !== 'working') return false;
+      if (activeTacFilter === 'alerts' && w.state !== 'failed' && w.state !== 'permission') return false;
+      if (activeTacFilter === 'stalled' && !w.stalled) return false;
+      return matchesSearchText([w.title, w.bot, w.host, w.branch, w.dispatchId, w.sessionTitle, w.agent]);
+    };
 
-    computeBay.innerHTML = sortedHosts.map((h) => {
+    const sortedHosts = sortHostsForDeck(data.hosts || []).filter((h) => {
+      if (selectedHostFilter && h.id !== selectedHostFilter) return false;
+      const hostWs = (data.workers || []).filter((w) => w.host === h.id && workerMatches(w));
+      if (activeTacFilter === 'stalled' || activeTacFilter === 'active') {
+        if (hostWs.length === 0) return false;
+      }
+      if (activeTacFilter === 'alerts') {
+        const sat = hostMaxSaturation(h);
+        if (h.online && !(sat && sat.v >= 85) && hostWs.length === 0) return false;
+      }
+      if (searchQuery) {
+        return matchesSearchText([h.label, h.id, h.role, h.specs]) || hostWs.length > 0;
+      }
+      return true;
+    });
+
+    computeBay.innerHTML = sortedHosts.length ? sortedHosts.map((h) => {
       const m = h.metrics;
       let gaugesHtml = '<div class="hw-empty">TELEMETRY STANDBY...</div>';
       if (m) {
@@ -2127,17 +3146,26 @@
         gaugesHtml += renderSparkline(hist.cpu, hist.gpu);
       }
 
-      const hostWorkers = (data.workers || []).filter((w) => w.host === h.id).slice(0, 4);
+      const hostWorkers = (data.workers || []).filter((w) => w.host === h.id && workerMatches(w)).slice(0, 4);
       const owner = hostOwnerInfo(h, data.bots || [], data.workers || []);
       const workerHtml = hostWorkers.length
         ? hostWorkers.map(renderWorkerSlot).join('')
         : '<div class="hw-empty">STANDBY · NO ACTIVE WORKERS ON ' + escapeHtml(h.label) + '</div>';
 
-      return '<div class="host-pod ' + (h.activeWorkers > 0 ? 'active' : '') + '" data-host-pod="' + escapeHtml(h.id) + '">' +
+      const sat = hostMaxSaturation(h);
+      const satCls = sat && sat.v >= 93 ? 'sat-crit' : sat && sat.v >= 85 ? 'sat-warn' : '';
+      const satBadge = sat && sat.v >= 85
+        ? '<span class="sat-pill ' + (sat.v >= 93 ? 'crit' : 'warn') + '">' + escapeHtml(sat.k + ' ' + sat.v + '%') + '</span>'
+        : '';
+      const offlineText = !h.online
+        ? ('OFFLINE' + (h.offlineSince ? (' ' + fmtDurationShort(Date.now() - h.offlineSince)) : ''))
+        : ('ONLINE · ' + h.activeWorkers + 'W');
+
+      return '<div class="host-pod ' + (h.activeWorkers > 0 ? 'active ' : '') + satCls + (selectedHostFilter === h.id ? ' host-filtered' : '') + '" data-host-pod="' + escapeHtml(h.id) + '">' +
         '<span class="host-port-in"></span>' +
         '<div class="host-hdr">' +
           '<span class="host-name">' + escapeHtml(h.label) + '</span>' +
-          '<span class="pill ' + (h.online ? 'on' : 'off') + '">' + (h.online ? ('ONLINE · ' + h.activeWorkers + 'W') : 'OFFLINE') + '</span>' +
+          '<span>' + satBadge + ' <span class="pill ' + (h.online ? 'on' : 'off') + '">' + escapeHtml(offlineText) + '</span></span>' +
         '</div>' +
         '<div class="host-meta"><span>' + escapeHtml(h.specs) + '</span><span>' + escapeHtml(h.endpoint.replace(/^ws:\/\//, '')) + '</span></div>' +
         '<div class="host-owner-line ' + owner.cls + '">' + escapeHtml(owner.text) + '</div>' +
@@ -2147,7 +3175,10 @@
           workerHtml +
         '</div>' +
       '</div>';
-    }).join('');
+    }).join('') : '<div class="hw-empty">NO MATCHING HOSTS OR JOBS</div>';
+
+    renderOpsFeedTab(data);
+    renderAlertDeskTab(data);
 
     // Telemetry ticker
     const eList = document.getElementById('eventList');
@@ -2581,6 +3612,9 @@
     if (res.workerShow?.stage) metaRows.push({ k: 'STAGE', v: res.workerShow.stage });
     if (res.workerShow?.liveness) metaRows.push({ k: 'LIVENESS', v: res.workerShow.liveness });
     if (res.branch) metaRows.push({ k: 'BRANCH', v: res.branch });
+    if (typeof res.progressPct === 'number' && Number.isFinite(res.progressPct)) {
+      metaRows.push({ k: 'PROGRESS', v: Math.round(res.progressPct) + '%' + (res.progressSource ? (' (' + res.progressSource + ')') : '') });
+    }
     if (res.workerShow?.waitingOnHuman) metaRows.push({ k: 'WAITING ON HUMAN', v: res.workerShow.waitingOnHuman, wide: true });
     if (res.workspacePath) metaRows.push({ k: 'WORKSPACE', v: res.workspacePath, wide: true });
 
@@ -2885,10 +3919,12 @@
     const hEl = target && target.closest ? target.closest('.host-pod') : null;
     if (hEl) {
       const hId = hEl.getAttribute('data-host-pod');
-      const nextPin = { kind: 'host', id: hId, hostId: hId };
-      pinned = sameFocus(pinned, nextPin) ? null : nextPin;
+      selectedHostFilter = selectedHostFilter === hId ? null : hId;
+      const nextPin = selectedHostFilter ? { kind: 'host', id: hId, hostId: hId } : null;
+      pinned = nextPin;
       if (!pinned) hovered = null;
-      applyHoverClasses();
+      lastRenderSig = '';
+      if (snap) renderDom(snap);
       return;
     }
 
@@ -2896,12 +3932,574 @@
     clearSelection();
   });
 
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') {
-      if (isInspectorOpen()) {
-        closeSessionInspector();
+  // =========================================================================
+  // TACTICAL CONTROLS, TABBED RIGHT PANE, SQUAD MODAL & SPRINGBOARD DND
+  // =========================================================================
+  const tacFilterGroup = document.getElementById('tacFilterGroup');
+  if (tacFilterGroup) {
+    tacFilterGroup.addEventListener('click', (ev) => {
+      const clearBtn = ev.target?.closest?.('[data-clear-scope]');
+      if (clearBtn) {
+        const sc = clearBtn.getAttribute('data-clear-scope');
+        if (sc === 'host') { selectedHostFilter = null; if (pinned?.kind === 'host') pinned = null; }
+        if (sc === 'squad') focusedSquadId = null;
+        lastRenderSig = '';
+        if (snap) renderDom(snap);
+        return;
+      }
+      const pill = ev.target?.closest?.('[data-tac-filter]');
+      if (!pill) return;
+      activeTacFilter = pill.getAttribute('data-tac-filter') || 'all';
+      tacFilterGroup.querySelectorAll('[data-tac-filter]').forEach((b) => {
+        b.classList.toggle('active', b === pill);
+      });
+      lastRenderSig = '';
+      if (snap) renderDom(snap);
+    });
+  }
+
+  if (hqSearchInput) {
+    hqSearchInput.addEventListener('input', () => {
+      searchQuery = hqSearchInput.value.trim();
+      if (hqSearchClear) hqSearchClear.classList.toggle('show', searchQuery.length > 0);
+      lastRenderSig = '';
+      if (snap) renderDom(snap);
+    });
+  }
+  if (hqSearchClear) {
+    hqSearchClear.addEventListener('click', () => {
+      searchQuery = '';
+      if (hqSearchInput) hqSearchInput.value = '';
+      hqSearchClear.classList.remove('show');
+      lastRenderSig = '';
+      if (snap) renderDom(snap);
+    });
+  }
+
+  if (sfxToggleBtn) {
+    sfxToggleBtn.addEventListener('click', () => {
+      if (!snap) return;
+      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const nextSfx = !layout.sfxEnabled;
+      saveClientLayout({ ...layout, sfxEnabled: nextSfx }, nextSfx ? '♪ Alert chime enabled' : 'Alert chime muted');
+      if (nextSfx) playAlertChime('needs_you');
+    });
+  }
+
+  const cmdTabs = document.getElementById('cmdTabs');
+  function switchCmdTab(tabName) {
+    activeCmdTab = tabName || 'jobs';
+    if (cmdTabs) {
+      cmdTabs.querySelectorAll('[data-cmd-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-cmd-tab') === activeCmdTab);
+      });
+    }
+    const map = { jobs: 'cmdViewJobs', feed: 'cmdViewFeed', alerts: 'cmdViewAlerts' };
+    Object.entries(map).forEach(([k, id]) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('active', k === activeCmdTab);
+    });
+    resizeCanvas();
+  }
+  if (cmdTabs) {
+    cmdTabs.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-cmd-tab]');
+      if (btn) switchCmdTab(btn.getAttribute('data-cmd-tab'));
+    });
+  }
+
+  if (opsFeedView) {
+    opsFeedView.addEventListener('click', (ev) => {
+      const item = ev.target?.closest?.('.feed-item');
+      if (!item || !snap) return;
+      const wId = item.getAttribute('data-feed-worker');
+      const bName = item.getAttribute('data-feed-bot');
+      const hId = item.getAttribute('data-feed-host');
+      if (wId) {
+        const w = (snap.workers || []).find((x) => x.id === wId);
+        if (w) {
+          void openSessionInspector({
+            kind: 'worker', host: w.host, dispatchId: w.dispatchId || null,
+            workspaceId: w.workspaceId || null, workspacePath: w.workspacePath || null,
+            terminalId: w.terminalId || null, botName: w.bot || null, title: w.title,
+            state: w.state, agent: w.agent, branch: w.branch || null, sessionTitle: w.sessionTitle || null
+          }, { workspaceId: w.workspaceId || null, host: w.host, workspacePath: w.workspacePath || null, botName: w.bot || null, title: w.title, terminalId: w.terminalId || null, sessionId: w.sessionId || null, fallbackWorkspaceId: w.parentBotWorkspaceId || null });
+          return;
+        }
+      }
+      if (bName) {
+        const b = (snap.bots || []).find((x) => x.name === bName);
+        if (b) {
+          void openSessionInspector({
+            kind: 'bot', host: b.botHost || 'local', workspaceId: b.workspaceId || null,
+            workspacePath: b.workspacePath || null, botName: b.name, title: b.name, state: b.state, agent: b.agent
+          }, null);
+          return;
+        }
+      }
+      if (hId) {
+        selectedHostFilter = hId;
+        switchCmdTab('jobs');
+        lastRenderSig = '';
+        renderDom(snap);
+      }
+    });
+  }
+
+  if (alertDeskView) {
+    alertDeskView.addEventListener('click', async (ev) => {
+      const btn = ev.target?.closest?.('[data-ad-action]');
+      if (!btn || !snap) return;
+      const action = btn.getAttribute('data-ad-action');
+      const card = btn.closest('.alert-card');
+      if (action === 'inspect-worker') {
+        const wId = btn.getAttribute('data-worker-id');
+        const w = (snap.workers || []).find((x) => x.id === wId);
+        if (w) {
+          void openSessionInspector({
+            kind: 'worker', host: w.host, dispatchId: w.dispatchId || null,
+            workspaceId: w.workspaceId || null, workspacePath: w.workspacePath || null,
+            terminalId: w.terminalId || null, botName: w.bot || null, title: w.title,
+            state: w.state, agent: w.agent, branch: w.branch || null, sessionTitle: w.sessionTitle || null
+          }, null);
+        }
+        return;
+      }
+      if (!card) return;
+      const nyId = card.getAttribute('data-ny-id') || '';
+      const bName = card.getAttribute('data-bot-name') || null;
+      const host = card.getAttribute('data-host') || 'local';
+      const numRaw = card.getAttribute('data-num');
+      if (action === 'jump') {
+        await jumpToNeedsYou({
+          host, botName: bName,
+          workspaceId: card.getAttribute('data-ws') || null,
+          workspacePath: card.getAttribute('data-wpath') || null,
+          chatTitle: card.getAttribute('data-chat-title') || null,
+          chatWorkspaceId: card.getAttribute('data-chat-ws') || null,
+          terminalId: card.getAttribute('data-term') || null,
+          itemNumber: numRaw ? Number(numRaw) : null,
+          kind: card.getAttribute('data-kind') || 'item'
+        }, bName || 'Needs You');
+      } else if (action === 'inspect') {
+        void openSessionInspector({
+          kind: card.getAttribute('data-kind') === 'permission' ? 'worker' : 'bot',
+          host, workspaceId: card.getAttribute('data-ws') || null,
+          workspacePath: card.getAttribute('data-wpath') || null,
+          terminalId: card.getAttribute('data-term') || null,
+          botName: bName, title: card.getAttribute('data-chat-title') || bName || 'Alert'
+        }, null);
+      } else if (action === 'snooze' && nyId) {
+        try {
+          const out = await apiRequest('hq.snoozeNeedsYou', { id: nyId, durationMs: 15 * 60 * 1000 });
+          if (out?.snapshot) {
+            snap = out.snapshot;
+            lastRenderSig = '';
+            renderDom(snap);
+          }
+          showToast('✓ Snoozed alert for 15m');
+        } catch {
+          showToast(wallErrToast('! Snooze failed'));
+        }
+      }
+    });
+  }
+
+  // Squad Builder Modal (custom DOM overlay, zero window.prompt/confirm/alert)
+  let sqModalColor = 'cyan';
+  function isSquadModalOpen() {
+    return Boolean(sqModalOverlay && sqModalOverlay.classList.contains('open'));
+  }
+  function closeSquadModal() {
+    if (!sqModalOverlay) return;
+    sqModalOverlay.classList.remove('open');
+    sqModalOverlay.setAttribute('aria-hidden', 'true');
+  }
+  function openSquadModal() {
+    if (!sqModalOverlay || !snap) return;
+    sqModalColor = 'cyan';
+    if (sqNameInput) sqNameInput.value = '';
+    if (sqModalErr) sqModalErr.textContent = '';
+    if (sqColorPicker) {
+      sqColorPicker.innerHTML = SQUAD_COLOR_KEYS.map((c) =>
+        '<button type="button" class="sq-color-opt' + (c === sqModalColor ? ' selected' : '') + '" data-sq-col="' + c + '" style="background:' + squadAccentHex(c) + '"></button>'
+      ).join('');
+    }
+    if (sqBotList) {
+      sqBotList.innerHTML = (snap.bots || []).map((b) =>
+        '<label class="sq-bot-opt"><input type="checkbox" value="' + escapeHtml(b.name) + '" /> <span>' + escapeHtml(b.name) + '</span></label>'
+      ).join('');
+    }
+    sqModalOverlay.classList.add('open');
+    sqModalOverlay.setAttribute('aria-hidden', 'false');
+    if (sqNameInput) sqNameInput.focus();
+  }
+  if (sqColorPicker) {
+    sqColorPicker.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-sq-col]');
+      if (!btn) return;
+      sqModalColor = btn.getAttribute('data-sq-col') || 'cyan';
+      sqColorPicker.querySelectorAll('.sq-color-opt').forEach((b) => b.classList.toggle('selected', b === btn));
+    });
+  }
+  document.getElementById('sqModalCloseBtn')?.addEventListener('click', closeSquadModal);
+  document.getElementById('sqModalCancelBtn')?.addEventListener('click', closeSquadModal);
+  sqModalOverlay?.addEventListener('click', (ev) => { if (ev.target === sqModalOverlay) closeSquadModal(); });
+  document.getElementById('sqModalSaveBtn')?.addEventListener('click', () => {
+    if (!snap || !sqBotList) return;
+    const picked = [...sqBotList.querySelectorAll('input[type="checkbox"]:checked')].map((i) => i.value);
+    if (picked.length < 2) {
+      if (sqModalErr) sqModalErr.textContent = 'Select at least 2 Bots for a Squad.';
+      return;
+    }
+    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const nm = (sqNameInput?.value || '').trim() || inferClientSquadName(picked[0], picked[1], layout.squads);
+    const sid = 'sq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    let cur = layout;
+    for (const bk of picked) {
+      const d = detachClientBot(cur.items, cur.squads, bk);
+      cur = { ...cur, items: d.items, squads: d.squads };
+    }
+    const newSq = { id: sid, name: nm.slice(0, 40), color: sqModalColor, collapsed: false, botKeys: picked };
+    cur.items.unshift({ kind: 'squad', squadId: sid });
+    cur.squads.push(newSq);
+    closeSquadModal();
+    saveClientLayout(cur, '✓ Created Squad "' + newSq.name + '"');
+  });
+
+  // Left-Rail Toolbar + Squad Actions + Inline Rename
+  function startInlineSquadRename(squadId) {
+    const labelEl = brainBay.querySelector('[data-sq-rename="' + CSS.escape(squadId) + '"]');
+    if (!labelEl || !snap) return;
+    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+    const sq = layout.squads.find((s) => s.id === squadId);
+    if (!sq) return;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'sq-rename-input';
+    input.value = sq.name;
+    input.maxLength = 40;
+    labelEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let committed = false;
+    const finish = (save) => {
+      if (committed) return;
+      committed = true;
+      const nextName = input.value.trim();
+      if (save && nextName && nextName !== sq.name) {
+        const nextSq = layout.squads.map((s) => s.id === squadId ? { ...s, name: nextName } : s);
+        saveClientLayout({ ...layout, squads: nextSq }, '✓ Renamed Squad to "' + nextName + '"');
       } else {
-        clearSelection();
+        lastRenderSig = '';
+        renderDom(snap);
+      }
+    };
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+  }
+
+  brainBay.addEventListener('click', async (ev) => {
+    const target = ev.target;
+    if (!target || !snap) return;
+    if (target.closest?.('#railNewSquadBtn')) { ev.stopPropagation(); openSquadModal(); return; }
+    if (target.closest?.('#railAutoGroupBtn')) {
+      ev.stopPropagation();
+      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const generic = new Set(['the', 'my', 'orca', 'ai', 'bot', 'copilot', 'agent']);
+      const buckets = new Map();
+      for (const it of layout.items) {
+        if (it.kind !== 'bot') continue;
+        const tok = (it.botKey.trim().split(/[\s/_-]+/).filter(Boolean)[0] || '').toLowerCase();
+        if (tok.length < 2 || generic.has(tok)) continue;
+        if (!buckets.has(tok)) buckets.set(tok, []);
+        buckets.get(tok).push(it.botKey);
+      }
+      let next = layout;
+      let created = 0;
+      for (const [tok, keys] of buckets.entries()) {
+        if (keys.length < 2) continue;
+        created += 1;
+        next = clientMergeBots(next, keys[0], keys[1]);
+        const targetSq = next.squads.find((s) => s.botKeys.includes(keys[0]));
+        if (targetSq) {
+          for (let i = 2; i < keys.length; i++) next = clientMoveBotToSquad(next, keys[i], targetSq.id);
+        }
+      }
+      if (created > 0) saveClientLayout(next, '✓ Auto-grouped ' + created + ' Squad(s)');
+      else showToast('ⓘ No ungrouped Bots with shared prefix found');
+      return;
+    }
+    if (target.closest?.('#railResetLayoutBtn')) {
+      ev.stopPropagation();
+      const btn = target.closest('#railResetLayoutBtn');
+      const now = Date.now();
+      if (now > resetConfirmUntil) {
+        resetConfirmUntil = now + 3500;
+        btn.classList.add('confirm');
+        btn.textContent = 'CONFIRM?';
+        setTimeout(() => { if (Date.now() >= resetConfirmUntil && btn.isConnected) { btn.classList.remove('confirm'); btn.textContent = 'RESET'; } }, 3600);
+        return;
+      }
+      resetConfirmUntil = 0;
+      focusedSquadId = null;
+      try {
+        snap = await apiRequest('hq.resetLayout');
+        lastRenderSig = '';
+        renderDom(snap);
+        showToast('✓ Reset rail layout to default');
+      } catch {
+        showToast(wallErrToast('! Layout reset failed'));
+      }
+      return;
+    }
+
+    const ejectBtn = target.closest?.('.bot-eject-btn');
+    if (ejectBtn) {
+      ev.stopPropagation();
+      const bEl = ejectBtn.closest('.bot-node');
+      const bk = bEl?.getAttribute('data-bot-name');
+      if (bk) saveClientLayout(clientEjectBot(normalizeClientLayout(snap.layout, snap.bots || []), bk), '✓ Ejected ' + bk);
+      return;
+    }
+
+    const sqActBtn = target.closest?.('[data-sq-action]');
+    if (sqActBtn) {
+      ev.stopPropagation();
+      const box = sqActBtn.closest('[data-squad-id]');
+      const sqId = box?.getAttribute('data-squad-id');
+      if (!sqId) return;
+      const action = sqActBtn.getAttribute('data-sq-action');
+      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      if (action === 'toggle') {
+        const nextSq = layout.squads.map((s) => s.id === sqId ? { ...s, collapsed: !s.collapsed } : s);
+        saveClientLayout({ ...layout, squads: nextSq });
+      } else if (action === 'color') {
+        const nextSq = layout.squads.map((s) => {
+          if (s.id !== sqId) return s;
+          const idx = SQUAD_COLOR_KEYS.indexOf(s.color || 'cyan');
+          return { ...s, color: SQUAD_COLOR_KEYS[(idx + 1) % SQUAD_COLOR_KEYS.length] };
+        });
+        saveClientLayout({ ...layout, squads: nextSq });
+      } else if (action === 'focus') {
+        focusedSquadId = focusedSquadId === sqId ? null : sqId;
+        lastRenderSig = '';
+        renderDom(snap);
+      } else if (action === 'rename') {
+        startInlineSquadRename(sqId);
+      } else if (action === 'disband') {
+        if (focusedSquadId === sqId) focusedSquadId = null;
+        saveClientLayout(clientDisbandSquad(layout, sqId), '✓ Disbanded Squad');
+      }
+      return;
+    }
+
+    const collapsedCard = target.closest?.('.squad-card');
+    if (collapsedCard) {
+      ev.stopPropagation();
+      const sqId = collapsedCard.getAttribute('data-squad-id');
+      if (!sqId) return;
+      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const nextSq = layout.squads.map((s) => s.id === sqId ? { ...s, collapsed: false } : s);
+      saveClientLayout({ ...layout, squads: nextSq });
+    }
+  });
+
+  brainBay.addEventListener('dblclick', (ev) => {
+    const rn = ev.target?.closest?.('[data-sq-rename]');
+    if (rn) {
+      ev.stopPropagation();
+      startInlineSquadRename(rn.getAttribute('data-sq-rename'));
+    }
+  });
+
+  function clearDropIndicators() {
+    brainBay.querySelectorAll('.drop-before, .drop-after, .drop-merge, .drop-add').forEach((el) => {
+      el.classList.remove('drop-before', 'drop-after', 'drop-merge', 'drop-add');
+    });
+    activeDropInfo = null;
+  }
+
+  brainBay.addEventListener('dragstart', (ev) => {
+    const t = ev.target;
+    if (t.closest?.('button, input')) { ev.preventDefault(); return; }
+    const botEl = t.closest?.('.bot-node');
+    if (botEl) {
+      const bk = botEl.getAttribute('data-bot-name') || '';
+      const sqId = botEl.getAttribute('data-squad-id') || null;
+      dragState = { kind: 'bot', key: bk, fromSquadId: sqId };
+      botEl.classList.add('dragging');
+      if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', 'bot:' + bk); }
+      return;
+    }
+    const sqCard = t.closest?.('.squad-card') || t.closest?.('.squad-box-hdr');
+    if (sqCard) {
+      const sqId = sqCard.getAttribute('data-squad-id') || sqCard.getAttribute('data-squad-drag') || '';
+      dragState = { kind: 'squad', key: sqId, fromSquadId: null };
+      (sqCard.closest('.squad-box') || sqCard).classList.add('dragging');
+      if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', 'squad:' + sqId); }
+    }
+  });
+
+  brainBay.addEventListener('dragend', () => {
+    dragState = null;
+    brainBay.querySelectorAll('.dragging').forEach((el) => el.classList.remove('dragging'));
+    clearDropIndicators();
+  });
+
+  brainBay.addEventListener('dragover', (ev) => {
+    if (!dragState) return;
+    const t = ev.target;
+    clearDropIndicators();
+
+    if (dragState.kind === 'bot') {
+      const botEl = t.closest?.('.bot-node');
+      if (botEl && botEl.getAttribute('data-bot-name') !== dragState.key) {
+        ev.preventDefault();
+        const rect = botEl.getBoundingClientRect();
+        const relY = (ev.clientY - rect.top) / Math.max(1, rect.height);
+        const targetBk = botEl.getAttribute('data-bot-name');
+        const targetSqId = botEl.getAttribute('data-squad-id') || null;
+        if (targetSqId) {
+          // Inside an expanded Squad: reorder ONLY (NEVER nested squad!)
+          const zone = relY < 0.5 ? 'before' : 'after';
+          botEl.classList.add(zone === 'before' ? 'drop-before' : 'drop-after');
+          activeDropInfo = { el: botEl, targetKind: 'bot-in-squad', targetKey: targetBk, squadId: targetSqId, zone };
+        } else {
+          // Standalone top-level Bot: edge 25% reorder, center 50% iPhone folder-merge
+          const zone = relY < 0.25 ? 'before' : relY > 0.75 ? 'after' : 'merge';
+          botEl.classList.add(zone === 'before' ? 'drop-before' : zone === 'after' ? 'drop-after' : 'drop-merge');
+          activeDropInfo = { el: botEl, targetKind: 'bot', targetKey: targetBk, squadId: null, zone };
+        }
+        return;
+      }
+
+      const sqCard = t.closest?.('.squad-card');
+      if (sqCard) {
+        ev.preventDefault();
+        const rect = sqCard.getBoundingClientRect();
+        const relY = (ev.clientY - rect.top) / Math.max(1, rect.height);
+        const targetSqId = sqCard.getAttribute('data-squad-id');
+        const zone = relY < 0.25 ? 'before' : relY > 0.75 ? 'after' : 'add-to-squad';
+        sqCard.classList.add(zone === 'before' ? 'drop-before' : zone === 'after' ? 'drop-after' : 'drop-add');
+        activeDropInfo = { el: sqCard, targetKind: 'squad', targetKey: targetSqId, squadId: targetSqId, zone };
+        return;
+      }
+
+      const sqBox = t.closest?.('.squad-box');
+      if (sqBox) {
+        ev.preventDefault();
+        const hdr = sqBox.querySelector('.squad-box-hdr');
+        const targetSqId = sqBox.getAttribute('data-squad-id');
+        if (hdr && t.closest?.('.squad-box-hdr')) {
+          const rect = hdr.getBoundingClientRect();
+          const relY = (ev.clientY - rect.top) / Math.max(1, rect.height);
+          if (relY < 0.25) {
+            sqBox.classList.add('drop-before');
+            activeDropInfo = { el: sqBox, targetKind: 'squad', targetKey: targetSqId, squadId: targetSqId, zone: 'before' };
+            return;
+          }
+        }
+        sqBox.classList.add('drop-add');
+        activeDropInfo = { el: sqBox, targetKind: 'squad', targetKey: targetSqId, squadId: targetSqId, zone: 'add-to-squad' };
+      }
+      return;
+    }
+
+    if (dragState.kind === 'squad') {
+      const topTarget = t.closest?.('.squad-card, .squad-box, .bot-node:not(.in-squad)');
+      if (!topTarget) return;
+      const tKind = topTarget.classList.contains('bot-node') ? 'bot' : 'squad';
+      const tKey = tKind === 'bot' ? topTarget.getAttribute('data-bot-name') : topTarget.getAttribute('data-squad-id');
+      if (!tKey || (tKind === 'squad' && tKey === dragState.key)) return;
+      ev.preventDefault();
+      const rect = topTarget.getBoundingClientRect();
+      const relY = (ev.clientY - rect.top) / Math.max(1, rect.height);
+      const zone = relY < 0.5 ? 'before' : 'after';
+      topTarget.classList.add(zone === 'before' ? 'drop-before' : 'drop-after');
+      activeDropInfo = { el: topTarget, targetKind: tKind, targetKey: tKey, squadId: null, zone };
+    }
+  });
+
+  brainBay.addEventListener('drop', (ev) => {
+    if (!dragState || !activeDropInfo || !snap) return;
+    ev.preventDefault();
+    const drop = activeDropInfo;
+    const src = dragState;
+    dragState = null;
+    clearDropIndicators();
+    const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+
+    if (src.kind === 'bot') {
+      if (drop.zone === 'merge' && drop.targetKind === 'bot') {
+        const next = clientMergeBots(layout, drop.targetKey, src.key);
+        const createdSq = next.squads.find((s) => s.botKeys.includes(drop.targetKey) && s.botKeys.includes(src.key));
+        saveClientLayout(next, createdSq ? ('✓ Created Squad "' + createdSq.name + '"') : '✓ Updated Squad');
+        return;
+      }
+      if (drop.zone === 'add-to-squad' && drop.squadId) {
+        const next = clientMoveBotToSquad(layout, src.key, drop.squadId);
+        saveClientLayout(next, '✓ Added ' + src.key + ' to Squad');
+        return;
+      }
+      if (drop.targetKind === 'bot-in-squad' && drop.squadId) {
+        const next = clientReorderInSquad(layout, drop.squadId, src.key, drop.targetKey, drop.zone);
+        saveClientLayout(next);
+        return;
+      }
+      if (drop.zone === 'before' || drop.zone === 'after') {
+        const next = clientReorderTop(layout, { kind: 'bot', key: src.key }, { kind: drop.targetKind, key: drop.targetKey }, drop.zone);
+        saveClientLayout(next);
+      }
+      return;
+    }
+
+    if (src.kind === 'squad' && (drop.zone === 'before' || drop.zone === 'after')) {
+      const next = clientReorderTop(layout, { kind: 'squad', key: src.key }, { kind: drop.targetKind, key: drop.targetKey }, drop.zone);
+      saveClientLayout(next);
+    }
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    const tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(ev.target && ev.target.isContentEditable);
+
+    if (ev.key === 'Escape') {
+      if (isSquadModalOpen()) { closeSquadModal(); return; }
+      if (isInspectorOpen()) { closeSessionInspector(); return; }
+      if (isTyping && hqSearchInput && ev.target === hqSearchInput) hqSearchInput.blur();
+      let changed = false;
+      if (searchQuery) {
+        searchQuery = '';
+        if (hqSearchInput) hqSearchInput.value = '';
+        if (hqSearchClear) hqSearchClear.classList.remove('show');
+        changed = true;
+      }
+      if (selectedHostFilter) { selectedHostFilter = null; changed = true; }
+      if (focusedSquadId) { focusedSquadId = null; changed = true; }
+      clearSelection();
+      if (changed && snap) { lastRenderSig = ''; renderDom(snap); }
+      return;
+    }
+
+    if (isTyping) return;
+    if (ev.key === '/') {
+      ev.preventDefault();
+      if (hqSearchInput) hqSearchInput.focus();
+    } else if (ev.key === 'r' && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      if (scanBtn) scanBtn.click();
+    } else if ((ev.key === '[' || ev.key === ']') && snap) {
+      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      const ids = [null, ...layout.squads.map((s) => s.id)];
+      if (ids.length > 1) {
+        const curIdx = ids.indexOf(focusedSquadId);
+        const step = ev.key === ']' ? 1 : -1;
+        focusedSquadId = ids[(curIdx + step + ids.length) % ids.length];
+        lastRenderSig = '';
+        renderDom(snap);
       }
     }
   });
@@ -2944,6 +4542,21 @@
       const port = el.querySelector('.port-out');
       if (port) botPorts.set(el.getAttribute('data-bot-name'), relPos(port, stageRect));
     });
+    // Route conduits of bots inside collapsed squads cleanly to their visible collapsed squad card port (never 0,0)
+    if (snap) {
+      const layout = normalizeClientLayout(snap.layout, snap.bots || []);
+      deckStage.querySelectorAll('.squad-card[data-squad-id]').forEach((sqEl) => {
+        const port = sqEl.querySelector('.port-out');
+        if (!port) return;
+        const sqId = sqEl.getAttribute('data-squad-id');
+        const sq = layout.squads.find((s) => s.id === sqId);
+        if (!sq) return;
+        const pos = relPos(port, stageRect);
+        for (const bk of sq.botKeys) {
+          if (!botPorts.has(bk)) botPorts.set(bk, pos);
+        }
+      });
+    }
     const hostPorts = new Map();
     deckStage.querySelectorAll('.host-pod').forEach((el) => {
       const port = el.querySelector('.host-port-in');
@@ -3569,7 +5182,18 @@
       }
 
       const data = JSON.parse(JSON.stringify(snap));
-      const orderedBots = orderBotGroups(data.bots || []).flatMap((g) => g.bots);
+      const cinLayout = normalizeClientLayout(data.layout, data.bots || []);
+      const cinBotMap = new Map((data.bots || []).map((b) => [b.name, b]));
+      const cinSqMap = new Map(cinLayout.squads.map((s) => [s.id, s]));
+      const orderedBots = [];
+      for (const it of cinLayout.items) {
+        if (it.kind === 'squad') {
+          const sq = cinSqMap.get(it.squadId);
+          if (sq) for (const bk of sq.botKeys) if (cinBotMap.has(bk)) orderedBots.push(cinBotMap.get(bk));
+        } else if (cinBotMap.has(it.botKey)) {
+          orderedBots.push(cinBotMap.get(it.botKey));
+        }
+      }
       const sortedHosts = sortHostsForDeck(data.hosts || []);
       const botHostCount = new Set((data.bots || []).map((b) => b.botHost || data.controlHostId || 'local')).size;
 
@@ -4445,10 +6069,12 @@
 
   if (orca && orca.plugin) {
     orca.plugin.on('hq.snapshot', (next) => {
+      checkSfxAlerts(next);
       snap = next;
       renderDom(snap);
     });
     apiRequest('hq.getSnapshot').then((next) => {
+      checkSfxAlerts(next);
       snap = next;
       renderDom(snap);
     }).catch(() => {});
@@ -4464,6 +6090,7 @@
       if (!next || typeof next !== 'object' || next.error) return;
       const wasOffline = wallDisconnected;
       sseErrCount = 0;
+      checkSfxAlerts(next);
       snap = next;
       setWallDisconnected(false);
       renderDom(snap);

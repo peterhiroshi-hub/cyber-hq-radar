@@ -3675,3 +3675,405 @@ test('verifies v0.5.4 panel.html and worker.ts contracts for chatWorkspaceId wir
   assert.match(workerSource, /action:\s*'workspace\.openBoard'/)
   assert.equal(workerSource.includes('view.tasks'), false, 'src/worker.ts must never reference view.tasks')
 })
+
+test('normalizeLayoutConfig enforces flat 1-level squads, rejects nesting, dedupes, preserves offline members, and prunes empty squads', () => {
+  const raw = {
+    version: 1,
+    sfxEnabled: true,
+    squads: [
+      {
+        id: 'sq_alpha',
+        name: 'Alpha Squad',
+        color: 'emerald',
+        collapsed: true,
+        botKeys: ['Alpha Leader', 'sq_beta', 'squad:nested', 'Alpha QA', 'Alpha Leader', 'Remote Ghost Bot', 42]
+      },
+      {
+        id: 'sq_beta',
+        name: 'Beta Empty',
+        color: 'invalid-color',
+        botKeys: ['Alpha QA', 'sq_alpha']
+      }
+    ],
+    items: [
+      { kind: 'squad', squadId: 'sq_beta' },
+      { kind: 'bot', botKey: 'Alpha Leader' },
+      { kind: 'bot', botKey: 'Orion Copilot' },
+      { kind: 'squad', squadId: 'sq_alpha' },
+      { kind: 'squad', squadId: 'sq_alpha' },
+      { kind: 'bot', botKey: 'sq_alpha' }
+    ]
+  }
+
+  const normalized = main.normalizeLayoutConfig(raw, ['Orion Copilot', 'Alpha Leader', 'Alpha QA', 'New Bot'])
+  assert.equal(normalized.version, 1)
+  assert.equal(normalized.sfxEnabled, true)
+  // sq_beta had only Alpha QA (already owned by sq_alpha) + nested ref -> 0 bots -> pruned
+  assert.equal(normalized.squads.length, 1)
+  assert.equal(normalized.squads[0].id, 'sq_alpha')
+  assert.equal(normalized.squads[0].collapsed, true)
+  assert.equal(normalized.squads[0].color, 'emerald')
+  // Preserves Remote Ghost Bot even though absent from knownBots, rejects sq_beta and squad:nested, dedupes Alpha Leader
+  assert.deepEqual(normalized.squads[0].botKeys, ['Alpha Leader', 'Alpha QA', 'Remote Ghost Bot'])
+  // Top-level items: Orion Copilot, sq_alpha (deduped), and newly discovered New Bot appended at end
+  assert.deepEqual(normalized.items, [
+    { kind: 'bot', botKey: 'Orion Copilot' },
+    { kind: 'squad', squadId: 'sq_alpha' },
+    { kind: 'bot', botKey: 'New Bot' }
+  ])
+})
+
+test('iPhone SpringBoard layout helpers merge, auto-name, reorder, eject, auto-dissolve <=1, and disband squads', () => {
+  const bots = ['Orion Copilot', 'Alpha Leader', 'Alpha QA', 'Beta Dev']
+  const base = main.normalizeLayoutConfig(null, bots)
+
+  // 1. Merge two bots with shared prefix -> intelligent auto-name "Alpha Squad"
+  const mergedAlpha = main.mergeBotsIntoSquad(base, 'Alpha Leader', 'Alpha QA', bots, 'sq_alpha')
+  assert.equal(mergedAlpha.squads.length, 1)
+  assert.equal(mergedAlpha.squads[0].name, 'Alpha Squad')
+  assert.deepEqual(mergedAlpha.squads[0].botKeys, ['Alpha Leader', 'Alpha QA'])
+  assert.deepEqual(mergedAlpha.items, [
+    { kind: 'bot', botKey: 'Orion Copilot' },
+    { kind: 'squad', squadId: 'sq_alpha' },
+    { kind: 'bot', botKey: 'Beta Dev' }
+  ])
+
+  // 2. Move Beta Dev into sq_alpha and reorder inside squad
+  const withBeta = main.moveBotIntoSquad(mergedAlpha, 'Beta Dev', 'sq_alpha', bots)
+  assert.deepEqual(withBeta.squads[0].botKeys, ['Alpha Leader', 'Alpha QA', 'Beta Dev'])
+  const reorderedInside = main.reorderBotInSquad(withBeta, 'sq_alpha', 'Beta Dev', 'Alpha Leader', 'before', bots)
+  assert.deepEqual(reorderedInside.squads[0].botKeys, ['Beta Dev', 'Alpha Leader', 'Alpha QA'])
+
+  // 3. Reorder squad before Orion Copilot
+  const movedSq = main.reorderRailItem(
+    reorderedInside,
+    { kind: 'squad', key: 'sq_alpha' },
+    { kind: 'bot', key: 'Orion Copilot' },
+    'before',
+    bots
+  )
+  assert.deepEqual(movedSq.items, [
+    { kind: 'squad', squadId: 'sq_alpha' },
+    { kind: 'bot', botKey: 'Orion Copilot' }
+  ])
+
+  // 4. Ejecting down to 2 preserves squad; ejecting down to 1 auto-dissolves squad
+  const afterEjectOne = main.ejectBotFromSquad(movedSq, 'Beta Dev', bots)
+  assert.equal(afterEjectOne.squads.length, 1)
+  assert.deepEqual(afterEjectOne.squads[0].botKeys, ['Alpha Leader', 'Alpha QA'])
+  const afterEjectTwo = main.ejectBotFromSquad(afterEjectOne, 'Alpha QA', bots)
+  assert.equal(afterEjectTwo.squads.length, 0)
+  assert.ok(afterEjectTwo.items.every((it) => it.kind === 'bot'))
+  assert.equal(afterEjectTwo.items.length, 4)
+
+  // 5. Merge unrelated bots -> "Squad 1", then disband unwraps both in place
+  const mergedUnrelated = main.mergeBotsIntoSquad(base, 'Orion Copilot', 'Beta Dev', bots, 'sq_1')
+  assert.equal(mergedUnrelated.squads[0].name, 'Squad 1')
+  const disbanded = main.disbandSquad(mergedUnrelated, 'sq_1', bots)
+  assert.equal(disbanded.squads.length, 0)
+  assert.deepEqual(
+    disbanded.items.map((it) => (it.kind === 'bot' ? it.botKey : '')),
+    ['Orion Copilot', 'Beta Dev', 'Alpha Leader', 'Alpha QA']
+  )
+})
+
+test('extractProgressPercentage extracts explicit progress in priority order and rejects false positives', () => {
+  // Priority 1: worktree.comment
+  assert.deepEqual(
+    main.extractProgressPercentage({
+      comment: 'Wave M4-C (95%): QA verification',
+      lastAssistantMessage: 'about 50%'
+    }),
+    { progressPct: 95, progressSource: 'worktree.comment' }
+  )
+  assert.equal(main.extractProgressPercentage({ comment: 'Stage 2 3/4 (75%)' }).progressPct, 75)
+  assert.equal(main.extractProgressPercentage({ comment: 'progress: 60%' }).progressPct, 60)
+  assert.equal(main.extractProgressPercentage({ comment: 'overall 80%' }).progressPct, 80)
+
+  // Priority 2: lastAssistantMessage (English + Unicode-escaped progress markers)
+  assert.deepEqual(
+    main.extractProgressPercentage({ lastAssistantMessage: 'about 80% done with migration' }),
+    { progressPct: 80, progressSource: 'agent.lastAssistantMessage' }
+  )
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'progress: 75%' }).progressPct, 75)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'overall 65%' }).progressPct, 65)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'in-review (98%)' }).progressPct, 98)
+  assert.equal(main.extractProgressPercentage({ lastAssistantMessage: 'completed 100%' }).progressPct, 100)
+  assert.equal(
+    main.extractProgressPercentage({
+      lastAssistantMessage: '\u6574\u4f53\u8fdb\u5ea6\u7ea6 85%\uff0c\u5269\u4f59\u6536\u5c3e'
+    }).progressPct,
+    85
+  )
+  assert.equal(
+    main.extractProgressPercentage({ lastAssistantMessage: '\u5df2 100% \u7ed3\u5355' }).progressPct,
+    100
+  )
+
+  // Priority 3 & 4: taskTitle & activityTitle
+  assert.deepEqual(
+    main.extractProgressPercentage({ taskTitle: '[100% Done]' }),
+    { progressPct: 100, progressSource: 'agent.taskTitle' }
+  )
+  assert.deepEqual(
+    main.extractProgressPercentage({ activityTitle: 'Task (40%)' }),
+    { progressPct: 40, progressSource: 'agent.activity' }
+  )
+
+  // Anti-false-positive controls -> MUST return null
+  const falsePositives = [
+    '100% RO',
+    '100% READ-ONLY',
+    '100% readonly',
+    '100% \u53ea\u8bfb',
+    'CPU 45%, RAM 76%, DISK 84%',
+    'GPU 90%, VRAM 60%',
+    'Tests passing with coverage 98% and pass rate 100%',
+    'Cache hit rate 95%, 99.9% uptime SLA',
+    'progress: 105%',
+    'progress: -5%',
+    'Working on authentication refactor with zero blockers'
+  ]
+  for (const text of falsePositives) {
+    assert.deepEqual(
+      main.extractProgressPercentage({ comment: text, lastAssistantMessage: text }),
+      { progressPct: null, progressSource: null },
+      `Expected null progress for "${text}"`
+    )
+  }
+
+  // Noise + explicit progress together -> ignores noise and extracts real progress
+  assert.equal(
+    main.extractProgressPercentage({ lastAssistantMessage: 'CPU 85%, overall progress: 60%' }).progressPct,
+    60
+  )
+})
+
+test('hq.saveLayout, POST /api/layout auth + SSE broadcast, hq.snoozeNeedsYou, and storage persistence work end-to-end', async () => {
+  const host = mockHost({
+    storage: {
+      [main.HQ_LAYOUT_STORAGE_KEY]: {
+        version: 1,
+        sfxEnabled: false,
+        squads: [{ id: 'sq_saved', name: 'Saved Squad', color: 'violet', collapsed: false, botKeys: ['Alpha Leader', 'Alpha QA'] }],
+        items: [{ kind: 'squad', squadId: 'sq_saved' }, { kind: 'bot', botKey: 'Orion Copilot' }]
+      }
+    },
+    results: {
+      'settings.get': { settings: {} },
+      'workspace.list': { workspaces: [], truncated: false }
+    }
+  })
+
+  const mockCli: CliRunner = async (args) => {
+    const key = args.slice(0, 3).join(' ')
+    if (key === 'environment list --json') return { environments: [] }
+    if (key === 'bot list --json') {
+      return {
+        bots: [
+          { id: 'b0', name: 'Orion Copilot', agent: 'antigravity', chats: { count: 1 } },
+          { id: 'b1', name: 'Alpha Leader', agent: 'codex', chats: { count: 2 } },
+          { id: 'b2', name: 'Alpha QA', agent: 'opencode', chats: { count: 3 } }
+        ]
+      }
+    }
+    if (key === 'worktree ps --since') {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'repo::/work/w1',
+            hostId: 'local',
+            repo: 'demo',
+            path: '/work/w1',
+            branch: 'feat/p0',
+            comment: 'Wave 2 (85%): QA pass',
+            bot: 'Alpha QA',
+            status: 'working',
+            lastActivityAt: Date.now() - 45 * 60 * 1000,
+            agents: [{ state: 'working', agentType: 'opencode', taskTitle: 'Running suite' }]
+          }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'item' && args[2] === 'list' && args[4] === 'Alpha Leader') {
+      return {
+        items: [
+          { uid: 'ny_1', number: 12, status: 'needs-you', title: 'Approve deploy', question: 'Ship v0.6.0?', updatedAt: Date.now() - 120_000 }
+        ]
+      }
+    }
+    return { workers: [], worktrees: [], items: [] }
+  }
+
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, async () => null, undefined, undefined, async () => null, noopHubRelay, undefined, { eagerWallServer: true }),
+    deactivate: main.deactivate
+  }
+
+  const worker = await mountWorker(mod, { host })
+  const initial = await worker.request('hq.getSnapshot')
+  assert.equal(initial.layout?.squads.length, 1)
+  assert.equal(initial.layout?.squads[0].name, 'Saved Squad')
+  assert.equal(initial.workers[0].progressPct, 85)
+  assert.equal(initial.workers[0].progressSource, 'worktree.comment')
+  assert.equal(initial.workers[0].stalled, true)
+  assert.equal(initial.bots.find((b) => b.name === 'Alpha QA')?.progressPct, 85)
+  assert.equal(initial.needsYou?.length, 1)
+
+  let wall = main.getWallServerState()
+  for (let i = 0; i < 40 && !wall; i++) {
+    await new Promise((r) => setTimeout(r, 15))
+    wall = main.getWallServerState()
+  }
+  assert.ok(wall)
+
+  const http = await import('node:http')
+  const baseUrl = `http://127.0.0.1:${wall!.port}`
+
+  // Unauthorized POST /api/layout returns 403
+  const unauthStatus = await new Promise<number>((resolve, reject) => {
+    const req = http.request(`${baseUrl}/api/layout?token=wrong`, { method: 'POST' }, (res) => {
+      res.on('data', () => {})
+      resolve(res.statusCode || 0)
+    })
+    req.on('error', reject)
+    req.write('{}')
+    req.end()
+  })
+  assert.equal(unauthStatus, 403)
+
+  // Connect SSE listener and trigger POST /api/layout with nested attempt -> sanitized & broadcasted
+  const sseChunks: string[] = []
+  const sseDone = new Promise<void>((resolve) => {
+    const req = http.get(`${baseUrl}/api/events?token=${encodeURIComponent(wall!.token)}`, (res) => {
+      res.on('data', (chunk) => {
+        const s = String(chunk)
+        sseChunks.push(s)
+        if (sseChunks.join('').includes('Wall Squad')) {
+          req.destroy()
+          resolve()
+        }
+      })
+    })
+    setTimeout(() => { req.destroy(); resolve() }, 1500)
+  })
+
+  const postRes = await new Promise<{ status: number; json: { layout?: { squads: Array<{ name: string; botKeys: string[] }> } } }>((resolve, reject) => {
+    const body = JSON.stringify({
+      version: 1,
+      sfxEnabled: true,
+      squads: [{ id: 'sq_wall', name: 'Wall Squad', color: 'amber', collapsed: true, botKeys: ['Orion Copilot', 'Alpha Leader', 'sq_wall', 'squad:evil'] }],
+      items: [{ kind: 'squad', squadId: 'sq_wall' }]
+    })
+    const req = http.request(
+      `${baseUrl}/api/layout?token=${encodeURIComponent(wall!.token)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+      (res) => {
+        let raw = ''
+        res.on('data', (c) => { raw += String(c) })
+        res.on('end', () => resolve({ status: res.statusCode || 0, json: JSON.parse(raw) }))
+      }
+    )
+    req.on('error', reject)
+    req.write(body)
+    req.end()
+  })
+  assert.equal(postRes.status, 200)
+  assert.equal(postRes.json.layout?.squads.length, 1)
+  assert.equal(postRes.json.layout?.squads[0].name, 'Wall Squad')
+  assert.deepEqual(postRes.json.layout?.squads[0].botKeys, ['Orion Copilot', 'Alpha Leader'])
+  await sseDone
+  assert.ok(sseChunks.join('').includes('Wall Squad'), 'Expected POST /api/layout to broadcast SSE snapshot')
+
+  // Snooze needsYou item -> removes from needsYou & updates bot count
+  const snoozeOut = await worker.request('hq.snoozeNeedsYou', { id: 'ny_1', durationMs: 15 * 60 * 1000 })
+  assert.equal(snoozeOut.snoozed, true)
+  assert.equal(snoozeOut.snapshot?.needsYou?.length, 0)
+  assert.equal(snoozeOut.snapshot?.bots.find((b) => b.name === 'Alpha Leader')?.needsYouCount, 0)
+
+  // Reset layout -> removes custom squads while preserving sfxEnabled
+  const resetSnap = await worker.request('hq.resetLayout')
+  assert.equal(resetSnap.layout?.squads.length, 0)
+  assert.equal(resetSnap.layout?.sfxEnabled, true)
+  assert.equal(resetSnap.layout?.items.length, 3)
+
+  await worker.deactivate()
+})
+
+test('diffSnapshotOpsFeed avoids startup boot flood and tracks genuine job, bot, needs_you, and host transitions', () => {
+  const mkSnap = (over: Partial<import('./protocol').HqSnapshot>): import('./protocol').HqSnapshot => ({
+    generatedAt: 1000,
+    controlHostId: 'local',
+    controlHostLabel: 'LOCAL',
+    hosts: [
+      { id: 'local', label: 'LOCAL', role: 'CTRL', endpoint: 'local', online: true, isControlPlane: true, activeWorkers: 0, totalWorkspaces: 0, specs: '8C', metrics: { cpuPct: 20, ramPct: 40, ramUsedGb: 6, ramTotalGb: 16, diskPct: 50, diskFreeGb: 100, load1: 0.5, gpu: null } }
+    ],
+    bots: [
+      { id: 'b1', name: 'Alpha', shortName: 'Alpha', squad: 'alpha', role: 'delivery', botHost: 'local', primaryHost: 'local', secondaryHost: null, agent: 'codex', state: 'idle', chatsCount: 1, workspaceId: null, activeDispatchCount: 0, activeSessionTitle: null, activeToolName: null, lastActivityAt: null }
+    ],
+    workers: [
+      { id: 'w1', title: 'feat-auth', host: 'local', bot: 'Alpha', parentBotWorkspaceId: null, squad: 'alpha', agent: 'codex', state: 'working', branch: 'feat/auth', workspaceId: 'ws1', workspacePath: '/w1', sessionId: null, terminalId: null, sessionTitle: null, activeToolName: null, lastActivityAt: 900 }
+    ],
+    needsYou: [],
+    events: [],
+    summary: { totalBots: 1, workingBots: 0, onlineHosts: 1, activeWorkers: 1, recentWorkers: 1, needsYouCount: 0 },
+    ...over
+  })
+
+  const s1 = mkSnap({})
+  // Startup: prevSnap === null -> zero boot flood
+  assert.deepEqual(main.diffSnapshotOpsFeed(null, s1, [], 1000), [])
+
+  const s2 = mkSnap({
+    generatedAt: 2000,
+    hosts: [
+      { id: 'local', label: 'LOCAL', role: 'CTRL', endpoint: 'local', online: false, isControlPlane: true, activeWorkers: 0, totalWorkspaces: 0, specs: '8C', metrics: { cpuPct: 95, ramPct: 40, ramUsedGb: 6, ramTotalGb: 16, diskPct: 50, diskFreeGb: 100, load1: 4.5, gpu: null } }
+    ],
+    bots: [
+      { id: 'b1', name: 'Alpha', shortName: 'Alpha', squad: 'alpha', role: 'delivery', botHost: 'local', primaryHost: 'local', secondaryHost: null, agent: 'codex', state: 'working', chatsCount: 1, workspaceId: null, activeDispatchCount: 1, activeSessionTitle: null, activeToolName: null, lastActivityAt: 2000 }
+    ],
+    workers: [
+      { id: 'w1', title: 'feat-auth', host: 'local', bot: 'Alpha', parentBotWorkspaceId: null, squad: 'alpha', agent: 'codex', state: 'failed', branch: 'feat/auth', workspaceId: 'ws1', workspacePath: '/w1', sessionId: null, terminalId: null, sessionTitle: null, activeToolName: null, lastActivityAt: 2000, stalled: false }
+    ],
+    needsYou: [
+      { id: 'ny1', kind: 'item', number: 1, bot: 'Alpha', host: 'local', title: 'Confirm rollback', question: null, replyCount: 0, chatId: null, chatTitle: null, workspaceId: null, workspacePath: null, terminalId: null, updatedAt: 2000 }
+    ]
+  })
+
+  const feed = main.diffSnapshotOpsFeed(s1, s2, [], 2000)
+  assert.ok(feed.some((e) => e.severity === 'crit' && e.message.includes('JOB FAILED')))
+  assert.ok(feed.some((e) => e.severity === 'info' && e.message.includes('BOT ACTIVE')))
+  assert.ok(feed.some((e) => e.severity === 'warn' && e.message.includes('NEED ME')))
+  assert.ok(feed.some((e) => e.severity === 'crit' && e.message.includes('HOST OFFLINE')))
+  assert.ok(feed.some((e) => e.severity === 'crit' && e.message.includes('HOST SATURATION')))
+
+  // Stall detection unit test
+  assert.equal(main.isWorkerStalled('working', 1000, 1000 + main.STALL_THRESHOLD_MS + 1), true)
+  assert.equal(main.isWorkerStalled('working', 1000, 1000 + 60_000), false)
+  assert.equal(main.isWorkerStalled('succeeded', 1000, 1000 + main.STALL_THRESHOLD_MS + 1), false)
+})
+
+test('verifies v0.6.0 panel.html script syntax, SpringBoard flat squads, conditional progress, and zero native dialogs/view.tasks', async () => {
+  const fs = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url).href)
+  const panelHtml = await fs.readFile(panelPath, 'utf8')
+
+  const scripts = panelHtml.match(/<script>([\s\S]*?)<\/script>/g) || []
+  assert.equal(scripts.length, 1)
+  const scriptSrc = (scripts[0] || '').replace(/^<script>/, '').replace(/<\/script>$/, '')
+  assert.doesNotThrow(() => new Function(scriptSrc), 'panel.html inline script must parse cleanly')
+
+  assert.equal(/\bwindow\.(?:prompt|confirm|alert)\s*\(/.test(panelHtml), false, 'Must never use native window.prompt/confirm/alert')
+  assert.equal(panelHtml.includes('view.tasks'), false, 'panel.html must never reference view.tasks')
+  assert.match(panelHtml, /DROP TO CREATE SQUAD/)
+  assert.match(panelHtml, /relY < 0\.25 \? 'before' : relY > 0\.75 \? 'after' : 'merge'/)
+  assert.match(panelHtml, /if \(targetSqId\)[\s\S]*?relY < 0\.5 \? 'before' : 'after'/)
+  assert.match(panelHtml, /typeof pct !== 'number'/)
+  assert.match(panelHtml, /LIVE JOBS/)
+  assert.match(panelHtml, /OPS FEED/)
+  assert.match(panelHtml, /ALERT DESK/)
+  assert.match(panelHtml, /DEFCON ALERT/)
+  assert.match(panelHtml, /SFX OFF/)
+})

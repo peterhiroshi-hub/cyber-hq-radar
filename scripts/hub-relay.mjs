@@ -458,6 +458,7 @@ function refreshRelaySnapshot(depth = 0, visited = new Set()) {
         workspace: it.workspace || null,
         server: it.server || null,
         title: it.title || null,
+        comment: typeof it.comment === 'string' ? it.comment : null,
         state: it.state || null,
         startedAt: typeof it.startedAt === 'number' ? it.startedAt : null
       }))

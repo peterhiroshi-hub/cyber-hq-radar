@@ -28,6 +28,7 @@ export type HostNodeInfo = {
   role: string
   endpoint: string
   online: boolean
+  offlineSince?: number | null
   isControlPlane: boolean
   activeWorkers: number
   totalWorkspaces: number
@@ -61,6 +62,8 @@ export type BotNodeInfo = {
   lastActivityAt: number | null
   needsYouCount?: number
   needsYouSummary?: string | null
+  progressPct?: number | null
+  progressSource?: string | null
 }
 
 export type NeedsYouItem = {
@@ -100,6 +103,43 @@ export type WorkerNodeInfo = {
   sessionTitle: string | null
   activeToolName: string | null
   lastActivityAt: number | null
+  progressPct?: number | null
+  progressSource?: string | null
+  stalled?: boolean
+}
+
+export type HqSquadColor = 'cyan' | 'emerald' | 'amber' | 'magenta' | 'violet' | 'slate'
+
+export type HqSquad = {
+  id: string
+  name: string
+  color?: HqSquadColor
+  collapsed?: boolean
+  botKeys: string[]
+}
+
+export type HqRailItem =
+  | { kind: 'bot'; botKey: string }
+  | { kind: 'squad'; squadId: string }
+
+export type HqLayoutConfig = {
+  version: 1
+  items: HqRailItem[]
+  squads: HqSquad[]
+  sfxEnabled?: boolean
+}
+
+export type HqOpsFeedEntry = {
+  id: string
+  ts: number
+  severity: 'info' | 'ok' | 'warn' | 'crit'
+  category: 'job' | 'bot' | 'needs_you' | 'host' | 'system'
+  message: string
+  host?: HostId | null
+  bot?: string | null
+  workerId?: string | null
+  workspaceId?: string | null
+  dispatchId?: string | null
 }
 
 export type HqEventEntry = {
@@ -117,6 +157,8 @@ export type HqSnapshot = {
   workers: WorkerNodeInfo[]
   needsYou?: NeedsYouItem[]
   events: HqEventEntry[]
+  opsFeed?: HqOpsFeedEntry[]
+  layout?: HqLayoutConfig
   summary: {
     totalBots: number
     workingBots: number
@@ -222,6 +264,8 @@ export type InspectSessionOutput = {
   terminalStatus: string | null
   botChats: BotChatPreview[]
   cliHint: string | null
+  progressPct?: number | null
+  progressSource?: string | null
 }
 
 export type SaveVideoInput = {
@@ -255,10 +299,25 @@ export type SaveEndpointOutput = {
   error?: string
 }
 
+export type SnoozeNeedsYouInput = {
+  id: string
+  durationMs?: number
+}
+
+export type SnoozeNeedsYouOutput = {
+  snoozed: boolean
+  id: string
+  until: number
+  snapshot?: HqSnapshot
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'hq.getSnapshot': { output: HqSnapshot }
     'hq.refresh': { output: HqSnapshot }
+    'hq.saveLayout': { input: HqLayoutConfig | Record<string, unknown>; output: HqSnapshot }
+    'hq.resetLayout': { output: HqSnapshot }
+    'hq.snoozeNeedsYou': { input: SnoozeNeedsYouInput; output: SnoozeNeedsYouOutput }
     'hq.openWorkspace': { input: { workspaceId: string }; output: { opened: boolean } }
     'hq.openSession': { input: OpenSessionInput; output: OpenSessionOutput }
     'hq.inspectSession': { input: InspectSessionInput; output: InspectSessionOutput }

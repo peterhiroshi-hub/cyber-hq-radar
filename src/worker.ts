@@ -17,7 +17,12 @@ import type {
   HostMetrics,
   HostNodeInfo,
   HqEventEntry,
+  HqLayoutConfig,
+  HqOpsFeedEntry,
+  HqRailItem,
   HqSnapshot,
+  HqSquad,
+  HqSquadColor,
   InspectSessionInput,
   InspectSessionOutput,
   NeedsYouItem,
@@ -29,6 +34,8 @@ import type {
   SaveEndpointOutput,
   SaveVideoInput,
   SaveVideoOutput,
+  SnoozeNeedsYouInput,
+  SnoozeNeedsYouOutput,
   WorkerNodeInfo,
   WorkerShowDetail
 } from './protocol'
@@ -63,6 +70,7 @@ export type RawBotDispatch = {
   workspace?: string | null
   server?: string | null
   title?: string | null
+  comment?: string | null
   state?: string | null
   startedAt?: number | null
 }
@@ -663,6 +671,632 @@ export function classifySquad(name: string | null | undefined, knownSquads?: Ite
   return 'fleet'
 }
 
+export const HQ_LAYOUT_STORAGE_KEY = 'hq.layout.v1'
+export const HQ_SNOOZE_STORAGE_KEY = 'hq.snoozed.v1'
+export const STALL_THRESHOLD_MS = 30 * 60 * 1000
+const VALID_SQUAD_COLORS = new Set<HqSquadColor>(['cyan', 'emerald', 'amber', 'magenta', 'violet', 'slate'])
+
+export type KnownBotRef = string | { id?: string | null; name: string }
+
+function normalizeKnownBotList(knownBots: KnownBotRef[]): { names: string[]; idToName: Map<string, string> } {
+  const names: string[] = []
+  const seen = new Set<string>()
+  const idToName = new Map<string, string>()
+  for (const entry of knownBots || []) {
+    const name = typeof entry === 'string' ? entry.trim() : String(entry?.name || '').trim()
+    if (!name) continue
+    if (!seen.has(name)) {
+      seen.add(name)
+      names.push(name)
+    }
+    if (typeof entry !== 'string' && entry?.id) {
+      const idStr = String(entry.id).trim()
+      if (idStr) idToName.set(idStr, name)
+    }
+  }
+  return { names, idToName }
+}
+
+export function normalizeLayoutConfig(raw: unknown, knownBots: KnownBotRef[] = []): HqLayoutConfig {
+  const { names: knownNames, idToName } = normalizeKnownBotList(knownBots)
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
+  const sfxEnabled = Boolean(obj?.sfxEnabled)
+
+  const rawSquads = Array.isArray(obj?.squads) ? obj.squads : []
+  const rawSquadIds = new Set<string>()
+  for (const s of rawSquads) {
+    if (!s || typeof s !== 'object') continue
+    const rec = s as Record<string, unknown>
+    const sid = typeof rec.id === 'string' ? rec.id.trim() : ''
+    if (sid && !sid.startsWith('bot:')) rawSquadIds.add(sid)
+  }
+
+  const resolveBotKey = (v: unknown): string | null => {
+    if (typeof v !== 'string') return null
+    const trimmed = v.trim()
+    if (!trimmed) return null
+    if (rawSquadIds.has(trimmed) || trimmed.startsWith('squad:')) return null
+    return idToName.get(trimmed) || trimmed
+  }
+
+  const seenBots = new Set<string>()
+  const squads: HqSquad[] = []
+  const squadMap = new Map<string, HqSquad>()
+
+  for (const s of rawSquads) {
+    if (!s || typeof s !== 'object') continue
+    const rec = s as Record<string, unknown>
+    const sid = typeof rec.id === 'string' ? rec.id.trim() : ''
+    if (!sid || sid.startsWith('bot:') || squadMap.has(sid)) continue
+    const rawMembers = Array.isArray(rec.botKeys) ? rec.botKeys : []
+    const botKeys: string[] = []
+    for (const m of rawMembers) {
+      const bk = resolveBotKey(m)
+      if (!bk || seenBots.has(bk)) continue
+      seenBots.add(bk)
+      botKeys.push(bk)
+    }
+    if (botKeys.length === 0) continue
+    const rawName = typeof rec.name === 'string' ? rec.name.replace(/\s+/g, ' ').trim() : ''
+    const name = (rawName || 'Squad').slice(0, 40)
+    const rawColor = typeof rec.color === 'string' ? rec.color.trim().toLowerCase() : ''
+    const color: HqSquadColor = VALID_SQUAD_COLORS.has(rawColor as HqSquadColor) ? (rawColor as HqSquadColor) : 'cyan'
+    const sq: HqSquad = {
+      id: sid,
+      name,
+      color,
+      collapsed: Boolean(rec.collapsed),
+      botKeys
+    }
+    squads.push(sq)
+    squadMap.set(sid, sq)
+  }
+
+  const items: HqRailItem[] = []
+  const placedSquads = new Set<string>()
+  const rawItems = Array.isArray(obj?.items) ? obj.items : []
+  for (const it of rawItems) {
+    if (!it || typeof it !== 'object') continue
+    const rec = it as Record<string, unknown>
+    if (rec.kind === 'squad') {
+      const sid = typeof rec.squadId === 'string' ? rec.squadId.trim() : ''
+      if (sid && squadMap.has(sid) && !placedSquads.has(sid)) {
+        placedSquads.add(sid)
+        items.push({ kind: 'squad', squadId: sid })
+      }
+    } else if (rec.kind === 'bot') {
+      const bk = resolveBotKey(rec.botKey)
+      if (bk && !seenBots.has(bk)) {
+        seenBots.add(bk)
+        items.push({ kind: 'bot', botKey: bk })
+      }
+    }
+  }
+
+  for (const sq of squads) {
+    if (!placedSquads.has(sq.id)) {
+      placedSquads.add(sq.id)
+      items.push({ kind: 'squad', squadId: sq.id })
+    }
+  }
+
+  for (const bk of knownNames) {
+    if (!seenBots.has(bk)) {
+      seenBots.add(bk)
+      items.push({ kind: 'bot', botKey: bk })
+    }
+  }
+
+  return {
+    version: 1,
+    items,
+    squads,
+    sfxEnabled
+  }
+}
+
+function inferSquadName(botA: string, botB: string, existingSquads: HqSquad[]): string {
+  const genericTokens = new Set(['the', 'my', 'orca', 'ai', 'bot', 'copilot', 'agent'])
+  const firstToken = (s: string): string => {
+    const parts = s.trim().split(/[\s/_-]+/).filter(Boolean)
+    return parts[0] || ''
+  }
+  const tA = firstToken(botA)
+  const tB = firstToken(botB)
+  const existingNames = new Set(existingSquads.map((s) => s.name.trim().toLowerCase()))
+  if (tA && tB && tA.toLowerCase() === tB.toLowerCase() && tA.length >= 2 && !genericTokens.has(tA.toLowerCase())) {
+    const cap = tA.charAt(0).toUpperCase() + tA.slice(1)
+    const candidate = `${cap} Squad`
+    if (!existingNames.has(candidate.toLowerCase())) return candidate
+    let n = 2
+    while (existingNames.has(`${candidate} ${n}`.toLowerCase())) n += 1
+    return `${candidate} ${n}`
+  }
+  let n = 1
+  while (existingNames.has(`squad ${n}`)) n += 1
+  return `Squad ${n}`
+}
+
+function detachBotFromLayout(
+  items: HqRailItem[],
+  squads: HqSquad[],
+  botKey: string
+): { items: HqRailItem[]; squads: HqSquad[] } {
+  const nextItems = items.filter((it) => !(it.kind === 'bot' && it.botKey === botKey))
+  const nextSquads: HqSquad[] = []
+  const dissolved = new Map<string, string | null>()
+  for (const sq of squads) {
+    const filtered = sq.botKeys.filter((k) => k !== botKey)
+    if (filtered.length <= 1) {
+      dissolved.set(sq.id, filtered[0] ?? null)
+    } else {
+      nextSquads.push({ ...sq, botKeys: filtered })
+    }
+  }
+  const finalItems: HqRailItem[] = []
+  for (const it of nextItems) {
+    if (it.kind === 'squad' && dissolved.has(it.squadId)) {
+      const rem = dissolved.get(it.squadId)
+      if (rem) finalItems.push({ kind: 'bot', botKey: rem })
+    } else {
+      finalItems.push(it)
+    }
+  }
+  return { items: finalItems, squads: nextSquads }
+}
+
+export function mergeBotsIntoSquad(
+  rawLayout: unknown,
+  targetBotKey: string,
+  draggedBotKey: string,
+  knownBots: KnownBotRef[] = [],
+  squadIdOverride?: string
+): HqLayoutConfig {
+  const layout = normalizeLayoutConfig(rawLayout, knownBots)
+  if (!targetBotKey || !draggedBotKey || targetBotKey === draggedBotKey) return layout
+
+  // If target is already inside a squad, add draggedBotKey to that flat squad (never nest)
+  const targetOwnerSquad = layout.squads.find((s) => s.botKeys.includes(targetBotKey))
+  if (targetOwnerSquad) {
+    return moveBotIntoSquad(layout, draggedBotKey, targetOwnerSquad.id, knownBots)
+  }
+
+  const detached = detachBotFromLayout(layout.items, layout.squads, draggedBotKey)
+  const existingIds = new Set(detached.squads.map((s) => s.id))
+  let squadId = squadIdOverride && !existingIds.has(squadIdOverride)
+    ? squadIdOverride
+    : `sq_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`
+  while (existingIds.has(squadId)) {
+    squadId = `sq_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`
+  }
+
+  const newSquad: HqSquad = {
+    id: squadId,
+    name: inferSquadName(targetBotKey, draggedBotKey, detached.squads),
+    color: 'cyan',
+    collapsed: false,
+    botKeys: [targetBotKey, draggedBotKey]
+  }
+
+  const nextItems: HqRailItem[] = []
+  let replaced = false
+  for (const it of detached.items) {
+    if (it.kind === 'bot' && it.botKey === targetBotKey) {
+      nextItems.push({ kind: 'squad', squadId })
+      replaced = true
+    } else {
+      nextItems.push(it)
+    }
+  }
+  if (!replaced) nextItems.push({ kind: 'squad', squadId })
+
+  return normalizeLayoutConfig(
+    {
+      version: 1,
+      items: nextItems,
+      squads: [...detached.squads, newSquad],
+      sfxEnabled: layout.sfxEnabled
+    },
+    knownBots
+  )
+}
+
+export function moveBotIntoSquad(
+  rawLayout: unknown,
+  botKey: string,
+  targetSquadId: string,
+  knownBots: KnownBotRef[] = [],
+  insertIndex?: number
+): HqLayoutConfig {
+  const layout = normalizeLayoutConfig(rawLayout, knownBots)
+  if (!botKey || !targetSquadId) return layout
+  const targetExists = layout.squads.some((s) => s.id === targetSquadId)
+  if (!targetExists) return layout
+
+  const currentOwner = layout.squads.find((s) => s.botKeys.includes(botKey))
+  if (currentOwner && currentOwner.id === targetSquadId && insertIndex === undefined) {
+    return layout
+  }
+
+  const detached = detachBotFromLayout(layout.items, layout.squads, botKey)
+  const nextSquads = detached.squads.map((sq) => {
+    if (sq.id !== targetSquadId) return sq
+    const nextKeys = [...sq.botKeys]
+    const idx =
+      typeof insertIndex === 'number' && Number.isFinite(insertIndex)
+        ? Math.max(0, Math.min(nextKeys.length, Math.floor(insertIndex)))
+        : nextKeys.length
+    nextKeys.splice(idx, 0, botKey)
+    return { ...sq, botKeys: nextKeys }
+  })
+
+  return normalizeLayoutConfig(
+    { version: 1, items: detached.items, squads: nextSquads, sfxEnabled: layout.sfxEnabled },
+    knownBots
+  )
+}
+
+export function reorderRailItem(
+  rawLayout: unknown,
+  source: { kind: 'bot' | 'squad'; key: string },
+  target: { kind: 'bot' | 'squad'; key: string },
+  position: 'before' | 'after',
+  knownBots: KnownBotRef[] = []
+): HqLayoutConfig {
+  const layout = normalizeLayoutConfig(rawLayout, knownBots)
+  if (!source?.key || !target?.key) return layout
+  if (source.kind === target.kind && source.key === target.key) return layout
+
+  let items = [...layout.items]
+  let squads = [...layout.squads]
+
+  if (source.kind === 'bot') {
+    const detached = detachBotFromLayout(items, squads, source.key)
+    items = detached.items
+    squads = detached.squads
+  } else {
+    items = items.filter((it) => !(it.kind === 'squad' && it.squadId === source.key))
+  }
+
+  let targetIdx = items.findIndex((it) =>
+    target.kind === 'squad'
+      ? (it.kind === 'squad' && it.squadId === target.key)
+      : (it.kind === 'bot' && it.botKey === target.key)
+  )
+  // If target bot was inside a squad that was NOT dissolved, place relative to its squad
+  if (targetIdx < 0 && target.kind === 'bot') {
+    const ownerSq = squads.find((s) => s.botKeys.includes(target.key))
+    if (ownerSq) {
+      targetIdx = items.findIndex((it) => it.kind === 'squad' && it.squadId === ownerSq.id)
+    }
+  }
+  const newItem: HqRailItem =
+    source.kind === 'squad' ? { kind: 'squad', squadId: source.key } : { kind: 'bot', botKey: source.key }
+  if (targetIdx < 0) {
+    items.push(newItem)
+  } else {
+    items.splice(position === 'after' ? targetIdx + 1 : targetIdx, 0, newItem)
+  }
+
+  return normalizeLayoutConfig({ version: 1, items, squads, sfxEnabled: layout.sfxEnabled }, knownBots)
+}
+
+export function reorderBotInSquad(
+  rawLayout: unknown,
+  squadId: string,
+  sourceBotKey: string,
+  targetBotKey: string,
+  position: 'before' | 'after',
+  knownBots: KnownBotRef[] = []
+): HqLayoutConfig {
+  const layout = normalizeLayoutConfig(rawLayout, knownBots)
+  if (!squadId || !sourceBotKey || !targetBotKey || sourceBotKey === targetBotKey) return layout
+  const sq = layout.squads.find((s) => s.id === squadId)
+  if (!sq || !sq.botKeys.includes(targetBotKey)) return layout
+
+  const detached = detachBotFromLayout(layout.items, layout.squads, sourceBotKey)
+  const targetSq = detached.squads.find((s) => s.id === squadId)
+  if (!targetSq) {
+    // Source removal dissolved target squad down to 1 bot (impossible if target !== source unless target wasn't in squad)
+    return layout
+  }
+  const keys = targetSq.botKeys.filter((k) => k !== sourceBotKey)
+  const tIdx = keys.indexOf(targetBotKey)
+  if (tIdx < 0) keys.push(sourceBotKey)
+  else keys.splice(position === 'after' ? tIdx + 1 : tIdx, 0, sourceBotKey)
+
+  const nextSquads = detached.squads.map((s) => (s.id === squadId ? { ...s, botKeys: keys } : s))
+  return normalizeLayoutConfig(
+    { version: 1, items: detached.items, squads: nextSquads, sfxEnabled: layout.sfxEnabled },
+    knownBots
+  )
+}
+
+export function ejectBotFromSquad(
+  rawLayout: unknown,
+  botKey: string,
+  knownBots: KnownBotRef[] = []
+): HqLayoutConfig {
+  const layout = normalizeLayoutConfig(rawLayout, knownBots)
+  const owner = layout.squads.find((s) => s.botKeys.includes(botKey))
+  if (!owner) return layout
+  const sqIdx = layout.items.findIndex((it) => it.kind === 'squad' && it.squadId === owner.id)
+  const detached = detachBotFromLayout(layout.items, layout.squads, botKey)
+  const nextItems = [...detached.items]
+  const insertAt = sqIdx >= 0 ? Math.min(nextItems.length, sqIdx + 1) : nextItems.length
+  nextItems.splice(insertAt, 0, { kind: 'bot', botKey })
+  return normalizeLayoutConfig(
+    { version: 1, items: nextItems, squads: detached.squads, sfxEnabled: layout.sfxEnabled },
+    knownBots
+  )
+}
+
+export function disbandSquad(
+  rawLayout: unknown,
+  squadId: string,
+  knownBots: KnownBotRef[] = []
+): HqLayoutConfig {
+  const layout = normalizeLayoutConfig(rawLayout, knownBots)
+  const target = layout.squads.find((s) => s.id === squadId)
+  if (!target) return layout
+  const nextSquads = layout.squads.filter((s) => s.id !== squadId)
+  const nextItems: HqRailItem[] = []
+  for (const it of layout.items) {
+    if (it.kind === 'squad' && it.squadId === squadId) {
+      for (const bk of target.botKeys) {
+        nextItems.push({ kind: 'bot', botKey: bk })
+      }
+    } else {
+      nextItems.push(it)
+    }
+  }
+  return normalizeLayoutConfig(
+    { version: 1, items: nextItems, squads: nextSquads, sfxEnabled: layout.sfxEnabled },
+    knownBots
+  )
+}
+
+const PROGRESS_NOISE_RE_LIST: RegExp[] = [
+  /\b\d+(?:\.\d+)?\s*%\s*(?:RO|READ[- ]?ONLY|readonly)\b/gi,
+  /\b(?:RO|READ[- ]?ONLY|readonly)\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?/gi,
+  /\d+(?:\.\d+)?\s*%\s*\u53ea\u8bfb/g,
+  /\u53ea\u8bfb\s*\d+(?:\.\d+)?\s*%/g,
+  /\b(?:CPU|RAM|MEM|MEMORY|DISK|GPU|VRAM|LOAD|TEMP|TEMPERATURE|COVERAGE|COV|PASS\s+RATE|HIT\s+RATE|UPTIME|SUCCESS\s+RATE|ERROR\s+RATE|FAILURE\s+RATE|BATTERY|UTIL(?:IZATION)?|USAGE|THRESHOLD|LIMIT|ACCURACY|CONFIDENCE|DISCOUNT|TAX|FEE)\b(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+)*(?:-?\d+(?:\.\d+)?)\s*%\)?/gi,
+  /(?:-?\d+(?:\.\d+)?)\s*%\s*(?:CPU|RAM|MEM|MEMORY|DISK|GPU|VRAM|LOAD|TEMP|TEMPERATURE|COVERAGE|COV|PASS\s+RATE|HIT\s+RATE|UPTIME|SUCCESS\s+RATE|ERROR\s+RATE|FAILURE\s+RATE|BATTERY|UTIL(?:IZATION)?|USAGE|THRESHOLD|LIMIT|ACCURACY|CONFIDENCE|DISCOUNT|TAX|FEE|PASS)\b/gi
+]
+
+function extractProgressFromText(raw: string | null | undefined, allowBareBrackets: boolean): number | null {
+  if (!raw || typeof raw !== 'string') return null
+  let cleaned = raw
+  for (const re of PROGRESS_NOISE_RE_LIST) {
+    cleaned = cleaned.replace(re, ' ')
+  }
+
+  const parseValid = (numStr: string): number | null => {
+    const val = Number(numStr)
+    if (!Number.isFinite(val) || val < 0 || val > 100) return null
+    return Math.round(val)
+  }
+
+  // 1. Unicode-escaped progress prefixes (e.g. overall progress / completed / closed)
+  const cjkPrefixMatch = cleaned.match(
+    /(?:\u6574\u4f53\u8fdb\u5ea6|\u8fdb\u5ea6|\u5b8c\u6210\u5ea6|\u5df2\u5b8c\u6210|\u5b8c\u6210|\u7ed3\u5355|\u95ed\u73af)(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+)*(?:\u7ea6|\u5927\u7ea6)?\s*(-?\d+(?:\.\d+)?)\s*%/
+  )
+  if (cjkPrefixMatch) return parseValid(cjkPrefixMatch[1])
+
+  // 2. Unicode-escaped progress suffixes (e.g. 100% done / closed)
+  const cjkSuffixMatch = cleaned.match(
+    /(?:\u5df2\s*)?(-?\d+(?:\.\d+)?)\s*%\s*(?:\u5b8c\u6210|\u7ed3\u5355|\u95ed\u73af|\u8fdb\u5ea6)/
+  )
+  if (cjkSuffixMatch) return parseValid(cjkSuffixMatch[1])
+
+  // 3. Explicit English progress prefixes (preserve negative sign on -N%)
+  const enPrefixMatch = cleaned.match(
+    /\b(?:progress|overall|complete(?:d)?|completion|done|status|stage|phase|wave|milestone|in[- ]review|about|around|approx\.?|roughly)\b(?:\s*[:=~\(\u2014]\s*|\s+-\s+|\s+)*(?:is|at|of|about|around|approx\.?|~)?\s*(-?\d+(?:\.\d+)?)\s*%/i
+  )
+  if (enPrefixMatch) return parseValid(enPrefixMatch[1])
+
+  // 4. Tilde-prefixed approx percentage (~80%)
+  const tildeMatch = cleaned.match(/~\s*(-?\d+(?:\.\d+)?)\s*%/)
+  if (tildeMatch) return parseValid(tildeMatch[1])
+
+  // 5. Percentage followed by completion word (e.g. "100% Done", "75% complete")
+  const enSuffixMatch = cleaned.match(
+    /(-?\d+(?:\.\d+)?)\s*%\s*(?:done|complete(?:d)?|finished|progress|overall|ready)\b/i
+  )
+  if (enSuffixMatch) return parseValid(enSuffixMatch[1])
+
+  // 6. Parenthesized or bracketed percentage in structured labels (worktree.comment / taskTitle / activityTitle)
+  if (allowBareBrackets) {
+    const bracketMatch = cleaned.match(/[\(\[]\s*(-?\d+(?:\.\d+)?)\s*%(?:\s+[a-zA-Z]+)?\s*[\)\]]/)
+    if (bracketMatch) return parseValid(bracketMatch[1])
+  }
+
+  return null
+}
+
+export type ProgressExtractionSources = {
+  comment?: string | null
+  lastAssistantMessage?: string | null
+  taskTitle?: string | null
+  activityTitle?: string | null
+}
+
+export function extractProgressPercentage(
+  sources: ProgressExtractionSources | string | null | undefined
+): { progressPct: number | null; progressSource: string | null } {
+  if (!sources) return { progressPct: null, progressSource: null }
+  if (typeof sources === 'string') {
+    const pct = extractProgressFromText(sources, true)
+    return { progressPct: pct, progressSource: pct !== null ? 'text' : null }
+  }
+  const candidates: Array<{ key: string; text: string | null | undefined; allowBareBrackets: boolean }> = [
+    { key: 'worktree.comment', text: sources.comment, allowBareBrackets: true },
+    { key: 'agent.lastAssistantMessage', text: sources.lastAssistantMessage, allowBareBrackets: false },
+    { key: 'agent.taskTitle', text: sources.taskTitle, allowBareBrackets: true },
+    { key: 'agent.activity', text: sources.activityTitle, allowBareBrackets: true }
+  ]
+  for (const c of candidates) {
+    const pct = extractProgressFromText(c.text, c.allowBareBrackets)
+    if (pct !== null) {
+      return { progressPct: pct, progressSource: c.key }
+    }
+  }
+  return { progressPct: null, progressSource: null }
+}
+
+export function isWorkerStalled(
+  state: WorkerNodeInfo['state'] | string | null | undefined,
+  lastActivityAt: number | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (state !== 'working') return false
+  if (typeof lastActivityAt !== 'number' || !Number.isFinite(lastActivityAt) || lastActivityAt <= 0) return false
+  return nowMs - lastActivityAt >= STALL_THRESHOLD_MS
+}
+
+function maxHostMetricSaturation(m: HostMetrics | null | undefined): { metric: string; pct: number } | null {
+  if (!m) return null
+  const checks: Array<{ metric: string; pct: number }> = [
+    { metric: 'CPU', pct: m.cpuPct },
+    { metric: 'RAM', pct: m.ramPct },
+    { metric: 'DISK', pct: m.diskPct }
+  ]
+  if (m.gpu) {
+    checks.push({ metric: 'GPU', pct: m.gpu.utilPct })
+    if (m.gpu.vramTotalMiB > 0) {
+      checks.push({ metric: 'VRAM', pct: Math.round((m.gpu.vramUsedMiB / m.gpu.vramTotalMiB) * 100) })
+    }
+  }
+  let worst: { metric: string; pct: number } | null = null
+  for (const c of checks) {
+    if (Number.isFinite(c.pct) && (!worst || c.pct > worst.pct)) worst = c
+  }
+  return worst
+}
+
+export function diffSnapshotOpsFeed(
+  prevSnap: HqSnapshot | null,
+  nextSnap: HqSnapshot,
+  existingFeed: HqOpsFeedEntry[] = [],
+  nowMs = Date.now()
+): HqOpsFeedEntry[] {
+  if (!prevSnap) {
+    return existingFeed.slice(0, 60)
+  }
+
+  const additions: HqOpsFeedEntry[] = []
+  let seq = 0
+  const mkEntry = (
+    severity: HqOpsFeedEntry['severity'],
+    category: HqOpsFeedEntry['category'],
+    message: string,
+    extra?: Partial<HqOpsFeedEntry>
+  ) => {
+    seq += 1
+    additions.push({
+      id: `ops_${nowMs}_${seq}`,
+      ts: nowMs,
+      severity,
+      category,
+      message,
+      ...extra
+    })
+  }
+
+  // 1. Worker / job transitions
+  const prevWorkers = new Map((prevSnap.workers || []).map((w) => [w.id, w]))
+  for (const w of nextSnap.workers || []) {
+    const pw = prevWorkers.get(w.id)
+    const hostLabel = w.host ? w.host.toUpperCase() : 'LOCAL'
+    const baseExtra: Partial<HqOpsFeedEntry> = {
+      host: w.host,
+      bot: w.bot,
+      workerId: w.id,
+      workspaceId: w.workspaceId,
+      dispatchId: w.dispatchId ?? null
+    }
+    if (!pw && w.state === 'working') {
+      mkEntry('info', 'job', `JOB STARTED · ${w.title} on ${hostLabel}`, baseExtra)
+    } else if (pw && pw.state !== w.state) {
+      if (w.state === 'working') {
+        mkEntry('info', 'job', `JOB STARTED · ${w.title} on ${hostLabel}`, baseExtra)
+      } else if (w.state === 'succeeded') {
+        mkEntry('ok', 'job', `JOB SUCCEEDED · ${w.title} on ${hostLabel}`, baseExtra)
+      } else if (w.state === 'failed') {
+        mkEntry('crit', 'job', `JOB FAILED · ${w.title} on ${hostLabel}`, baseExtra)
+      } else if (w.state === 'permission') {
+        mkEntry('warn', 'job', `PERMISSION NEEDED · ${w.title} on ${hostLabel}`, baseExtra)
+      } else if (w.state === 'stopped') {
+        mkEntry('warn', 'job', `JOB STOPPED · ${w.title} on ${hostLabel}`, baseExtra)
+      }
+    }
+    if (w.stalled && !pw?.stalled) {
+      mkEntry('warn', 'job', `JOB STALLED · ${w.title} on ${hostLabel} (inactive >=30m)`, baseExtra)
+    }
+  }
+
+  // 2. Bot state transitions (idle <-> working)
+  const prevBots = new Map((prevSnap.bots || []).map((b) => [b.name, b]))
+  for (const b of nextSnap.bots || []) {
+    const pb = prevBots.get(b.name)
+    if (!pb) continue
+    if (pb.state !== 'working' && b.state === 'working') {
+      mkEntry('info', 'bot', `BOT ACTIVE · ${b.name} started working`, { host: b.botHost, bot: b.name, workspaceId: b.workspaceId })
+    } else if (pb.state === 'working' && b.state !== 'working') {
+      mkEntry('ok', 'bot', `BOT IDLE · ${b.name} finished active run`, { host: b.botHost, bot: b.name, workspaceId: b.workspaceId })
+    }
+  }
+
+  // 3. Needs-you transitions
+  const prevNy = new Map((prevSnap.needsYou || []).map((ny) => [ny.id, ny]))
+  const nextNy = new Map((nextSnap.needsYou || []).map((ny) => [ny.id, ny]))
+  for (const ny of nextSnap.needsYou || []) {
+    if (!prevNy.has(ny.id)) {
+      mkEntry('warn', 'needs_you', `NEED ME · ${ny.bot}: ${ny.title}`, {
+        host: ny.host,
+        bot: ny.bot,
+        workspaceId: ny.workspaceId
+      })
+    }
+  }
+  for (const ny of prevSnap.needsYou || []) {
+    if (!nextNy.has(ny.id)) {
+      mkEntry('ok', 'needs_you', `RESOLVED · ${ny.bot}: ${ny.title}`, {
+        host: ny.host,
+        bot: ny.bot,
+        workspaceId: ny.workspaceId
+      })
+    }
+  }
+
+  // 4. Host online/offline & saturation transitions
+  const prevHosts = new Map((prevSnap.hosts || []).map((h) => [h.id, h]))
+  for (const h of nextSnap.hosts || []) {
+    const ph = prevHosts.get(h.id)
+    if (ph) {
+      if (ph.online && !h.online) {
+        mkEntry('crit', 'host', `HOST OFFLINE · ${h.label}`, { host: h.id })
+      } else if (!ph.online && h.online) {
+        mkEntry('ok', 'host', `HOST RECOVERED · ${h.label}`, { host: h.id })
+      }
+      const prevMax = maxHostMetricSaturation(ph.metrics)
+      const nextMax = maxHostMetricSaturation(h.metrics)
+      if (nextMax && nextMax.pct >= 85 && (!prevMax || prevMax.pct < 85 || (nextMax.pct >= 93 && prevMax.pct < 93))) {
+        mkEntry(
+          nextMax.pct >= 93 ? 'crit' : 'warn',
+          'host',
+          `HOST SATURATION · ${h.label} ${nextMax.metric} at ${nextMax.pct}%`,
+          { host: h.id }
+        )
+      }
+    }
+  }
+
+  if (additions.length === 0) return existingFeed.slice(0, 60)
+  return [...additions, ...existingFeed].slice(0, 60)
+}
+
 export function formatWorktreeTitle(
   displayName?: string | null,
   repo?: string | null,
@@ -931,6 +1565,7 @@ type RawPsAgent = {
   agent?: string
   agentType?: string
   prompt?: string | null
+  lastAssistantMessage?: string | null
   toolName?: string | null
   taskTitle?: string | null
   updatedAt?: number | null
@@ -943,6 +1578,7 @@ type RawWorktreePs = {
   repo?: string
   path?: string
   branch?: string
+  comment?: string | null
   bot?: string | null
   botHome?: boolean
   displayName?: string
@@ -977,6 +1613,13 @@ async function readPluginConfig(orca: OrcaWorkerApi): Promise<PluginConfig> {
   return { controlEnvironment, sshTargets, hubRelays, showLocalHost, pollIntervalSec }
 }
 
+export type CollectSnapshotOptions = {
+  rawLayout?: unknown
+  snoozedById?: Record<string, number>
+  hostOfflineSince?: Map<string, number>
+  nowMs?: number
+}
+
 export async function collectHqSnapshot(
   orca: OrcaWorkerApi,
   cli: CliRunner,
@@ -989,14 +1632,31 @@ export async function collectHqSnapshot(
   hostAliasesByNameOut?: Map<string, Set<string>>,
   directPairedHostsOut?: Set<string>,
   selfIps?: Set<string>,
-  folderWorkspaceByTitleOut?: Map<string, string>
+  folderWorkspaceByTitleOut?: Map<string, string>,
+  collectOptions?: CollectSnapshotOptions
 ): Promise<HqSnapshot> {
   const cfg = await readPluginConfig(orca)
+  const snapshotNowMs = typeof collectOptions?.nowMs === 'number' ? collectOptions.nowMs : Date.now()
+  const storageApi = (orca as unknown as { storage?: { get?: (k: string) => Promise<unknown> } }).storage
+  const rawLayoutPromise =
+    collectOptions?.rawLayout !== undefined
+      ? Promise.resolve(collectOptions.rawLayout)
+      : storageApi?.get
+        ? storageApi.get(HQ_LAYOUT_STORAGE_KEY).catch(() => null)
+        : Promise.resolve(null)
+  const rawSnoozePromise =
+    collectOptions?.snoozedById !== undefined
+      ? Promise.resolve(collectOptions.snoozedById)
+      : storageApi?.get
+        ? storageApi.get(HQ_SNOOZE_STORAGE_KEY).catch(() => null)
+        : Promise.resolve(null)
 
-  const [hostWsRes, envsRes, localBotsRes] = await Promise.all([
+  const [hostWsRes, envsRes, localBotsRes, storedRawLayout, storedRawSnooze] = await Promise.all([
     orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({ workspaces: [], truncated: false })),
     cli(['environment', 'list', '--json']),
-    cfg.controlEnvironment ? Promise.resolve(null) : cli(['bot', 'list', '--json'])
+    cfg.controlEnvironment ? Promise.resolve(null) : cli(['bot', 'list', '--json']),
+    rawLayoutPromise,
+    rawSnoozePromise
   ])
 
   const hostWorkspaces = hostWsRes?.workspaces ?? []
@@ -1745,7 +2405,7 @@ export async function collectHqSnapshot(
           cli(['bot', 'item', 'list', '--bot', b.name!, '--status', 'needs-you', '--json']).catch(() => null)
         ])
         const items = Array.isArray((res as { items?: unknown })?.items)
-          ? ((res as { items: Array<{ dispatchId?: string | null; workspace?: string | null; server?: string | null; title?: string | null; state?: string | null; startedAt?: number | null }> }).items)
+          ? ((res as { items: Array<{ dispatchId?: string | null; workspace?: string | null; server?: string | null; title?: string | null; comment?: string | null; state?: string | null; startedAt?: number | null }> }).items)
           : []
         const dispatches = items.slice(0, 20).map((it): RawBotDispatch => ({
           bot: b.name!,
@@ -1753,6 +2413,7 @@ export async function collectHqSnapshot(
           workspace: it.workspace || null,
           server: it.server || null,
           title: it.title || null,
+          comment: typeof it.comment === 'string' ? it.comment : null,
           state: it.state || null,
           startedAt: typeof it.startedAt === 'number' ? it.startedAt : null
         }))
@@ -1892,6 +2553,13 @@ export async function collectHqSnapshot(
       const squad = classifySquad(bot || `${row.displayName || ''} ${row.repo || ''} ${row.branch || ''} ${cleanLocalPath}`, knownSquads)
       const dispId = localW?.dispatchId || dispatchRec?.dispatchId || null
       if (dispId) seenLocalDispatchIds.add(dispId)
+      const wLastActivityAt = row.lastActivityAt ?? dispatchRec?.startedAt ?? null
+      const wProg = extractProgressPercentage({
+        comment: row.comment ?? dispatchRec?.comment,
+        lastAssistantMessage: bestAgent?.lastAssistantMessage,
+        taskTitle: bestAgent?.taskTitle,
+        activityTitle: bestAgent?.activity?.title
+      })
       workers.push({
         id: wtId || `${row.repo}:${row.displayName}`,
         title: formatWorktreeTitle(row.displayName, row.repo, row.branch, 'workspace'),
@@ -1915,7 +2583,10 @@ export async function collectHqSnapshot(
         liveness: localW?.liveness || null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
-        lastActivityAt: row.lastActivityAt ?? dispatchRec?.startedAt ?? null
+        lastActivityAt: wLastActivityAt,
+        progressPct: wProg.progressPct,
+        progressSource: wProg.progressSource,
+        stalled: isWorkerStalled(state, wLastActivityAt, snapshotNowMs)
       })
     }
 
@@ -1951,6 +2622,13 @@ export async function collectHqSnapshot(
         null
       const cleanLocalPath = stripOsHomePrefix(resolvedPath)
       const squad = classifySquad(bot || `${shortName} ${matchedPs?.repo || ''} ${cleanLocalPath}`, knownSquads)
+      const wLastActivityAt = matchedPs?.lastActivityAt ?? dispatchRec?.startedAt ?? null
+      const wProg = extractProgressPercentage({
+        comment: matchedPs?.comment ?? dispatchRec?.comment,
+        lastAssistantMessage: bestAgent?.lastAssistantMessage,
+        taskTitle: bestAgent?.taskTitle,
+        activityTitle: bestAgent?.activity?.title
+      })
 
       workers.push({
         id: w.dispatchId || ws || shortName,
@@ -1970,7 +2648,10 @@ export async function collectHqSnapshot(
         liveness: w.liveness || null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
-        lastActivityAt: matchedPs?.lastActivityAt ?? dispatchRec?.startedAt ?? null
+        lastActivityAt: wLastActivityAt,
+        progressPct: wProg.progressPct,
+        progressSource: wProg.progressSource,
+        stalled: isWorkerStalled(mapped, wLastActivityAt, snapshotNowMs)
       })
     }
   }
@@ -2040,6 +2721,13 @@ export async function collectHqSnapshot(
         null
       const cleanRemotePath = stripOsHomePrefix(wsPath)
       const squad = classifySquad(bot || `${shortName} ${matchedPs?.repo || ''} ${cleanRemotePath}`, knownSquads)
+      const wLastActivityAt = matchedPs?.lastActivityAt ?? dispatchRec?.startedAt ?? null
+      const wProg = extractProgressPercentage({
+        comment: matchedPs?.comment ?? dispatchRec?.comment,
+        lastAssistantMessage: bestAgent?.lastAssistantMessage,
+        taskTitle: bestAgent?.taskTitle,
+        activityTitle: bestAgent?.activity?.title
+      })
 
       workers.push({
         id: w.dispatchId || ws || shortName,
@@ -2059,7 +2747,10 @@ export async function collectHqSnapshot(
         liveness: w.liveness || null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
-        lastActivityAt: matchedPs?.lastActivityAt ?? dispatchRec?.startedAt ?? null
+        lastActivityAt: wLastActivityAt,
+        progressPct: wProg.progressPct,
+        progressSource: wProg.progressSource,
+        stalled: isWorkerStalled(mapped, wLastActivityAt, snapshotNowMs)
       })
     }
 
@@ -2091,6 +2782,13 @@ export async function collectHqSnapshot(
         null
       const cleanRpsPath = stripOsHomePrefix(rps.path)
       const squad = classifySquad(bot || `${rps.displayName || ''} ${rps.repo || ''} ${cleanRpsPath}`, knownSquads)
+      const wLastActivityAt = rps.lastActivityAt ?? dispatchRec?.startedAt ?? null
+      const wProg = extractProgressPercentage({
+        comment: rps.comment ?? dispatchRec?.comment,
+        lastAssistantMessage: bestAgent?.lastAssistantMessage,
+        taskTitle: bestAgent?.taskTitle,
+        activityTitle: bestAgent?.activity?.title
+      })
       workers.push({
         id: ws,
         title: formatWorktreeTitle(rps.displayName, rps.repo, rps.branch, 'workspace'),
@@ -2109,7 +2807,10 @@ export async function collectHqSnapshot(
         liveness: null,
         sessionTitle: pickAgentSummary(bestAgent) || dispatchRec?.title || null,
         activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
-        lastActivityAt: rps.lastActivityAt ?? dispatchRec?.startedAt ?? null
+        lastActivityAt: wLastActivityAt,
+        progressPct: wProg.progressPct,
+        progressSource: wProg.progressSource,
+        stalled: isWorkerStalled(mapped, wLastActivityAt, snapshotNowMs)
       })
     }
   }
@@ -2121,6 +2822,11 @@ export async function collectHqSnapshot(
       const host = ws.hostId || 'local'
       const dispatchRec = dispatchByWorkspace.get(ws.id) || null
       const squad = classifySquad(dispatchRec?.bot || ws.project || ws.name || ws.path, knownSquads)
+      const wLastActivityAt = ws.status?.lastActivityAt ?? null
+      const wProg = extractProgressPercentage({
+        comment: dispatchRec?.comment,
+        taskTitle: dispatchRec?.title
+      })
       workers.push({
         id: ws.id,
         title: ws.name || ws.branch || 'worktree',
@@ -2139,7 +2845,10 @@ export async function collectHqSnapshot(
         liveness: null,
         sessionTitle: dispatchRec?.title || null,
         activeToolName: null,
-        lastActivityAt: ws.status?.lastActivityAt ?? null
+        lastActivityAt: wLastActivityAt,
+        progressPct: wProg.progressPct,
+        progressSource: wProg.progressSource,
+        stalled: isWorkerStalled(mapped, wLastActivityAt, snapshotNowMs)
       })
     }
   }
@@ -2152,6 +2861,7 @@ export async function collectHqSnapshot(
 
   if (includeLocal) {
     const localHasBots = (botCountsByHost.get('local') || 0) > 0 || controlHostId === 'local'
+    if (collectOptions?.hostOfflineSince) collectOptions.hostOfflineSince.delete('local')
     hosts.push({
       id: 'local',
       label: cleanLocalHostLabel(),
@@ -2159,6 +2869,7 @@ export async function collectHqSnapshot(
       specs: formatHostSpecs(localMetrics, os.platform() === 'darwin' ? 'macOS' : 'Local'),
       endpoint: 'local',
       online: true,
+      offlineSince: null,
       isControlPlane: localHasBots,
       activeWorkers: workers.filter((w) => w.host === 'local' && w.state === 'working').length,
       totalWorkspaces: hostWorkspaces.filter((w) => !w.hostId || w.hostId === 'local').length,
@@ -2170,6 +2881,13 @@ export async function collectHqSnapshot(
     const isCtrl = envName === controlHostId || (botCountsByHost.get(envName) || 0) > 0
     const hasGpu = Boolean(metrics?.gpu)
     const hubSuffix = viaHub ? ` · VIA ${viaHub.toUpperCase()}` : ''
+    let offlineSince: number | null = null
+    if (!ok) {
+      offlineSince = collectOptions?.hostOfflineSince?.get(envName) ?? snapshotNowMs
+      collectOptions?.hostOfflineSince?.set(envName, offlineSince)
+    } else {
+      collectOptions?.hostOfflineSince?.delete(envName)
+    }
     hosts.push({
       id: envName,
       label: envName.toUpperCase(),
@@ -2181,6 +2899,7 @@ export async function collectHqSnapshot(
       specs: formatHostSpecs(metrics, viaHub ? `Relayed via ${viaHub}` : 'Paired Node'),
       endpoint: env.endpoints?.[0]?.endpoint || envName,
       online: ok,
+      offlineSince,
       isControlPlane: isCtrl,
       activeWorkers: workers.filter((w) => w.host === envName && w.state === 'working').length,
       totalWorkspaces: workers.filter((w) => w.host === envName).length,
@@ -2245,7 +2964,19 @@ export async function collectHqSnapshot(
   }
 
   // Aggregate fleet-wide Needs You items (real bot item list + permission-blocked workers), deduped & sorted newest first
-  const nowMs = Date.now()
+  const nowMs = snapshotNowMs
+  const snoozedMap =
+    storedRawSnooze && typeof storedRawSnooze === 'object' && !Array.isArray(storedRawSnooze)
+      ? (storedRawSnooze as Record<string, unknown>)
+      : {}
+  const isLocallySnoozed = (id: string, host: string, kind: string, num: number | null): boolean => {
+    const candidates = [id, `${host}:${kind}:${num ?? id}`]
+    for (const k of candidates) {
+      const until = snoozedMap[k]
+      if (typeof until === 'number' && until > nowMs) return true
+    }
+    return false
+  }
   const botMetaByNameLower = new Map<string, { name: string; workspaceId: string | null; workspacePath: string | null }>()
   for (const b of rawBots) {
     if (!b.name) continue
@@ -2257,6 +2988,7 @@ export async function collectHqSnapshot(
 
   const dedupedNeedsYou = new Map<string, NeedsYouItem>()
   const upsertNeedsYou = (item: NeedsYouItem) => {
+    if (isLocallySnoozed(item.id, item.host, item.kind, item.number)) return
     const key = `${item.host}:${item.kind}:${item.number ?? item.id}`
     const existing = dedupedNeedsYou.get(key)
     if (!existing || (item.updatedAt ?? 0) > (existing.updatedAt ?? 0)) {
@@ -2419,6 +3151,20 @@ export async function collectHqSnapshot(
           : `${topNeed.number !== null ? `#${topNeed.number} ` : ''}${topNeed.question || topNeed.title}`)
       : null
 
+    const botProgressWorker = sortedBotWorkers.find((w) => typeof w.progressPct === 'number')
+    const botProg =
+      botProgressWorker && typeof botProgressWorker.progressPct === 'number'
+        ? {
+            progressPct: botProgressWorker.progressPct,
+            progressSource: botProgressWorker.progressSource ?? null
+          }
+        : extractProgressPercentage({
+            comment: home?.comment,
+            lastAssistantMessage: bestAgent?.lastAssistantMessage,
+            taskTitle: bestAgent?.taskTitle,
+            activityTitle: bestAgent?.activity?.title
+          })
+
     return {
       id: b.id || name,
       name,
@@ -2441,14 +3187,36 @@ export async function collectHqSnapshot(
       activeToolName: bestAgent?.state === 'working' ? (bestAgent.toolName || null) : null,
       lastActivityAt: home?.lastActivityAt ?? null,
       needsYouCount: botNeeds.length,
-      needsYouSummary
+      needsYouSummary,
+      progressPct: botProg.progressPct,
+      progressSource: botProg.progressSource
     }
   })
 
   const controlHostLabel = hosts.find((h) => h.id === controlHostId)?.label || controlHostId.toUpperCase()
+  const roleOrder: Record<BotRole, number> = {
+    copilot: 0,
+    leader: 1,
+    product: 2,
+    delivery: 3,
+    qa: 4,
+    release: 5,
+    other: 6
+  }
+  const defaultOrderedBots = [...bots].sort((a, b) => {
+    if (a.squad === 'command' && b.squad !== 'command') return -1
+    if (b.squad === 'command' && a.squad !== 'command') return 1
+    const sqDiff = a.squad.localeCompare(b.squad)
+    if (sqDiff !== 0) return sqDiff
+    return (roleOrder[a.role] ?? 9) - (roleOrder[b.role] ?? 9)
+  })
+  const layout = normalizeLayoutConfig(
+    storedRawLayout,
+    defaultOrderedBots.map((b) => ({ id: b.id, name: b.name }))
+  )
 
   return {
-    generatedAt: Date.now(),
+    generatedAt: snapshotNowMs,
     controlHostId,
     controlHostLabel,
     hosts,
@@ -2456,6 +3224,7 @@ export async function collectHqSnapshot(
     workers: trimmedWorkers,
     needsYou,
     events: eventLog.slice(0, 18),
+    layout,
     summary: {
       totalBots: bots.length,
       workingBots: bots.filter((b) => b.state === 'working').length,
@@ -2545,6 +3314,11 @@ export default function activate(
   const eventLog: HqEventEntry[] = [
     { ts: Date.now(), kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }
   ]
+  let opsFeed: HqOpsFeedEntry[] = []
+  let savedLayout: HqLayoutConfig | null = null
+  let snoozedById: Record<string, number> = {}
+  const hostOfflineSince = new Map<string, number>()
+  let storageLoaded = false
   let latestSnapshot: HqSnapshot | null = null
   let refreshInflight: Promise<HqSnapshot> | null = null
   let refreshQueued = false
@@ -2553,6 +3327,43 @@ export default function activate(
   const hostAliasesByName = new Map<string, Set<string>>()
   const directPairedHosts = new Set<string>()
   const folderWorkspaceByTitle = new Map<string, string>()
+
+  const storageApi = (orca as unknown as {
+    storage?: {
+      get?: (k: string) => Promise<unknown>
+      set?: (k: string, v: unknown) => Promise<void>
+    }
+  }).storage
+
+  const ensureStorageLoaded = async () => {
+    if (storageLoaded) return
+    storageLoaded = true
+    if (!storageApi?.get) return
+    const [rawLayout, rawSnooze] = await Promise.all([
+      storageApi.get(HQ_LAYOUT_STORAGE_KEY).catch(() => null),
+      storageApi.get(HQ_SNOOZE_STORAGE_KEY).catch(() => null)
+    ])
+    if (rawLayout && typeof rawLayout === 'object' && !Array.isArray(rawLayout)) {
+      savedLayout = normalizeLayoutConfig(rawLayout, [])
+    }
+    if (rawSnooze && typeof rawSnooze === 'object' && !Array.isArray(rawSnooze)) {
+      const now = Date.now()
+      const clean: Record<string, number> = {}
+      for (const [k, v] of Object.entries(rawSnooze as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v > now) clean[k] = v
+      }
+      snoozedById = clean
+    }
+  }
+
+  const pruneSnoozes = (now = Date.now()): Record<string, number> => {
+    const clean: Record<string, number> = {}
+    for (const [k, v] of Object.entries(snoozedById)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > now) clean[k] = v
+    }
+    snoozedById = clean
+    return clean
+  }
 
   const pushLog = (kind: HqEventEntry['kind'], message: string) => {
     const now = Date.now()
@@ -2605,6 +3416,8 @@ export default function activate(
         const nextDirectPaired = new Set<string>()
         const nextFolderWorkspaceByTitle = new Map<string, string>()
 
+        await ensureStorageLoaded()
+        const activeSnoozes = pruneSnoozes()
         const snap = await collectHqSnapshot(
           orca,
           cli,
@@ -2617,7 +3430,12 @@ export default function activate(
           nextHostAliases,
           nextDirectPaired,
           selfIps,
-          nextFolderWorkspaceByTitle
+          nextFolderWorkspaceByTitle,
+          {
+            rawLayout: savedLayout,
+            snoozedById: activeSnoozes,
+            hostOfflineSince
+          }
         )
 
         // Atomic swap into live routing maps ONLY after collectHqSnapshot succeeds
@@ -2632,6 +3450,9 @@ export default function activate(
         folderWorkspaceByTitle.clear()
         for (const [k, v] of nextFolderWorkspaceByTitle.entries()) folderWorkspaceByTitle.set(k, v)
 
+        opsFeed = diffSnapshotOpsFeed(latestSnapshot, snap, opsFeed, snap.generatedAt)
+        snap.opsFeed = opsFeed
+        if (snap.layout) savedLayout = snap.layout
         latestSnapshot = snap
         if (disposed) return snap
 
@@ -2691,6 +3512,112 @@ export default function activate(
     pushLog('system', 'MANUAL RADAR SWEEP TRIGGERED')
     return refreshAndBroadcast()
   })
+
+  const emitUpdatedSnapshot = (snap: HqSnapshot) => {
+    latestSnapshot = snap
+    if (!disposed) {
+      orca.panels.post('hq.snapshot', snap)
+      broadcastSse(snap)
+    }
+    return snap
+  }
+
+  const handleSaveLayout = async (rawInput: unknown): Promise<HqSnapshot> => {
+    await ensureStorageLoaded()
+    const baseSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }))
+    const knownBots = (baseSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
+    const normalized = normalizeLayoutConfig(rawInput, knownBots)
+    savedLayout = normalized
+    if (storageApi?.set) {
+      await storageApi.set(HQ_LAYOUT_STORAGE_KEY, normalized).catch(() => {})
+    }
+    const nextSnap: HqSnapshot = {
+      ...baseSnap,
+      layout: normalized,
+      opsFeed
+    }
+    return emitUpdatedSnapshot(nextSnap)
+  }
+
+  const handleResetLayout = async (): Promise<HqSnapshot> => {
+    await ensureStorageLoaded()
+    const baseSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }))
+    const knownBots = (baseSnap.bots || []).map((b) => ({ id: b.id, name: b.name }))
+    const normalized = normalizeLayoutConfig(
+      { version: 1, items: [], squads: [], sfxEnabled: savedLayout?.sfxEnabled ?? false },
+      knownBots
+    )
+    savedLayout = normalized
+    if (storageApi?.set) {
+      await storageApi.set(HQ_LAYOUT_STORAGE_KEY, normalized).catch(() => {})
+    }
+    pushLog('system', 'RESET SQUAD RAIL LAYOUT TO DEFAULT')
+    const nextSnap: HqSnapshot = {
+      ...baseSnap,
+      layout: normalized,
+      opsFeed
+    }
+    return emitUpdatedSnapshot(nextSnap)
+  }
+
+  const handleSnoozeNeedsYou = async (input: SnoozeNeedsYouInput): Promise<SnoozeNeedsYouOutput> => {
+    await ensureStorageLoaded()
+    const now = Date.now()
+    const id = typeof input?.id === 'string' ? input.id.trim() : ''
+    const dur =
+      typeof input?.durationMs === 'number' && Number.isFinite(input.durationMs) && input.durationMs > 0
+        ? Math.min(24 * 60 * 60 * 1000, Math.max(60_000, input.durationMs))
+        : 15 * 60 * 1000
+    const until = now + dur
+    if (!id) return { snoozed: false, id: '', until: 0 }
+    pruneSnoozes(now)
+    snoozedById[id] = until
+    if (storageApi?.set) {
+      await storageApi.set(HQ_SNOOZE_STORAGE_KEY, snoozedById).catch(() => {})
+    }
+    if (!latestSnapshot) {
+      return { snoozed: true, id, until }
+    }
+    const filteredNy = (latestSnapshot.needsYou || []).filter((ny) => {
+      const altKey = `${ny.host}:${ny.kind}:${ny.number ?? ny.id}`
+      return ny.id !== id && altKey !== id
+    })
+    const nyByBot = new Map<string, NeedsYouItem[]>()
+    for (const ny of filteredNy) {
+      const k = ny.bot.toLowerCase()
+      const list = nyByBot.get(k) || []
+      list.push(ny)
+      nyByBot.set(k, list)
+    }
+    const nextBots = (latestSnapshot.bots || []).map((b) => {
+      const botNeeds = nyByBot.get(b.name.toLowerCase()) || []
+      const topNeed = botNeeds[0] || null
+      return {
+        ...b,
+        needsYouCount: botNeeds.length,
+        needsYouSummary: topNeed
+          ? (topNeed.kind === 'permission'
+              ? `[PERM] ${topNeed.question || topNeed.title}`
+              : `${topNeed.number !== null ? `#${topNeed.number} ` : ''}${topNeed.question || topNeed.title}`)
+          : null
+      }
+    })
+    const nextSnap: HqSnapshot = {
+      ...latestSnapshot,
+      needsYou: filteredNy,
+      bots: nextBots,
+      summary: {
+        ...latestSnapshot.summary,
+        needsYouCount: filteredNy.length
+      }
+    }
+    emitUpdatedSnapshot(nextSnap)
+    return { snoozed: true, id, until, snapshot: nextSnap }
+  }
+
+  orca.panels.handle('hq.saveLayout', handleSaveLayout)
+  orca.panels.handle('hq.resetLayout', handleResetLayout)
+  orca.panels.handle('hq.snoozeNeedsYou', handleSnoozeNeedsYou)
 
   orca.panels.handle('hq.openWorkspace', async ({ workspaceId }) => {
     if (!workspaceId) return { opened: false }
@@ -3119,7 +4046,9 @@ export default function activate(
       terminalTail,
       terminalStatus,
       botChats,
-      cliHint
+      cliHint,
+      progressPct: snapWorker?.progressPct ?? snapBot?.progressPct ?? null,
+      progressSource: snapWorker?.progressSource ?? snapBot?.progressSource ?? null
     }
   }
 
@@ -3464,6 +4393,48 @@ export default function activate(
             .catch(() => {
               res.writeHead(500, { 'Content-Type': 'application/json' })
               res.end('{"error":"refresh_failed"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/layout' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async (body) => {
+              const out = await handleSaveLayout(body)
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"error":"bad_layout"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/layout/reset' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async () => {
+              const out = await handleResetLayout()
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"error":"reset_failed"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/snooze-needs-you' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async (body) => {
+              const out = await handleSnoozeNeedsYou((body || {}) as SnoozeNeedsYouInput)
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"snoozed":false,"error":"bad_request"}')
             })
           return
         }
