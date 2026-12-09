@@ -43,12 +43,18 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 - **Engine Mix Chart**: Real-time segmented distribution bar & icon counters across all Bots and Workers (with exact sub-model tags like `AGY·4-NEON`).
 - **Fullscreen Wallboard (`⛶ FULLSCREEN`)**: Launches a dedicated loopback-only (`127.0.0.1` + random 128-bit per-session token) live SSE command wall scaled to `100vw × 100vh` for secondary monitors or TVs.
 - **One-Click 1080p Showcase Video Export (`● REC 1080P`)**: Records a smooth, zero-stutter 8-second `1920×1080 @ 30fps` cinema capture of your live v0.6.5+ fleet layout directly to `~/Downloads` using an offscreen `staticCanvas` layer, `dt`-driven `requestAnimationFrame` pacing, and zero `shadowBlur`.
+- **Multi-Modal UI Zoom (`0.50×–2.00×`)**: Zoom cleanly via Tactical Bar controls (`−` / `100%` / `+`), `Ctrl/Cmd + Mouse Wheel`, native trackpad pinch (`ctrlKey + wheel`), or keyboard shortcuts (`+`/`=`, `-`, `0` and `Ctrl/Cmd + +/-/0`) with full `#meshCanvas` conduit alignment across both `FIT SCREEN` and `SCROLL 1:1`.
 - **Remote Console Mode (Zero Overhead on Your Control Host)**: Install Cyber HQ Radar on a separate monitoring laptop to watch a remote Mac mini / Linux cluster over paired Orca environments + SSH or Hub Relay without adding UI rendering load to your Bot host.
 
 ---
 
 ## Release Highlights
 
+- **v0.6.7 — Multi-Modal UI Zoom (Mouse, Keyboard & Trackpad)**:
+  - Added unified `userZoom` (`0.50`–`2.00`, step `0.10`, persisted in `localStorage` under `hqRadarUserZoom`) driven by `--hq-user-zoom` on `.hud` while keeping `● REC 1080P` (`exportCinemaVideo()`) unaffected at `1920×1080`.
+  - **Mouse & Trackpad Controls**: Added compact Tactical Bar `.zoom-ctrl` buttons (`#zoomOutBtn` `−`, `#zoomResetBtn` `100%` pill highlighted when `!== 1`, `#zoomInBtn` `+`) alongside `Ctrl/Cmd + Mouse Wheel` (discrete `±0.10` steps) and smooth trackpad pinch (`ctrlKey + wheel`), while preserving unmodified scroll inside bays and lists.
+  - **Keyboard Shortcuts**: Added bare (`+`/`=`/`NumpadAdd`, `-`/`NumpadSubtract`, `0`/`Numpad0`) and `Ctrl/Cmd`-modified zoom shortcuts with input/modal guards so typing `+`, `-`, or `0` inside `#hqSearchInput` or inputs never triggers bare zoom.
+  - **Layout & `#meshCanvas` Alignment**: Zooming out (`<= 1.0`) scales `.hud` height cleanly (`calc((100vh - 10px) / var(--hq-user-zoom, 1))`) to fill 100% of the viewport with zero dead margins; zooming in (`> 1.0`) activates `body.user-zoomed-in` to unlock page scroll and genuinely enlarge cards/text without `applyCockpitFitScale()` canceling the zoom; updated `resizeCanvas()` and `rebuildLayoutCache()` (`ctx.setTransform(dpr * userZoom, ...)` + `1 / userZoom` bounding-rect math) so radar centering, canvas crispness, and conduit endpoints stay pixel-aligned across `0.50×–2.00×`.
 - **v0.6.6 — 1080p Video Export Layout Parity (`v0.6.5+`) & Zero-Stutter Cinema Pipeline**:
   - Synced `● REC 1080P` (`exportCinemaVideo()`) 1:1 with the live `v0.6.5+` dashboard layout and active UI state (`activeTacFilter`, `focusedSquadId`, `searchQuery`, `FIT SCREEN` / `SCROLL 1:1`, `MATRIX ON/OFF`, `LIVE JOBS | OPS FEED | ALERT DESK`, and `expandedDoneHosts`):
     - **Topbar, Tactical Bar & Alerts**: Renders `DEFCON ALERT` / `ACTIVE OPS` / `NOMINAL` readiness, `FLEET %` rollup, Tactical filter & density pills, `ENGINE MIX`, and `ACTION REQUIRED` alert strip.

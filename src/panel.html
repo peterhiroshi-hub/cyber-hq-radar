@@ -75,8 +75,9 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    min-height: calc(100vh - 10px);
+    min-height: calc((100vh - 10px) / var(--hq-user-zoom, 1));
     overflow-x: clip;
+    zoom: var(--hq-user-zoom, 1);
   }
 
   .box {
@@ -260,7 +261,7 @@
     font-size: 11px;
   }
   body.wall-mode .hud {
-    min-height: calc(100vh - 12px);
+    min-height: calc((100vh - 12px) / var(--hq-user-zoom, 1));
     gap: 5px;
   }
   body.wall-mode .topbar { padding: 5px 10px; gap: 8px; }
@@ -1776,6 +1777,49 @@
     background: rgba(0, 255, 136, 0.14);
     box-shadow: 0 0 10px rgba(0, 255, 136, 0.18);
   }
+  .zoom-ctrl {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid rgba(0, 240, 255, 0.28);
+    border-radius: 4px;
+    background: rgba(9, 18, 37, 0.88);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .zoom-btn {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    padding: 2px 5px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+    line-height: 1.25;
+    transition: color 0.14s ease, background 0.14s ease;
+  }
+  .zoom-btn:hover:not(:disabled) {
+    color: var(--text);
+    background: rgba(0, 240, 255, 0.12);
+  }
+  .zoom-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .zoom-btn.zoom-reset {
+    min-width: 34px;
+    text-align: center;
+    border-left: 1px solid rgba(120, 144, 178, 0.22);
+    border-right: 1px solid rgba(120, 144, 178, 0.22);
+    font-size: 8px;
+  }
+  .zoom-btn.zoom-reset.on {
+    color: var(--cyan);
+    background: rgba(0, 240, 255, 0.14);
+    box-shadow: inset 0 0 8px rgba(0, 240, 255, 0.18);
+  }
 
   /* Left-Rail Toolbar & iPhone SpringBoard Flat Squads */
   .rail-tools {
@@ -2305,9 +2349,9 @@
   body.density-compact .host-standby-compact .gauge-sub { font-size: 7px; padding: 0; }
 
   @media (min-width: 960px) {
-    body.density-compact { height: 100vh; overflow-y: hidden; }
-    body.density-compact .hud { height: calc(100vh - 10px); min-height: 0; overflow: hidden; }
-    body.wall-mode.density-compact .hud { height: calc(100vh - 12px); }
+    body.density-compact:not(.user-zoomed-in) { height: 100vh; overflow-y: hidden; }
+    body.density-compact:not(.user-zoomed-in) .hud { height: calc((100vh - 10px) / var(--hq-user-zoom, 1)); min-height: 0; overflow: hidden; }
+    body.wall-mode.density-compact:not(.user-zoomed-in) .hud { height: calc((100vh - 12px) / var(--hq-user-zoom, 1)); }
     body.density-compact .topbar,
     body.density-compact .tactical-bar,
     body.density-compact .inspector,
@@ -2371,7 +2415,7 @@
       top: 8px;
       height: 100%;
       min-height: 280px;
-      max-height: calc(100vh - 16px);
+      max-height: calc((100vh - 16px) / var(--hq-user-zoom, 1));
       align-self: start;
     }
     body:not(.density-compact) .brain-bay,
@@ -2388,6 +2432,25 @@
       max-height: none;
       overflow: visible;
     }
+  }
+
+  html.user-zoomed-in,
+  body.user-zoomed-in {
+    max-width: none;
+    overflow: auto;
+  }
+  body.user-zoomed-in {
+    height: auto;
+    min-height: 100vh;
+  }
+  body.user-zoomed-in .hud {
+    height: auto;
+    min-height: calc(100vh - 10px);
+    min-width: min-content;
+    overflow: visible;
+  }
+  body.wall-mode.user-zoomed-in .hud {
+    min-height: calc(100vh - 12px);
   }
 
   @media (min-width: 960px) and (max-width: 1439px) {
@@ -2516,6 +2579,11 @@
       <div class="tac-search-wrap">
         <input type="text" class="tac-search" id="hqSearchInput" placeholder="Filter bots, squads, jobs, hosts (/)" aria-label="Filter command center" />
         <button type="button" class="tac-clear" id="hqSearchClear" title="Clear search (Esc)">×</button>
+      </div>
+      <div class="zoom-ctrl" role="group" aria-label="UI Zoom">
+        <button type="button" class="zoom-btn" id="zoomOutBtn" title="Zoom Out (- or Ctrl/Cmd+Wheel)" aria-label="Zoom Out">−</button>
+        <button type="button" class="zoom-btn zoom-reset" id="zoomResetBtn" title="Reset Zoom to 100% (0 or Ctrl/Cmd+0)">100%</button>
+        <button type="button" class="zoom-btn" id="zoomInBtn" title="Zoom In (+ or Ctrl/Cmd+Wheel)" aria-label="Zoom In">+</button>
       </div>
       <button type="button" class="density-btn on" id="densityToggleBtn" title="Auto-fit entire fleet on screen (0 scroll) vs 1:1 Unified Scroll (D)">FIT SCREEN</button>
       <button type="button" class="sfx-btn matrix-btn on" id="matrixToggleBtn" title="Toggle Matrix Digital Rain backdrop (M)">MATRIX ON</button>
@@ -2711,7 +2779,7 @@
   const MATRIX_GLYPHS = Array.from({ length: 45 }, (_, i) => String.fromCharCode(0xff71 + i)).join('') + '0123456789ABCDEF\u25c8\u25c7\u25ca\u2318';
   const MATRIX_COL_STEP = 20;
   const MATRIX_CELL_H = 12;
-  const MATRIX_POOL_SIZE = 136;
+  const MATRIX_POOL_SIZE = 200;
   const matrixStreams = Array.from({ length: MATRIX_POOL_SIZE }, (_, idx) => {
     const h1 = Math.sin((idx + 1) * 12.9898) * 43758.5453;
     const h2 = Math.sin((idx + 1) * 78.233) * 19341.123;
@@ -2734,6 +2802,25 @@
   try {
     densityCompact = window.localStorage?.getItem('hqRadarDensityMode') !== 'full';
   } catch {}
+  const USER_ZOOM_MIN = 0.50;
+  const USER_ZOOM_MAX = 2.00;
+  const USER_ZOOM_STEP = 0.10;
+  function clampUserZoom(v) {
+    const num = Number(v);
+    if (!Number.isFinite(num)) return 1;
+    const clamped = Math.max(USER_ZOOM_MIN, Math.min(USER_ZOOM_MAX, num));
+    return Math.round(clamped * 100) / 100;
+  }
+  let userZoom = 1;
+  try {
+    const savedZoom = window.localStorage?.getItem('hqRadarUserZoom');
+    if (savedZoom !== null && savedZoom !== '') {
+      userZoom = clampUserZoom(savedZoom);
+    }
+  } catch {}
+  function getUserZoom() {
+    return userZoom > 0 ? userZoom : 1;
+  }
   const expandedDoneHosts = new Set();
   const reducedMotionQuery = typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -2756,6 +2843,10 @@
   const alertDeskView = document.getElementById('alertDeskView');
   const hqSearchInput = document.getElementById('hqSearchInput');
   const hqSearchClear = document.getElementById('hqSearchClear');
+  const hudEl = document.querySelector('.hud');
+  const zoomOutBtn = document.getElementById('zoomOutBtn');
+  const zoomResetBtn = document.getElementById('zoomResetBtn');
+  const zoomInBtn = document.getElementById('zoomInBtn');
   const densityToggleBtn = document.getElementById('densityToggleBtn');
   const matrixToggleBtn = document.getElementById('matrixToggleBtn');
   const sfxToggleBtn = document.getElementById('sfxToggleBtn');
@@ -4295,7 +4386,7 @@
 
   function updateInspectorForFocus(f) {
     if (!f) {
-      inspectorText.innerHTML = '<b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Scroll · [R] Scan · [M] Matrix';
+      inspectorText.innerHTML = '<b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Scroll · [+/- /0] Zoom · [R] Scan · [M] Matrix';
       return;
     }
     const lockTag = pinned ? ' <span style="color:var(--emerald)">[PINNED · CLICK BLANK TO CLEAR]</span>' : '';
@@ -4910,7 +5001,7 @@
   document.addEventListener('click', async (ev) => {
     const target = ev.target;
     if (isColorPickerOpen()) {
-      if (target && target.closest && target.closest('#sqColorPopover, [data-sq-action="color"], #scanBtn, #sfxToggleBtn, #sfxBtn, #matrixToggleBtn, #densityToggleBtn')) return;
+      if (target && target.closest && target.closest('#sqColorPopover, [data-sq-action="color"], #scanBtn, #sfxToggleBtn, #sfxBtn, #matrixToggleBtn, #densityToggleBtn, .zoom-ctrl, #zoomOutBtn, #zoomResetBtn, #zoomInBtn')) return;
       closeSquadColorPopover();
       return;
     }
@@ -5101,6 +5192,90 @@
     }
   }
   applyDensityMode(densityCompact, false);
+  let zoomLayoutRaf = 0;
+  function syncUserZoomState(nextZoom) {
+    userZoom = clampUserZoom(nextZoom);
+    const zoomStr = String(userZoom);
+    document.documentElement.style.setProperty('--hq-user-zoom', zoomStr);
+    if (hudEl) hudEl.style.setProperty('--hq-user-zoom', zoomStr);
+    const zoomedIn = userZoom > 1.001;
+    document.documentElement.classList.toggle('user-zoomed-in', zoomedIn);
+    document.body.classList.toggle('user-zoomed-in', zoomedIn);
+    const pct = Math.round(userZoom * 100);
+    if (zoomResetBtn) {
+      zoomResetBtn.textContent = pct + '%';
+      zoomResetBtn.classList.toggle('on', Math.abs(userZoom - 1) > 0.005);
+    }
+    if (zoomOutBtn) zoomOutBtn.disabled = userZoom <= USER_ZOOM_MIN + 0.001;
+    if (zoomInBtn) zoomInBtn.disabled = userZoom >= USER_ZOOM_MAX - 0.001;
+    return pct;
+  }
+  function applyUserZoom(nextZoom, announce) {
+    const pct = syncUserZoomState(nextZoom);
+    try {
+      window.localStorage?.setItem('hqRadarUserZoom', userZoom.toFixed(2));
+    } catch {}
+    if (announce) {
+      showToast('ZOOM ' + pct + '%');
+    }
+    fitCache.delete(brainScale);
+    fitCache.delete(computeScale);
+    if (typeof applyCockpitFitScale === 'function' && typeof resizeCanvas === 'function') {
+      applyCockpitFitScale(true);
+      resizeCanvas();
+      if (zoomLayoutRaf) cancelAnimationFrame(zoomLayoutRaf);
+      zoomLayoutRaf = requestAnimationFrame(() => {
+        zoomLayoutRaf = 0;
+        fitCache.delete(brainScale);
+        fitCache.delete(computeScale);
+        applyCockpitFitScale(true);
+        resizeCanvas();
+        if (typeof isColorPickerOpen === 'function' && isColorPickerOpen() && colorPickerSquadId) {
+          const anchor = brainBay?.querySelector('[data-squad-id="' + CSS.escape(colorPickerSquadId) + '"] [data-sq-action="color"]');
+          if (anchor) positionSquadColorPopover(anchor);
+        }
+      });
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.applyUserZoom = applyUserZoom;
+  }
+  syncUserZoomState(userZoom);
+  if (zoomOutBtn) {
+    zoomOutBtn.addEventListener('click', () => {
+      applyUserZoom(userZoom - USER_ZOOM_STEP, true);
+    });
+  }
+  if (zoomResetBtn) {
+    zoomResetBtn.addEventListener('click', () => {
+      applyUserZoom(1, true);
+    });
+  }
+  if (zoomInBtn) {
+    zoomInBtn.addEventListener('click', () => {
+      applyUserZoom(userZoom + USER_ZOOM_STEP, true);
+    });
+  }
+  let wheelZoomAccum = 0;
+  window.addEventListener('wheel', (ev) => {
+    if ((!ev.ctrlKey && !ev.metaKey) || ev.altKey) return;
+    ev.preventDefault();
+    let dy = Number(ev.deltaY) || 0;
+    if (ev.deltaMode === 1) dy *= 33;
+    else if (ev.deltaMode === 2) dy *= 300;
+    if (dy === 0) return;
+    if (Math.abs(dy) >= 40) {
+      wheelZoomAccum = 0;
+      applyUserZoom(userZoom - Math.sign(dy) * USER_ZOOM_STEP, true);
+      return;
+    }
+    wheelZoomAccum += -dy * 0.004;
+    if (Math.abs(wheelZoomAccum) >= 0.01) {
+      const step = Math.trunc(wheelZoomAccum * 100) / 100;
+      wheelZoomAccum -= step;
+      if (step !== 0) applyUserZoom(userZoom + step, true);
+    }
+  }, { passive: false });
   if (densityToggleBtn) {
     densityToggleBtn.addEventListener('click', () => {
       applyDensityMode(!densityCompact, true);
@@ -5847,6 +6022,15 @@
     flushPendingSnapshot();
   });
 
+  function parseZoomKeyAction(ev, allowUnderscore) {
+    const key = ev.key;
+    const code = ev.code;
+    if (key === '+' || key === '=' || code === 'NumpadAdd') return 1;
+    if (key === '-' || code === 'NumpadSubtract' || (allowUnderscore && key === '_')) return -1;
+    if (key === '0' || code === 'Numpad0') return 0;
+    return null;
+  }
+
   document.addEventListener('keydown', (ev) => {
     const tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(ev.target && ev.target.isContentEditable);
@@ -5869,12 +6053,30 @@
       return;
     }
 
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.defaultPrevented) {
+      const isEditableTarget = Boolean(ev.target && ev.target.isContentEditable);
+      const zoomAct = !isEditableTarget ? parseZoomKeyAction(ev, true) : null;
+      if (zoomAct !== null) {
+        ev.preventDefault();
+        if (zoomAct === 0) applyUserZoom(1, true);
+        else applyUserZoom(userZoom + zoomAct * USER_ZOOM_STEP, true);
+        return;
+      }
+    }
+
     if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (isColorPickerOpen() || isSquadModalOpen() || isInspectorOpen()) return;
     if (ev.key === '/') {
       ev.preventDefault();
       if (hqSearchInput) hqSearchInput.focus();
     } else {
+      const bareZoomAct = parseZoomKeyAction(ev, false);
+      if (bareZoomAct !== null) {
+        ev.preventDefault();
+        if (bareZoomAct === 0) applyUserZoom(1, true);
+        else applyUserZoom(userZoom + bareZoomAct * USER_ZOOM_STEP, true);
+        return;
+      }
       const k = String(ev.key || '').toLowerCase();
       if (k === '1') {
         switchCmdTab('jobs');
@@ -5910,52 +6112,57 @@
   });
 
   // ZERO-REFLOW CACHED GEOMETRY + ZERO-SHADOWBLUR 60FPS RENDER ENGINE
-  function relPos(el, stageRect) {
+  function relPos(el, stageRect, z) {
     const r = el.getBoundingClientRect();
     if (r.width <= 0 && r.height <= 0) return null;
+    const invZ = 1 / (z || 1);
     return {
-      x: r.left - stageRect.left + r.width / 2,
-      y: r.top - stageRect.top + r.height / 2
+      x: (r.left - stageRect.left + r.width / 2) * invZ,
+      y: (r.top - stageRect.top + r.height / 2) * invZ
     };
   }
 
   function rebuildLayoutCache() {
+    const z = getUserZoom();
+    const invZ = 1 / z;
     const stageRect = deckStage.getBoundingClientRect();
-    const w = stageRect.width || 450;
-    const h = stageRect.height || 520;
+    const w = deckStage.clientWidth || (stageRect.width ? stageRect.width * invZ : 450);
+    const h = deckStage.clientHeight || (stageRect.height ? stageRect.height * invZ : 520);
     const laneEl = deckStage.querySelector('.mesh-lane');
     const lr = laneEl ? laneEl.getBoundingClientRect() : null;
     const laneBox = lr ? {
-      left: lr.left - stageRect.left,
-      top: lr.top - stageRect.top,
-      width: lr.width,
-      height: lr.height,
-      bottom: lr.bottom - stageRect.top
+      left: (lr.left - stageRect.left) * invZ,
+      top: (lr.top - stageRect.top) * invZ,
+      width: lr.width * invZ,
+      height: lr.height * invZ,
+      bottom: (lr.bottom - stageRect.top) * invZ
     } : null;
     const br = brainBay.getBoundingClientRect();
     const brainBox = br.width > 0 ? {
-      sx: br.left - stageRect.left + 2.5,
-      syTop: br.top - stageRect.top + 36,
-      syBot: br.bottom - stageRect.top - 10
+      sx: (br.left - stageRect.left) * invZ + 2.5,
+      syTop: (br.top - stageRect.top) * invZ + 36,
+      syBot: (br.bottom - stageRect.top) * invZ - 10
     } : null;
     const brainRect = br.width > 0 && br.height > 0 ? {
-      top: br.top - stageRect.top,
-      bottom: br.bottom - stageRect.top
+      top: (br.top - stageRect.top) * invZ,
+      bottom: (br.bottom - stageRect.top) * invZ
     } : null;
     const cr = computeBay ? computeBay.getBoundingClientRect() : null;
     const computeRect = cr && cr.width > 0 && cr.height > 0 ? {
-      top: cr.top - stageRect.top,
-      bottom: cr.bottom - stageRect.top
+      top: (cr.top - stageRect.top) * invZ,
+      bottom: (cr.bottom - stageRect.top) * invZ
     } : null;
     const deckGridEl = document.getElementById('deckGrid');
     const dgr = deckGridEl ? deckGridEl.getBoundingClientRect() : null;
     const clipRect = dgr && dgr.height > 0 ? {
-      top: Math.max(0, dgr.top - stageRect.top),
-      bottom: Math.min(h, dgr.bottom - stageRect.top)
+      top: Math.max(0, (dgr.top - stageRect.top) * invZ),
+      bottom: Math.min(h, (dgr.bottom - stageRect.top) * invZ)
     } : { top: 0, bottom: h };
 
-    const visTop = laneBox ? Math.max(laneBox.top, -stageRect.top + 8) : 8;
-    const visBot = laneBox ? Math.min(laneBox.bottom, -stageRect.top + (window.innerHeight || h) - 8) : (h - 8);
+    const vpTopLocal = (-stageRect.top + 8) * invZ;
+    const vpBotLocal = (-stageRect.top + (window.innerHeight || (h * z)) - 8) * invZ;
+    const visTop = laneBox ? Math.max(laneBox.top, vpTopLocal) : 8;
+    const visBot = laneBox ? Math.min(laneBox.bottom, vpBotLocal) : (h - 8);
     const cx = laneBox ? (laneBox.left + laneBox.width / 2) : w * 0.44;
     const cy = (laneBox && visBot > visTop + 120)
       ? ((visTop + visBot) / 2)
@@ -5968,7 +6175,7 @@
       const er = el.getBoundingClientRect();
       if (er.width <= 0 && er.height <= 0) return;
       const port = el.querySelector('.port-out');
-      const pos = port ? relPos(port, stageRect) : null;
+      const pos = port ? relPos(port, stageRect, z) : null;
       if (pos) botPorts.set(el.getAttribute('data-bot-name'), pos);
     });
     // Route conduits of bots inside collapsed squads cleanly to their visible collapsed squad card port (never 0,0)
@@ -5978,7 +6185,7 @@
         const sr = sqEl.getBoundingClientRect();
         if (sr.width <= 0 && sr.height <= 0) return;
         const port = sqEl.querySelector('.port-out');
-        const pos = port ? relPos(port, stageRect) : null;
+        const pos = port ? relPos(port, stageRect, z) : null;
         if (!pos) return;
         const sqId = sqEl.getAttribute('data-squad-id');
         const sq = layout.squads.find((s) => s.id === sqId);
@@ -5993,7 +6200,7 @@
       const hr = el.getBoundingClientRect();
       if (hr.width <= 0 && hr.height <= 0) return;
       const port = el.querySelector('.host-port-in');
-      const pos = port ? relPos(port, stageRect) : null;
+      const pos = port ? relPos(port, stageRect, z) : null;
       if (pos) hostPorts.set(el.getAttribute('data-host-pod'), pos);
     });
     const workerPorts = new Map();
@@ -6001,7 +6208,7 @@
       const wr = el.getBoundingClientRect();
       if (wr.width <= 0 && wr.height <= 0) return;
       const port = el.querySelector('.w-port-in');
-      const pos = port ? relPos(port, stageRect) : null;
+      const pos = port ? relPos(port, stageRect, z) : null;
       if (pos) workerPorts.set(el.getAttribute('data-worker-id'), pos);
     });
 
@@ -6012,6 +6219,11 @@
         cy: cachedLayout.cy,
         maxR: cachedLayout.maxR,
         visBot: cachedLayout.visBot,
+        userZoom: getUserZoom(),
+        canvasWidth: canvas.width,
+        canvasHeight: canvas.height,
+        stageLocalWidth: deckStage.clientWidth,
+        stageLocalHeight: deckStage.clientHeight,
         brainScale: lastBrainScale,
         computeScale: lastComputeScale,
         brainScrollable: Boolean(brainBay && brainBay.scrollHeight > brainBay.clientHeight + 1),
@@ -6134,14 +6346,15 @@
     const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
     const availH = Math.max(40, bayEl.clientHeight - padY - 2);
     const offsetW = bayEl.offsetWidth || 0;
+    const userZ = getUserZoom();
     const prev = fitCache.get(scaleEl);
-    if (!force && prev && Math.abs(prev.availH - availH) < 0.5 && Math.abs(prev.offsetW - offsetW) < 1 && prev.enabled === enabled) {
+    if (!force && prev && Math.abs(prev.availH - availH) < 0.5 && Math.abs(prev.offsetW - offsetW) < 1 && prev.enabled === enabled && prev.userZ === userZ) {
       return prev.scale;
     }
     if (scaleEl.style.zoom !== '') scaleEl.style.zoom = '';
     const naturalH = Math.max(
       scaleEl.scrollHeight || 0,
-      Math.ceil(scaleEl.getBoundingClientRect().height || 0)
+      Math.ceil((scaleEl.getBoundingClientRect().height || 0) / userZ)
     );
     let nextScale = naturalH <= availH + 0.5
       ? 1
@@ -6153,7 +6366,7 @@
     // Refine against Blink CSS zoom subpixel font/border rounding so scrollHeight <= clientHeight whenever >= FIT_MIN_SCALE
     for (let pass = 0; pass < 2 && nextScale > FIT_MIN_SCALE && nextScale < 1; pass++) {
       const actualH = Math.max(
-        Math.ceil(scaleEl.getBoundingClientRect().height || 0),
+        Math.ceil((scaleEl.getBoundingClientRect().height || 0) / userZ),
         (bayEl.scrollHeight || 0) - padY
       );
       if (actualH <= availH && bayEl.scrollHeight <= bayEl.clientHeight) break;
@@ -6169,7 +6382,7 @@
     if (bayEl.scrollHeight <= bayEl.clientHeight + 1) {
       bayEl.scrollTop = 0;
     }
-    fitCache.set(scaleEl, { availH, offsetW, enabled, naturalH, scale: nextScale });
+    fitCache.set(scaleEl, { availH, offsetW, enabled, userZ, naturalH, scale: nextScale });
     return nextScale;
   }
 
@@ -6186,11 +6399,16 @@
 
   function resizeCanvas() {
     applyCockpitFitScale(false);
+    const z = getUserZoom();
     const rect = deckStage.getBoundingClientRect();
+    const localW = deckStage.clientWidth || Math.max(320, (rect.width || 450) / z);
+    const localH = deckStage.clientHeight || Math.max(420, (rect.height || 520) / z);
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    canvas.width = Math.max(320, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(420, Math.floor(rect.height * dpr));
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.width = Math.max(320, Math.ceil(localW * z * dpr));
+    canvas.height = Math.max(420, Math.ceil(localH * z * dpr));
+    const scaleX = canvas.width / Math.max(1, localW);
+    const scaleY = canvas.height / Math.max(1, localH);
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     rebuildLayoutCache();
     if (!isStackedLayout() && typeof startLoop === 'function') startLoop();
   }
@@ -6265,7 +6483,8 @@
 
     // 0. True Matrix Phosphor Digital Rain Engine (zero shadowBlur, spatial zoning)
     if (matrixRainEnabled && !document.body.classList.contains('matrix-off')) {
-      const colCount = Math.min(MATRIX_POOL_SIZE, Math.max(1, Math.floor(w / MATRIX_COL_STEP)));
+      const colStep = Math.max(MATRIX_COL_STEP, w / MATRIX_POOL_SIZE);
+      const colCount = Math.min(MATRIX_POOL_SIZE, Math.max(1, Math.floor(w / colStep)));
       const maxRows = Math.ceil(h / MATRIX_CELL_H) + 2;
       const speedMult = activeWorkersCount > 0 ? 1.25 : 1.0;
       const tickBucket = Math.floor(wavePhase * 0.85);
@@ -6281,7 +6500,7 @@
             s.headRow = -2 - (col % 6);
           }
         }
-        const x = 10 + col * MATRIX_COL_STEP;
+        const x = 10 + col * colStep;
         const inCorridor = Boolean(laneBox && x >= laneBox.left + 4 && x <= laneBox.left + laneBox.width - 4);
         const headInt = Math.floor(s.headRow);
         for (let step = 0; step <= s.trailLen; step++) {

@@ -8527,3 +8527,399 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
     await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/Cmd+Wheel, trackpad pinch, bare/Ctrl/Meta keys, input guards) and #meshCanvas alignment at 0.8x & 1.3x', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.6.7 UI zoom CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const zoomSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'HUB-CTRL',
+    summary: { totalBots: 3, workingBots: 2, onlineHosts: 2, activeWorkers: 2, recentWorkers: 0, needsYouCount: 0 },
+    hosts: [
+      {
+        id: 'local', label: 'HUB-CTRL', role: 'CONTROL PLANE', specs: '10C · 32GB · Linux',
+        endpoint: 'ws://100.64.0.1:6768', online: true, offlineSince: null, isControlPlane: true,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 24, ramPct: 48, ramUsedGb: 15.4, ramTotalGb: 32, diskPct: 52, diskFreeGb: 240, load1: 1.4, cores: 10, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'gpu-1', label: 'GPU-BOX', role: 'GPU COMPUTE NODE', specs: '32C · 128GB · Linux',
+        endpoint: 'ws://100.64.0.10:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: {
+          cpuPct: 44, ramPct: 62, ramUsedGb: 79.4, ramTotalGb: 128, diskPct: 41, diskFreeGb: 900, load1: 4.2, cores: 32, osName: 'Linux',
+          gpu: { name: 'RTX 4090', utilPct: 78, tempC: 67, powerW: 315, vramUsedMiB: 16384, vramTotalMiB: 24576 }
+        }
+      }
+    ],
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'antigravity', state: 'working', chatsCount: 3, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 1, activeSessionTitle: 'Coordinate v0.6.7 zoom',
+        activeToolName: 'edit_file', lastActivityAt: now - 1000, needsYouCount: 0, needsYouSummary: null, progressPct: 64
+      },
+      {
+        id: 'b2', name: 'Alpha Delivery', shortName: 'AlphaDel', role: 'delivery', squad: 'alpha',
+        botHost: 'local', primaryHost: 'gpu-1', secondaryHost: null, targetHosts: ['local', 'gpu-1'],
+        agent: 'codex', state: 'working', chatsCount: 5, workspaceId: 'ws-b2',
+        workspacePath: '/bots/alpha', activeDispatchCount: 1, activeSessionTitle: 'Train vision encoder',
+        activeToolName: 'run_command', lastActivityAt: now - 2000, needsYouCount: 0, needsYouSummary: null, progressPct: 52
+      },
+      {
+        id: 'b3', name: 'Beta Scout', shortName: 'BetaScout', role: 'qa', squad: 'alpha',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'claude', state: 'idle', chatsCount: 1, workspaceId: 'ws-b3',
+        workspacePath: '/bots/beta', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 8000, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [
+      {
+        id: 'w1', title: 'feat-v067-ui-zoom', branch: 'feat/v067', bot: 'Orion Copilot', host: 'local',
+        agent: 'antigravity', state: 'working', sessionTitle: 'Implement multi-modal zoom',
+        activeToolName: 'edit_file', workspaceId: 'ws-w1', workspacePath: '/ws/w1', lastActivityAt: now - 500,
+        stalled: false, progressPct: 70
+      },
+      {
+        id: 'w2', title: 'gpu-train-batch', branch: 'feat/gpu', bot: 'Alpha Delivery', host: 'gpu-1',
+        agent: 'codex', state: 'working', sessionTitle: 'Running CUDA pipeline',
+        activeToolName: 'run_command', workspaceId: 'ws-w2', workspacePath: '/ws/w2', lastActivityAt: now - 700,
+        stalled: false, progressPct: 82
+      }
+    ],
+    needsYou: [],
+    events: [{ ts: now - 500, message: 'Orion Copilot dispatched feat-v067-ui-zoom on HUB-CTRL' }],
+    opsFeed: [{ id: 'op1', ts: now - 500, severity: 'ok', message: 'GPU-BOX online · RTX 4090 ready', host: 'gpu-1' }],
+    layout: {
+      version: 1,
+      sfxEnabled: false,
+      squads: [
+        { id: 'sq-alpha', name: 'ALPHA SQUAD', color: 'cyan', collapsed: false, botKeys: ['Alpha Delivery', 'Beta Scout'] }
+      ],
+      items: [
+        { kind: 'bot', botKey: 'Orion Copilot' },
+        { kind: 'squad', squadId: 'sq-alpha' }
+      ]
+    }
+  }
+
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(zoomSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v067-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
+        const origErr = console.error;
+        console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.orca = {
+          plugin: {
+            on() {},
+            async request(name) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 2) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 150))
+
+    // 1. Mouse buttons (#zoomInBtn, #zoomOutBtn, #zoomResetBtn) + .tac-right alignment
+    const btnEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const readState = () => ({
+          cssVar: getComputedStyle(document.documentElement).getPropertyValue('--hq-user-zoom').trim(),
+          resetLabel: document.getElementById('zoomResetBtn')?.textContent?.trim(),
+          resetOn: Boolean(document.getElementById('zoomResetBtn')?.classList.contains('on')),
+          ls: window.localStorage.getItem('hqRadarUserZoom'),
+          zoomedInCls: document.body.classList.contains('user-zoomed-in')
+        });
+        const baseCardH = document.querySelector('.bot-node')?.getBoundingClientRect().height || 0;
+        const tacBtns = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+        const tacTops = tacBtns.map((r) => Math.round(r.top));
+        const tacSingleRow = Math.max(...tacTops) - Math.min(...tacTops) <= 4;
+
+        document.getElementById('zoomInBtn').click();
+        const afterIn = readState();
+        document.getElementById('zoomInBtn').click();
+        const afterIn2 = readState();
+        const cardH120 = document.querySelector('.bot-node')?.getBoundingClientRect().height || 0;
+        document.getElementById('zoomOutBtn').click();
+        const afterOut = readState();
+        document.getElementById('zoomResetBtn').click();
+        const afterReset = readState();
+        return { baseCardH, cardH120, tacSingleRow, afterIn, afterIn2, afterOut, afterReset };
+      })()`
+    })
+    const be = (btnEval.result as { value: any }).value
+    assert.equal(be.tacSingleRow, true, '.tac-right controls must stay aligned on a single desktop row')
+    assert.equal(be.afterIn.cssVar, '1.1')
+    assert.equal(be.afterIn.resetLabel, '110%')
+    assert.equal(be.afterIn.resetOn, true)
+    assert.equal(be.afterIn.zoomedInCls, true)
+    assert.equal(Number(be.afterIn.ls), 1.1)
+    assert.equal(be.afterIn2.resetLabel, '120%')
+    assert.ok(be.cardH120 > be.baseCardH * 1.15, `Zooming in to 120% must genuinely enlarge card height (${be.baseCardH} -> ${be.cardH120})`)
+    assert.equal(be.afterOut.resetLabel, '110%')
+    assert.equal(be.afterReset.cssVar, '1')
+    assert.equal(be.afterReset.resetLabel, '100%')
+    assert.equal(be.afterReset.resetOn, false)
+    assert.equal(be.afterReset.zoomedInCls, false)
+    assert.equal(Number(be.afterReset.ls), 1)
+
+    // 2. WheelEvent (Ctrl+Wheel zoom in/out, trackpad pinch, unmodified wheel ignored)
+    const wheelEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+        const afterUnmodified = document.getElementById('zoomResetBtn')?.textContent?.trim();
+
+        window.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -120, bubbles: true, cancelable: true }));
+        const afterCtrlWheelIn = document.getElementById('zoomResetBtn')?.textContent?.trim();
+
+        window.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -10, bubbles: true, cancelable: true }));
+        const afterPinchIn = document.getElementById('zoomResetBtn')?.textContent?.trim();
+
+        window.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: 120, bubbles: true, cancelable: true }));
+        const afterCtrlWheelOut = document.getElementById('zoomResetBtn')?.textContent?.trim();
+
+        window.applyUserZoom(1, false);
+        return { afterUnmodified, afterCtrlWheelIn, afterPinchIn, afterCtrlWheelOut };
+      })()`
+    })
+    const we = (wheelEval.result as { value: any }).value
+    assert.equal(we.afterUnmodified, '100%', 'Unmodified wheel must NOT change userZoom')
+    assert.equal(we.afterCtrlWheelIn, '110%', 'Ctrl+Wheel deltaY=-120 must zoom in to 110%')
+    assert.equal(we.afterPinchIn, '114%', 'Smooth trackpad pinch (ctrlKey, deltaY=-10) must zoom in smoothly')
+    assert.equal(we.afterCtrlWheelOut, '104%', 'Ctrl+Wheel deltaY=120 must zoom out by 10%')
+
+    // 3. Keyboard bare (=, +, -, 0) + Ctrl/Meta (+, -, 0) + #hqSearchInput guard
+    const keyEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '=', bubbles: true, cancelable: true }));
+        const bareEq = document.getElementById('zoomResetBtn')?.textContent?.trim();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '+', shiftKey: true, bubbles: true, cancelable: true }));
+        const barePlus = document.getElementById('zoomResetBtn')?.textContent?.trim();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true, cancelable: true }));
+        const bareMinus = document.getElementById('zoomResetBtn')?.textContent?.trim();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true, cancelable: true }));
+        const bareZero = document.getElementById('zoomResetBtn')?.textContent?.trim();
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '=', ctrlKey: true, bubbles: true, cancelable: true }));
+        const ctrlEq = document.getElementById('zoomResetBtn')?.textContent?.trim();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '-', metaKey: true, bubbles: true, cancelable: true }));
+        const metaMinus = document.getElementById('zoomResetBtn')?.textContent?.trim();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '=', metaKey: true, bubbles: true, cancelable: true }));
+        const metaEq = document.getElementById('zoomResetBtn')?.textContent?.trim();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '0', ctrlKey: true, bubbles: true, cancelable: true }));
+        const ctrlZero = document.getElementById('zoomResetBtn')?.textContent?.trim();
+
+        const searchEl = document.getElementById('hqSearchInput');
+        searchEl.focus();
+        searchEl.dispatchEvent(new KeyboardEvent('keydown', { key: '=', bubbles: true, cancelable: true }));
+        searchEl.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true, cancelable: true }));
+        searchEl.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true, cancelable: true }));
+        searchEl.dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true, cancelable: true }));
+        const afterInputKeys = document.getElementById('zoomResetBtn')?.textContent?.trim();
+        searchEl.blur();
+
+        return { bareEq, barePlus, bareMinus, bareZero, ctrlEq, metaMinus, metaEq, ctrlZero, afterInputKeys };
+      })()`
+    })
+    const ke = (keyEval.result as { value: any }).value
+    assert.equal(ke.bareEq, '110%')
+    assert.equal(ke.barePlus, '120%')
+    assert.equal(ke.bareMinus, '110%')
+    assert.equal(ke.bareZero, '100%')
+    assert.equal(ke.ctrlEq, '110%')
+    assert.equal(ke.metaMinus, '100%')
+    assert.equal(ke.metaEq, '110%')
+    assert.equal(ke.ctrlZero, '100%')
+    assert.equal(ke.afterInputKeys, '100%', 'Typing +, =, -, 0 inside #hqSearchInput must NOT trigger bare zoom')
+
+    // 4. Verify #meshCanvas alignment & layout metrics at userZoom = 0.8 and 1.3 in FIT SCREEN & SCROLL 1:1
+    const inspectZoomAlignmentExpr = (zoomVal: number, compact: boolean) => `(() => {
+      const isCompact = document.body.classList.contains('density-compact');
+      if (isCompact !== ${compact}) {
+        document.getElementById('densityToggleBtn').click();
+      }
+      window.applyUserZoom(${zoomVal}, false);
+      const z = ${zoomVal};
+      const stage = document.getElementById('deckStage');
+      const canvas = document.getElementById('meshCanvas');
+      const hud = document.querySelector('.hud');
+      const sr = stage.getBoundingClientRect();
+      const hr = hud.getBoundingClientRect();
+      const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+      const botPort = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .port-out');
+      const hostPort = document.querySelector('.host-pod[data-host-pod="local"] .host-port-in');
+      const workerPort = document.querySelector('.worker-slot[data-worker-id="w1"] .w-port-in');
+      const bpr = botPort ? botPort.getBoundingClientRect() : null;
+      const hpr = hostPort ? hostPort.getBoundingClientRect() : null;
+      const wpr = workerPort ? workerPort.getBoundingClientRect() : null;
+      const expectedBotPort = bpr ? { x: (bpr.left - sr.left + bpr.width / 2) / z, y: (bpr.top - sr.top + bpr.height / 2) / z } : null;
+      const expectedHostPort = hpr ? { x: (hpr.left - sr.left + hpr.width / 2) / z, y: (hpr.top - sr.top + hpr.height / 2) / z } : null;
+      const expectedWorkerPort = wpr ? { x: (wpr.left - sr.left + wpr.width / 2) / z, y: (wpr.top - sr.top + wpr.height / 2) / z } : null;
+      const botConduit = m?.conduits?.find((c) => c.uid === 'bot::Orion Copilot::local') || null;
+      const wkConduit = m?.conduits?.find((c) => c.uid === 'wk::w1') || null;
+      return {
+        z,
+        compact: document.body.classList.contains('density-compact'),
+        userZoomedIn: document.body.classList.contains('user-zoomed-in'),
+        hudRectHeight: hr.height,
+        localW: stage.clientWidth,
+        localH: stage.clientHeight,
+        canvasW: canvas.width,
+        canvasH: canvas.height,
+        brainScale: m?.brainScale ?? null,
+        computeScale: m?.computeScale ?? null,
+        conduitCount: m?.conduitCount ?? 0,
+        expectedBotPort,
+        expectedHostPort,
+        expectedWorkerPort,
+        botConduitSrc: botConduit?.src ?? null,
+        botConduitDst: botConduit?.dst ?? null,
+        wkConduitSrc: wkConduit?.src ?? null,
+        wkConduitDst: wkConduit?.dst ?? null,
+        docSH: document.documentElement.scrollHeight,
+        cardH: document.querySelector('.bot-node')?.getBoundingClientRect().height || 0,
+        pageErrors: window.__pageErrors || [],
+        consoleErrors: window.__consoleErrors || []
+      };
+    })()`
+
+    for (const [z, compact] of [[0.8, true], [1.3, true], [0.8, false], [1.3, false]] as Array<[number, boolean]>) {
+      await cdp('Runtime.evaluate', { returnByValue: true, expression: inspectZoomAlignmentExpr(z, compact) })
+      await new Promise((r) => setTimeout(r, 60))
+      const resEval = await cdp('Runtime.evaluate', { returnByValue: true, expression: inspectZoomAlignmentExpr(z, compact) })
+      const m = (resEval.result as { value: any }).value
+      assert.equal(m.compact, compact)
+      assert.equal(m.userZoomedIn, z > 1.001)
+      assert.ok(m.conduitCount > 0, `zoom=${z} compact=${compact} must have conduits > 0`)
+      assert.ok(m.canvasW >= Math.floor(m.localW * z), `canvasW=${m.canvasW} must stay crisp (>= ${m.localW * z}) at zoom=${z}`)
+      assert.ok(m.canvasH >= Math.floor(m.localH * z), `canvasH=${m.canvasH} must stay crisp (>= ${m.localH * z}) at zoom=${z}`)
+      assert.ok(m.botConduitSrc && m.expectedBotPort, 'Bot conduit and expected port must exist')
+      assert.ok(m.botConduitDst && m.expectedHostPort, 'Host conduit and expected port must exist')
+      assert.ok(m.wkConduitDst && m.expectedWorkerPort, 'Worker conduit and expected port must exist')
+      assert.ok(m.botConduitSrc.x > 10 && m.botConduitDst.x > m.botConduitSrc.x, 'Zero (0,0) collapse allowed')
+      assert.ok(Math.abs(m.botConduitSrc.x - m.expectedBotPort.x) <= 2.5, `bot src.x drift at zoom=${z} compact=${compact}: ${m.botConduitSrc.x} vs ${m.expectedBotPort.x}`)
+      assert.ok(Math.abs(m.botConduitSrc.y - m.expectedBotPort.y) <= 2.5, `bot src.y drift at zoom=${z} compact=${compact}: ${m.botConduitSrc.y} vs ${m.expectedBotPort.y}`)
+      assert.ok(Math.abs(m.botConduitDst.x - m.expectedHostPort.x) <= 2.5, `host dst.x drift at zoom=${z} compact=${compact}: ${m.botConduitDst.x} vs ${m.expectedHostPort.x}`)
+      assert.ok(Math.abs(m.botConduitDst.y - m.expectedHostPort.y) <= 2.5, `host dst.y drift at zoom=${z} compact=${compact}: ${m.botConduitDst.y} vs ${m.expectedHostPort.y}`)
+      assert.ok(Math.abs(m.wkConduitDst.x - m.expectedWorkerPort.x) <= 2.5, `worker dst.x drift at zoom=${z} compact=${compact}: ${m.wkConduitDst.x} vs ${m.expectedWorkerPort.x}`)
+      assert.ok(Math.abs(m.wkConduitDst.y - m.expectedWorkerPort.y) <= 2.5, `worker dst.y drift at zoom=${z} compact=${compact}: ${m.wkConduitDst.y} vs ${m.expectedWorkerPort.y}`)
+      if (compact && z === 0.8) {
+        assert.ok(m.hudRectHeight >= 1068, `FIT SCREEN at 0.8x must fill 100% viewport height (got ${m.hudRectHeight})`)
+      }
+      if (z === 1.3) {
+        assert.equal(m.brainScale, 1, 'FIT SCREEN at 1.3x must NOT shrink brainScale to cancel zoom')
+        assert.equal(m.computeScale, 1, 'FIT SCREEN at 1.3x must NOT shrink computeScale to cancel zoom')
+        assert.ok(m.docSH > 1080, `1.3x zoom must unlock vertical scroll (scrollHeight=${m.docSH})`)
+      }
+      assert.deepEqual(m.pageErrors, [], `Zero pageErrors expected at zoom=${z} compact=${compact}`)
+      assert.deepEqual(m.consoleErrors, [], `Zero consoleErrors expected at zoom=${z} compact=${compact}`)
+    }
+
+    // 5. Verify .tac-right alignment at 960px (single row) and 760px (clean wrap, no overflow)
+    await cdp('Runtime.evaluate', { returnByValue: true, expression: `window.applyUserZoom(1, false)` })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 960, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const tac960 = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const rects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+        const tops = rects.map((r) => Math.round(r.top));
+        return {
+          singleRow: Math.max(...tops) - Math.min(...tops) <= 4,
+          rightEdge: Math.max(...rects.map((r) => r.right)),
+          innerW: window.innerWidth
+        };
+      })()`
+    })).result as { value: { singleRow: boolean; rightEdge: number; innerW: number } }).value
+    assert.equal(tac960.singleRow, true, '960px desktop .tac-right with .zoom-ctrl must stay on a single row')
+    assert.ok(tac960.rightEdge <= tac960.innerW + 1, `960px .tac-right must not clip right edge (${tac960.rightEdge} > ${tac960.innerW})`)
+
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 760, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const tac760 = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const rects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+        return {
+          rightEdge: Math.max(...rects.map((r) => r.right)),
+          innerW: window.innerWidth,
+          scrollW: document.documentElement.scrollWidth
+        };
+      })()`
+    })).result as { value: { rightEdge: number; innerW: number; scrollW: number } }).value
+    assert.ok(tac760.rightEdge <= tac760.innerW + 1, `760px narrow .tac-right must wrap cleanly inside viewport (${tac760.rightEdge} > ${tac760.innerW})`)
+    assert.ok(tac760.scrollW <= tac760.innerW + 1, `760px must have zero horizontal overflow (${tac760.scrollW} > ${tac760.innerW})`)
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
