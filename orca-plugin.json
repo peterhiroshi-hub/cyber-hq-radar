@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "cyber-hq-radar",
   "name": "Cyber HQ Radar",
-  "version": "0.6.7",
-  "description": "All-in-one Cyberpunk x Matrix fleet command dashboard for Orca: strict 1-column zero-occlusion host/worker layout, multi-modal UI zoom (0.50x-2.00x via HUD controls, Ctrl/Cmd+Wheel, trackpad pinch & keyboard shortcuts), instant [D] FIT SCREEN / SCROLL 1:1, smart worker signal folding, scroll-aware conduits, Matrix phosphor digital rain, [1/2/3/N/D/M] hotkeys, flat Squad drag-and-drop, DEFCON Readiness HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host gauges, wallboard, and zero-stutter 1080p cinema video export.",
+  "version": "0.6.8",
+  "description": "All-in-one Cyberpunk x Matrix x Gundam/EVA MAGI Central Command OS dashboard for Orca: toggleable [H] MAGI Consensus Triad, AT-Field hexagonal radar, NERV Pattern Amber hazard chevrons, target-lock reticles, Synchro oscilloscope, one-click [F] AUTO adaptive screen resolution (65%-180%), strict 1-column zero-occlusion layout, multi-modal UI zoom (0.50x-2.00x), [D] FIT SCREEN / SCROLL 1:1, smart worker folding, Matrix digital rain, flat Squad drag-and-drop, DEFCON Readiness HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host gauges, wallboard, and zero-stutter 1080p cinema video export.",
   "author": {
     "name": "peterhiroshi-hub",
     "url": "https://github.com/peterhiroshi-hub"

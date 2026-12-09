@@ -9049,3 +9049,475 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
     await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telemetry, Pattern Amber alerts, [F] AUTO adaptive screen resolution & 0-occlusion FIT SCREEN', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.6.8 MAGI OS CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  assert.ok(/exportCinemaVideo[\s\S]*drawMagiTriadHud/.test(panelHtml), 'exportCinemaVideo must call drawMagiTriadHud')
+  assert.ok(/exportCinemaVideo[\s\S]*drawMechaRadarOverlay/.test(panelHtml), 'exportCinemaVideo must call drawMechaRadarOverlay')
+  assert.ok(/exportCinemaVideo[\s\S]*drawEvaSynchroOscilloscope/.test(panelHtml), 'exportCinemaVideo must call drawEvaSynchroOscilloscope')
+
+  const now = Date.now()
+  const magiSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'HUB-CTRL',
+    summary: { totalBots: 3, workingBots: 2, onlineHosts: 4, activeWorkers: 4, recentWorkers: 0, needsYouCount: 1 },
+    hosts: [
+      {
+        id: 'local', label: 'HUB-CTRL', role: 'CONTROL PLANE', specs: '10C · 32GB · Linux',
+        endpoint: 'ws://100.64.0.1:6768', online: true, offlineSince: null, isControlPlane: true,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 24, ramPct: 48, ramUsedGb: 15.4, ramTotalGb: 32, diskPct: 52, diskFreeGb: 240, load1: 1.4, cores: 10, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'gpu-1', label: 'GPU-BOX', role: 'GPU COMPUTE NODE', specs: '32C · 128GB · Linux',
+        endpoint: 'ws://100.64.0.10:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: {
+          cpuPct: 44, ramPct: 62, ramUsedGb: 79.4, ramTotalGb: 128, diskPct: 41, diskFreeGb: 900, load1: 4.2, cores: 32, osName: 'Linux',
+          gpu: { name: 'RTX 4090', utilPct: 78, tempC: 67, powerW: 315, vramUsedMiB: 16384, vramTotalMiB: 24576 }
+        }
+      },
+      {
+        id: 'node-beta', label: 'NODE-BETA', role: 'BUILD WORKER', specs: '16C · 64GB · Linux',
+        endpoint: 'ws://100.64.0.11:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 36, ramPct: 51, ramUsedGb: 32.6, ramTotalGb: 64, diskPct: 44, diskFreeGb: 512, load1: 2.1, cores: 16, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'node-gamma', label: 'NODE-GAMMA', role: 'QA RUNNER', specs: '16C · 64GB · Linux',
+        endpoint: 'ws://100.64.0.12:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 29, ramPct: 45, ramUsedGb: 28.8, ramTotalGb: 64, diskPct: 38, diskFreeGb: 480, load1: 1.5, cores: 16, osName: 'Linux', gpu: null }
+      }
+    ],
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'antigravity', state: 'working', chatsCount: 3, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 1, activeSessionTitle: 'Approve v0.6.8 MAGI OS release',
+        activeToolName: 'edit_file', lastActivityAt: now - 1000, needsYouCount: 1, needsYouSummary: 'Approve v0.6.8 MAGI OS deploy?', progressPct: 68
+      },
+      {
+        id: 'b2', name: 'Alpha Delivery', shortName: 'AlphaDel', role: 'delivery', squad: 'alpha',
+        botHost: 'local', primaryHost: 'gpu-1', secondaryHost: null, targetHosts: ['local', 'gpu-1'],
+        agent: 'codex', state: 'working', chatsCount: 5, workspaceId: 'ws-b2',
+        workspacePath: '/bots/alpha', activeDispatchCount: 1, activeSessionTitle: 'Train vision encoder',
+        activeToolName: 'run_command', lastActivityAt: now - 2000, needsYouCount: 0, needsYouSummary: null, progressPct: 54
+      },
+      {
+        id: 'b3', name: 'Beta Scout', shortName: 'BetaScout', role: 'qa', squad: 'alpha',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'claude', state: 'idle', chatsCount: 1, workspaceId: 'ws-b3',
+        workspacePath: '/bots/beta', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 8000, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [
+      {
+        id: 'w1', title: 'feat-v068-magi-os', branch: 'feat/v068', bot: 'Orion Copilot', host: 'local',
+        agent: 'antigravity', state: 'working', sessionTitle: 'Render MAGI consensus triad',
+        activeToolName: 'edit_file', workspaceId: 'ws-w1', workspacePath: '/ws/w1', lastActivityAt: now - 500,
+        stalled: false, progressPct: 75
+      },
+      {
+        id: 'w2', title: 'gpu-train-batch', branch: 'feat/gpu', bot: 'Alpha Delivery', host: 'gpu-1',
+        agent: 'codex', state: 'working', sessionTitle: 'Running CUDA pipeline',
+        activeToolName: 'run_command', workspaceId: 'ws-w2', workspacePath: '/ws/w2', lastActivityAt: now - 700,
+        stalled: false, progressPct: 82
+      },
+      {
+        id: 'w3', title: 'build-pipeline', branch: 'feat/build', bot: 'Alpha Delivery', host: 'node-beta',
+        agent: 'codex', state: 'working', sessionTitle: 'Compile plugin assets',
+        activeToolName: 'run_command', workspaceId: 'ws-w3', workspacePath: '/ws/w3', lastActivityAt: now - 900,
+        stalled: false, progressPct: 55
+      },
+      {
+        id: 'w4', title: 'qa-e2e-suite', branch: 'feat/qa', bot: 'Beta Scout', host: 'node-gamma',
+        agent: 'claude', state: 'working', sessionTitle: 'Verify CDP regression suite',
+        activeToolName: 'run_command', workspaceId: 'ws-w4', workspacePath: '/ws/w4', lastActivityAt: now - 1100,
+        stalled: false, progressPct: 40
+      }
+    ],
+    needsYou: [
+      {
+        uid: 'ny-1', number: 68, kind: 'item', bot: 'Orion Copilot', botId: 'b1', host: 'local',
+        workspaceId: 'ws-b1', workspacePath: '/bots/orion', title: 'v0.6.8 MAGI Gate',
+        question: 'Approve v0.6.8 MAGI OS deploy?', updatedAt: now - 1000
+      }
+    ],
+    events: [{ ts: now - 500, message: 'Orion Copilot activated MAGI-03 Command OS on HUB-CTRL' }],
+    opsFeed: [{ id: 'op1', ts: now - 500, severity: 'warn', message: 'PATTERN AMBER · 1 NEED ME awaiting Orion Copilot', host: 'local' }],
+    layout: {
+      version: 1,
+      sfxEnabled: false,
+      squads: [
+        { id: 'sq-alpha', name: 'ALPHA SQUAD', color: 'cyan', collapsed: false, botKeys: ['Alpha Delivery', 'Beta Scout'] }
+      ],
+      items: [
+        { kind: 'bot', botKey: 'Orion Copilot' },
+        { kind: 'squad', squadId: 'sq-alpha' }
+      ]
+    }
+  }
+
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(magiSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v068-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
+        const origErr = console.error;
+        console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.orca = {
+          plugin: {
+            on() {},
+            async request(name) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 4) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 180))
+
+    // 1. Default MAGI ON state, Pattern Amber classes, NERV chevron CSS, magiTriad telemetry, and 1920x1080 FIT SCREEN zero-occlusion
+    const magiInitEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        const btn = document.getElementById('hudOsToggleBtn');
+        const autoBtn = document.getElementById('zoomAutoBtn');
+        const nyBar = document.getElementById('needsYouBar');
+        const topbar = document.querySelector('.topbar');
+        const nyBeforeBg = nyBar ? getComputedStyle(nyBar, '::before').backgroundImage : '';
+        const topAfterBg = topbar ? getComputedStyle(topbar, '::after').backgroundImage : '';
+        const hosts = Array.from(document.querySelectorAll('.host-pod')).map((el) => el.getBoundingClientRect());
+        const workers = Array.from(document.querySelectorAll('.worker-slot')).map((el) => el.getBoundingClientRect());
+        const host1Col = hosts.every((r, idx) => idx === 0 || r.top >= hosts[idx - 1].bottom - 1);
+        const workers1Col = workers.every((r, idx) => idx === 0 || r.top >= workers[idx - 1].bottom - 1);
+        const canvas = document.getElementById('meshCanvas');
+        const cr = canvas.getBoundingClientRect();
+        const botPort = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .port-out');
+        const hostPort = document.querySelector('.host-pod[data-host-pod="local"] .host-port-in');
+        const bpr = botPort ? botPort.getBoundingClientRect() : null;
+        const hpr = hostPort ? hostPort.getBoundingClientRect() : null;
+        const botC = m?.conduits?.find((c) => c.uid === 'bot::Orion Copilot::local') || null;
+        const portDriftX = (bpr && botC) ? Math.abs(botC.src.x - (bpr.left - cr.left + bpr.width / 2)) : 999;
+        const hostDriftX = (hpr && botC) ? Math.abs(botC.dst.x - (hpr.left - cr.left + hpr.width / 2)) : 999;
+        return {
+          btnText: btn?.textContent?.trim(),
+          hudOsOn: document.body.classList.contains('hud-os-on'),
+          patternAmber: document.body.classList.contains('hq-pattern-amber'),
+          nyBeforeBg,
+          topAfterBg,
+          fitResActive: m?.fitResActive,
+          userZoom: m?.userZoom,
+          hudOsEnabled: m?.hudOsEnabled,
+          magiTriad: m?.magiTriad,
+          brainScrollable: m?.brainScrollable,
+          computeScrollable: m?.computeScrollable,
+          docSH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+          host1Col,
+          workers1Col,
+          conduitCount: m?.conduitCount ?? 0,
+          clampedCount: m?.clampedCount ?? 0,
+          portDriftX,
+          hostDriftX,
+          autoBtnPresent: Boolean(autoBtn)
+        };
+      })()`
+    })
+    const mi = (magiInitEval.result as { value: any }).value
+    assert.equal(mi.btnText, 'MAGI ON')
+    assert.equal(mi.hudOsOn, true)
+    assert.equal(mi.hudOsEnabled, true)
+    assert.equal(mi.fitResActive, false)
+    assert.equal(mi.userZoom, 1)
+    assert.equal(mi.autoBtnPresent, true)
+    assert.equal(mi.patternAmber, true)
+    assert.ok(mi.nyBeforeBg.includes('repeating-linear-gradient'), `Expected NERV hazard chevron on .needs-you-bar::before, got ${mi.nyBeforeBg}`)
+    assert.ok(mi.topAfterBg.includes('repeating-linear-gradient'), `Expected NERV hazard chevron on .topbar::after, got ${mi.topAfterBg}`)
+    assert.equal(mi.magiTriad?.melchior, 'OK')
+    assert.equal(mi.magiTriad?.balthasar, 'EXEC')
+    assert.equal(mi.magiTriad?.casper, 'HOLD')
+    assert.equal(mi.magiTriad?.alertLevel, 'PATTERN_AMBER')
+    assert.ok(mi.magiTriad?.syncRatio > 38 && mi.magiTriad?.syncRatio <= 99.8, `Expected valid syncRatio, got ${mi.magiTriad?.syncRatio}`)
+    assert.equal(mi.brainScrollable, false)
+    assert.equal(mi.computeScrollable, false)
+    assert.ok(mi.docSH <= mi.innerH + 1)
+    assert.equal(mi.host1Col, true)
+    assert.equal(mi.workers1Col, true)
+    assert.ok(mi.conduitCount > 0)
+    assert.equal(mi.clampedCount, 0)
+    assert.ok(mi.portDriftX <= 1.5, `Bot port drift ${mi.portDriftX} > 1.5px`)
+    assert.ok(mi.hostDriftX <= 1.5, `Host port drift ${mi.hostDriftX} > 1.5px`)
+
+    // 2. Toggle [H] hotkey -> MAGI OFF -> verify real #meshCanvas pixel diff > 0 -> toggle [H] back to MAGI ON
+    const toggleEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const canvas = document.getElementById('meshCanvas');
+        const c2d = canvas.getContext('2d');
+        const m = window.__hqLayoutMetrics();
+        const rx = Math.max(0, Math.floor((m.cx - 80) * (canvas.width / document.getElementById('deckStage').clientWidth)));
+        const ry = Math.max(0, Math.floor((m.cy - 180) * (canvas.height / document.getElementById('deckStage').clientHeight)));
+        const rw = Math.min(180, canvas.width - rx);
+        const rh = Math.min(360, canvas.height - ry);
+        const pxOn = c2d.getImageData(rx, ry, rw, rh).data;
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }));
+        const offState = {
+          btnText: document.getElementById('hudOsToggleBtn')?.textContent?.trim(),
+          hudOsOff: document.body.classList.contains('hud-os-off'),
+          hudOsEnabled: window.__hqLayoutMetrics()?.hudOsEnabled,
+          ls: window.localStorage.getItem('hqRadarHudOs')
+        };
+        const pxOff = c2d.getImageData(rx, ry, rw, rh).data;
+        let diffPixels = 0;
+        for (let i = 0; i < pxOn.length; i += 4) {
+          if (Math.abs(pxOn[i] - pxOff[i]) + Math.abs(pxOn[i+1] - pxOff[i+1]) + Math.abs(pxOn[i+2] - pxOff[i+2]) > 8) {
+            diffPixels++;
+          }
+        }
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }));
+        const onAgain = {
+          btnText: document.getElementById('hudOsToggleBtn')?.textContent?.trim(),
+          hudOsOn: document.body.classList.contains('hud-os-on'),
+          hudOsEnabled: window.__hqLayoutMetrics()?.hudOsEnabled,
+          ls: window.localStorage.getItem('hqRadarHudOs')
+        };
+        return { offState, diffPixels, onAgain };
+      })()`
+    })
+    const te = (toggleEval.result as { value: any }).value
+    assert.equal(te.offState.btnText, 'MAGI OFF')
+    assert.equal(te.offState.hudOsOff, true)
+    assert.equal(te.offState.hudOsEnabled, false)
+    assert.equal(te.offState.ls, '0')
+    assert.ok(te.diffPixels > 0, `Toggling MAGI ON -> MAGI OFF must visibly change #meshCanvas pixels (diff=${te.diffPixels})`)
+    assert.equal(te.onAgain.btnText, 'MAGI ON')
+    assert.equal(te.onAgain.hudOsOn, true)
+    assert.equal(te.onAgain.hudOsEnabled, true)
+    assert.equal(te.onAgain.ls, '1')
+
+    // 3. Hotkey guards for [H] and [F]: Ctrl+H, Ctrl+F, #hqSearchInput, and open Squad modal must NOT trigger toggles
+    const guardEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', ctrlKey: true, bubbles: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+        const afterCtrl = { hud: window.__hqLayoutMetrics().hudOsEnabled, fit: window.__hqLayoutMetrics().fitResActive };
+
+        const searchEl = document.getElementById('hqSearchInput');
+        searchEl.focus();
+        searchEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }));
+        searchEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+        searchEl.blur();
+        const afterInput = { hud: window.__hqLayoutMetrics().hudOsEnabled, fit: window.__hqLayoutMetrics().fitResActive };
+
+        document.getElementById('railNewSquadBtn')?.click();
+        const modalOpen = document.getElementById('sqModalOverlay')?.classList.contains('open');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+        const afterModal = { hud: window.__hqLayoutMetrics().hudOsEnabled, fit: window.__hqLayoutMetrics().fitResActive };
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        return { afterCtrl, afterInput, modalOpen, afterModal };
+      })()`
+    })
+    const ge = (guardEval.result as { value: any }).value
+    assert.equal(ge.afterCtrl.hud, true)
+    assert.equal(ge.afterCtrl.fit, false)
+    assert.equal(ge.afterInput.hud, true)
+    assert.equal(ge.afterInput.fit, false)
+    assert.equal(ge.modalOpen, true)
+    assert.equal(ge.afterModal.hud, true)
+    assert.equal(ge.afterModal.fit, false)
+
+    // 4. Multi-resolution One-Click AUTO / [F] verification: 3840x2160 (4K), 2560x1440 (2K), 1440x900, 1280x720
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 3840, height: 2160, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const auto4k = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+        const m = window.__hqLayoutMetrics();
+        const canvas = document.getElementById('meshCanvas');
+        const cr = canvas.getBoundingClientRect();
+        const botPort = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .port-out');
+        const bpr = botPort ? botPort.getBoundingClientRect() : null;
+        const botC = m?.conduits?.find((c) => c.uid === 'bot::Orion Copilot::local') || null;
+        const driftX = (bpr && botC) ? Math.abs(botC.src.x - (bpr.left - cr.left + bpr.width / 2) / m.userZoom) : 999;
+        return {
+          fitResActive: m.fitResActive,
+          userZoom: m.userZoom,
+          fitResCls: document.body.classList.contains('fit-screen-res'),
+          docSH: document.documentElement.scrollHeight,
+          docSW: document.documentElement.scrollWidth,
+          innerH: window.innerHeight,
+          innerW: window.innerWidth,
+          brainScrollable: m.brainScrollable,
+          computeScrollable: m.computeScrollable,
+          driftX
+        };
+      })()`
+    })).result as { value: any }).value
+    assert.equal(auto4k.fitResActive, true)
+    assert.equal(auto4k.fitResCls, true)
+    assert.ok(auto4k.userZoom > 1.25, `4K AUTO must scale userZoom > 1.25 (got ${auto4k.userZoom})`)
+    assert.ok(auto4k.docSH <= auto4k.innerH + 1, `4K AUTO must lock 0 vertical scroll (${auto4k.docSH} > ${auto4k.innerH})`)
+    assert.ok(auto4k.docSW <= auto4k.innerW + 1, `4K AUTO must have 0 horizontal overflow (${auto4k.docSW} > ${auto4k.innerW})`)
+    assert.equal(auto4k.brainScrollable, false)
+    assert.equal(auto4k.computeScrollable, false)
+    assert.ok(auto4k.driftX <= 1.5, `4K AUTO #meshCanvas port drift ${auto4k.driftX} > 1.5px`)
+
+    for (const [rw, rh, cmp] of [[2560, 1440, 'gt125'], [1440, 900, 'lt1'], [1280, 720, 'lt1']] as Array<[number, number, string]>) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: rw, height: rh, deviceScaleFactor: 1, mobile: false })
+      await new Promise((r) => setTimeout(r, 100))
+      const resM = ((await cdp('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => {
+          const m = window.__hqLayoutMetrics();
+          return {
+            fitResActive: m.fitResActive,
+            userZoom: m.userZoom,
+            docSH: document.documentElement.scrollHeight,
+            docSW: document.documentElement.scrollWidth,
+            innerH: window.innerHeight,
+            innerW: window.innerWidth,
+            brainScrollable: m.brainScrollable,
+            computeScrollable: m.computeScrollable
+          };
+        })()`
+      })).result as { value: any }).value
+      assert.equal(resM.fitResActive, true)
+      if (cmp === 'gt125') {
+        assert.ok(resM.userZoom > 1.25, `${rw}x${rh} AUTO resize must scale userZoom > 1.25 (got ${resM.userZoom})`)
+      } else {
+        assert.ok(resM.userZoom < 1.0 && resM.userZoom >= 0.65, `${rw}x${rh} AUTO resize must adapt userZoom < 1.0 (got ${resM.userZoom})`)
+      }
+      assert.ok(resM.docSH <= resM.innerH + 1, `${rw}x${rh} AUTO must keep scrollHeight <= innerHeight (${resM.docSH} > ${resM.innerH})`)
+      assert.ok(resM.docSW <= resM.innerW + 1, `${rw}x${rh} AUTO must keep 0 horizontal overflow (${resM.docSW} > ${resM.innerW})`)
+      assert.equal(resM.brainScrollable, false, `${rw}x${rh} brainBay must have 0 scrollbars`)
+      assert.equal(resM.computeScrollable, false, `${rw}x${rh} computeBay must have 0 scrollbars`)
+    }
+
+    // Clicking #zoomResetBtn clears fitResActive back to 100%
+    const resetRes = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.getElementById('zoomResetBtn').click();
+        const m = window.__hqLayoutMetrics();
+        return { fitResActive: m.fitResActive, userZoom: m.userZoom, fitResCls: document.body.classList.contains('fit-screen-res') };
+      })()`
+    })).result as { value: any }).value
+    assert.equal(resetRes.fitResActive, false)
+    assert.equal(resetRes.userZoom, 1)
+    assert.equal(resetRes.fitResCls, false)
+
+    // 5. Verify .tac-right stays single-row at 1920x1080, 1440x900, and 960x800, and wraps cleanly at 760x800
+    for (const [vw, vh] of [[1920, 1080], [1440, 900], [960, 800]] as Array<[number, number]>) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false })
+      await new Promise((r) => setTimeout(r, 80))
+      const rowCheck = ((await cdp('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => {
+          const rects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+          const tops = rects.map((r) => Math.round(r.top));
+          return {
+            singleRow: Math.max(...tops) - Math.min(...tops) <= 4,
+            rightEdge: Math.max(...rects.map((r) => r.right)),
+            innerW: window.innerWidth
+          };
+        })()`
+      })).result as { value: { singleRow: boolean; rightEdge: number; innerW: number } }).value
+      assert.equal(rowCheck.singleRow, true, `${vw}x${vh} .tac-right with MAGI ON + AUTO must stay single-row`)
+      assert.ok(rowCheck.rightEdge <= rowCheck.innerW + 1, `${vw}x${vh} .tac-right must not clip right edge (${rowCheck.rightEdge} > ${rowCheck.innerW})`)
+    }
+
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 760, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const wrap760 = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const rects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+        return {
+          rightEdge: Math.max(...rects.map((r) => r.right)),
+          innerW: window.innerWidth,
+          scrollW: document.documentElement.scrollWidth,
+          pageErrors: window.__pageErrors || [],
+          consoleErrors: window.__consoleErrors || []
+        };
+      })()`
+    })).result as { value: any }).value
+    assert.ok(wrap760.rightEdge <= wrap760.innerW + 1, `760px .tac-right must wrap cleanly inside viewport (${wrap760.rightEdge} > ${wrap760.innerW})`)
+    assert.ok(wrap760.scrollW <= wrap760.innerW + 1, `760px must have zero horizontal overflow (${wrap760.scrollW} > ${wrap760.innerW})`)
+    assert.deepEqual(wrap760.pageErrors, [], 'Zero pageErrors expected in v0.6.8 CDP suite')
+    assert.deepEqual(wrap760.consoleErrors, [], 'Zero consoleErrors expected in v0.6.8 CDP suite')
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
