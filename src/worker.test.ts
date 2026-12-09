@@ -9849,6 +9849,42 @@ test('v0.6.9: headless Chromium CDP verifies WebCodecs faststart CFR MP4 (240 fr
         window.__midRecMutationCount = 0;
         window.__midRecGuardVisibleDuringRec = false;
         window.__midRecDrawCount = 0;
+        window.__liveMeshLowAlphaRipples = 0;
+        window.__liveMeshLastBoxFillAlpha = null;
+        window.__liveMeshLastBoxBorderAlpha = null;
+        window.__liveMeshSynchDraws = [];
+
+        const origMeshFill = CanvasRenderingContext2D.prototype.fill;
+        CanvasRenderingContext2D.prototype.fill = function(...args) {
+          if (this.canvas && this.canvas.id === 'meshCanvas') {
+            window.__liveMeshLastBoxFillAlpha = this.globalAlpha;
+          }
+          return origMeshFill.apply(this, args);
+        };
+        const origMeshStroke = CanvasRenderingContext2D.prototype.stroke;
+        CanvasRenderingContext2D.prototype.stroke = function(...args) {
+          if (this.canvas && this.canvas.id === 'meshCanvas') {
+            if (Math.abs(this.lineWidth - 1.4) < 0.05 && this.globalAlpha > 0 && this.globalAlpha <= 0.45) {
+              window.__liveMeshLowAlphaRipples++;
+            }
+            if (this.lineWidth === 1) {
+              window.__liveMeshLastBoxBorderAlpha = this.globalAlpha;
+            }
+          }
+          return origMeshStroke.apply(this, args);
+        };
+        const origMeshFillText = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function(txt, ...rest) {
+          if (this.canvas && this.canvas.id === 'meshCanvas' && String(txt).startsWith('SYNCH //')) {
+            window.__liveMeshSynchDraws.push({
+              textAlpha: this.globalAlpha,
+              boxFillAlpha: window.__liveMeshLastBoxFillAlpha,
+              boxBorderAlpha: window.__liveMeshLastBoxBorderAlpha,
+              ripplesSeen: window.__liveMeshLowAlphaRipples
+            });
+          }
+          return origMeshFillText.call(this, txt, ...rest);
+        };
 
         const origDrawImage = CanvasRenderingContext2D.prototype.drawImage;
         CanvasRenderingContext2D.prototype.drawImage = function(...args) {
@@ -9919,7 +9955,33 @@ test('v0.6.9: headless Chromium CDP verifies WebCodecs faststart CFR MP4 (240 fr
       if (Number((chk.result as { value?: number })?.value || 0) >= 2) break
       await new Promise((r) => setTimeout(r, 50))
     }
-    await new Promise((r) => setTimeout(r, 200))
+
+    // Wait for live drawFrame() shockwave ripples to fire & decay below 0.45 alpha while drawEvaSynchroOscilloscope renders
+    for (let i = 0; i < 100; i++) {
+      const rChk = await cdp('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `Boolean(window.__liveMeshLowAlphaRipples >= 2 && window.__liveMeshSynchDraws.some((d) => d.ripplesSeen > 0))`
+      })
+      if ((rChk.result as { value?: boolean })?.value) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+
+    const liveOscRes = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => ({
+        lowAlphaRipples: window.__liveMeshLowAlphaRipples,
+        synchDraws: window.__liveMeshSynchDraws,
+        synchDrawsAfterRipples: window.__liveMeshSynchDraws.filter((d) => d.ripplesSeen > 0)
+      }))()`
+    })).result as { value: { lowAlphaRipples: number; synchDraws: Array<{ textAlpha: number; boxFillAlpha: number | null; boxBorderAlpha: number | null; ripplesSeen: number }>; synchDrawsAfterRipples: Array<{ textAlpha: number; boxFillAlpha: number | null; boxBorderAlpha: number | null; ripplesSeen: number }> } }).value
+
+    assert.ok(liveOscRes.lowAlphaRipples >= 2, `Expected >= 2 live low-alpha shockwave ripples, got ${liveOscRes.lowAlphaRipples}`)
+    assert.ok(liveOscRes.synchDrawsAfterRipples.length >= 1, 'Expected drawEvaSynchroOscilloscope draws after active shockwave ripples')
+    for (const d of liveOscRes.synchDraws) {
+      assert.equal(d.boxFillAlpha, 1, `Oscilloscope container fill leaked ripple globalAlpha=${d.boxFillAlpha}`)
+      assert.equal(d.boxBorderAlpha, 1, `Oscilloscope container border leaked ripple globalAlpha=${d.boxBorderAlpha}`)
+      assert.equal(d.textAlpha, 1, `SYNCH // header text leaked ripple globalAlpha=${d.textAlpha}`)
+    }
 
     // Verify WebCodecs H.264 support in this Chromium instance
     const wcProbe = ((await cdp('Runtime.evaluate', {
