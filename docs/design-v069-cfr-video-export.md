@@ -16,6 +16,10 @@ Inspection of an 8-second `1080p` export captured in `v0.6.8` identified two ind
 2. **Background Snapshot / DOM Reflow Contention (`src/panel.html:3620-3622, 9887-9892`)**:
    - `isInteractionLocked()` did not include `isRecording`, and `exportCinemaVideo()`'s `finally` block omitted `flushPendingSnapshot()`.
    - Incoming background `hq.snapshot` events, poll updates, or SSE frames triggered `renderDom(snap)` reflows and `rebuildLayoutCache()` on the UI thread mid-recording.
+3. **Live Oscilloscope `globalAlpha` Leak in `drawFrame()` (`src/panel.html`)**:
+   - In live `drawFrame()`, the Arrival Shockwave Ripples loop set `ctx.globalAlpha = rp.alpha` (`0.02..0.82`) for each fading ripple and omitted `ctx.globalAlpha = 1;` before calling `drawEvaSynchroOscilloscope(...)`.
+   - `drawEvaSynchroOscilloscope()` drew its container fill, border, grid, and `SYNCH // ...` / status labels under that leaked `globalAlpha` until `strokeWave()` overwrote it, causing the oscilloscope HUD above `LIVE FLOWS` to dim and flicker whenever ripples faded.
+   - Fixed by restoring `ctx.globalAlpha = 1;` immediately after the ripples loop in `drawFrame()`, and hardening `drawEvaSynchroOscilloscope()`, `drawMagiTriadHud()`, and `drawMechaRadarOverlay()` with `targetCtx.save(); targetCtx.globalAlpha = 1; ... targetCtx.restore();` inside `try/finally`.
 
 ---
 
@@ -74,6 +78,7 @@ Inspection of an 8-second `1080p` export captured in `v0.6.8` identified two ind
 | 1 | Gate 1 architecture doc & scope ledger | `docs/design-v069-cfr-video-export.md` | Done |
 | 2 | Lock `isInteractionLocked()` on `isRecording` and call `flushPendingSnapshot()` in `finally` | `src/panel.html` | Done |
 | 3 | Implement `normalizeAvcDecoderConfigRecord`, `muxAvcChunksToMp4` (with `isValidAvccSample` framing check), and `recordOnceWebCodecs` + hardened `recordOnceMediaRecorder` fallback | `src/panel.html` | Done |
-| 4 | Add `v0.6.9` headless Chromium CDP verification (ISO-BMFF box parser, `<video>` playback, and `isRecording` snapshot lock + deferred flush) | `src/worker.test.ts` | Done |
-| 5 | Bump version to `0.6.9`, update description (preserving capabilities/contributes/permissions), and document release highlights | `orca-plugin.json`, `README.md` | Done |
-| 6 | Validate manifest, syntax/type checks, full `src/worker.test.ts` suite, hygiene scan, and clean branch commit | All tracked files | Done |
+| 4 | Fix live `drawFrame()` shockwave ripple `globalAlpha` leak into `drawEvaSynchroOscilloscope()` and isolate `globalAlpha` in `drawEvaSynchroOscilloscope()`, `drawMagiTriadHud()`, and `drawMechaRadarOverlay()` | `src/panel.html` | Done |
+| 5 | Add `v0.6.9` headless Chromium CDP verification (ISO-BMFF box parser, `<video>` playback, `isRecording` snapshot lock + deferred flush, and live oscilloscope `globalAlpha === 1` ripple regression check) | `src/worker.test.ts` | Done |
+| 6 | Bump version to `0.6.9`, update description (preserving capabilities/contributes/permissions), and document release highlights | `orca-plugin.json`, `README.md` | Done |
+| 7 | Validate manifest, syntax/type checks, full `src/worker.test.ts` suite, hygiene scan, and clean branch commit | All tracked files | Done |

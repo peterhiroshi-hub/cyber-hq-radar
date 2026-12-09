@@ -6822,155 +6822,167 @@
 
   function drawMagiTriadHud(targetCtx, cx, topY, availH, laneW, magi, phase) {
     if (!hudOsEnabled || !magi || laneW < 165 || availH < 64) return;
-    const showTitle = availH >= 80;
-    const headerH = showTitle ? 13 : 0;
-    const nodeW = laneW >= 240 ? 64 : laneW >= 195 ? 54 : 46;
-    const nodeH = availH >= 74 ? 22 : 18;
-    const spreadX = Math.min(laneW * 0.27, nodeW * 0.92);
-    const topCenterY = topY + headerH + nodeH / 2 + 2;
-    const rowGap = Math.max(6, Math.min(14, availH - headerH - nodeH * 2 - 6));
-    const botCenterY = topCenterY + nodeH + rowGap;
+    targetCtx.save();
+    targetCtx.globalAlpha = 1;
+    try {
+      const showTitle = availH >= 80;
+      const headerH = showTitle ? 13 : 0;
+      const nodeW = laneW >= 240 ? 64 : laneW >= 195 ? 54 : 46;
+      const nodeH = availH >= 74 ? 22 : 18;
+      const spreadX = Math.min(laneW * 0.27, nodeW * 0.92);
+      const topCenterY = topY + headerH + nodeH / 2 + 2;
+      const rowGap = Math.max(6, Math.min(14, availH - headerH - nodeH * 2 - 6));
+      const botCenterY = topCenterY + nodeH + rowGap;
 
-    if (showTitle) {
-      targetCtx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-      targetCtx.textAlign = 'center';
-      targetCtx.textBaseline = 'top';
-      targetCtx.fillStyle = magi.alertLevel === 'PATTERN_AMBER' ? 'rgba(255, 184, 0, 0.85)' : 'rgba(0, 240, 255, 0.72)';
-      targetCtx.fillText('MAGI CONSENSUS', cx, topY + 2);
-    }
+      if (showTitle) {
+        targetCtx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        targetCtx.textAlign = 'center';
+        targetCtx.textBaseline = 'top';
+        targetCtx.fillStyle = magi.alertLevel === 'PATTERN_AMBER' ? 'rgba(255, 184, 0, 0.85)' : 'rgba(0, 240, 255, 0.72)';
+        targetCtx.fillText('MAGI CONSENSUS', cx, topY + 2);
+      }
 
-    const nodes = [
-      { cx, cy: topCenterY, core: magi.balthasar, shortId: 'BAL·2' },
-      { cx: cx - spreadX, cy: botCenterY, core: magi.melchior, shortId: 'MEL·1' },
-      { cx: cx + spreadX, cy: botCenterY, core: magi.casper, shortId: 'CAS·3' }
-    ];
+      const nodes = [
+        { cx, cy: topCenterY, core: magi.balthasar, shortId: 'BAL·2' },
+        { cx: cx - spreadX, cy: botCenterY, core: magi.melchior, shortId: 'MEL·1' },
+        { cx: cx + spreadX, cy: botCenterY, core: magi.casper, shortId: 'CAS·3' }
+      ];
 
-    targetCtx.beginPath();
-    targetCtx.moveTo(nodes[0].cx, nodes[0].cy);
-    targetCtx.lineTo(nodes[1].cx, nodes[1].cy);
-    targetCtx.lineTo(nodes[2].cx, nodes[2].cy);
-    targetCtx.closePath();
-    targetCtx.strokeStyle = magi.alertLevel === 'PATTERN_AMBER' ? 'rgba(255, 184, 0, 0.34)' : 'rgba(0, 240, 255, 0.32)';
-    targetCtx.lineWidth = 1;
-    targetCtx.stroke();
-
-    const segFrac = ((phase * 0.22) % 3 + 3) % 3;
-    const segIdx = Math.floor(segFrac);
-    const segT = segFrac - segIdx;
-    const nA = nodes[segIdx];
-    const nB = nodes[(segIdx + 1) % 3];
-    const px = nA.cx + (nB.cx - nA.cx) * segT;
-    const py = nA.cy + (nB.cy - nA.cy) * segT;
-    targetCtx.beginPath();
-    targetCtx.arc(px, py, 2.2, 0, Math.PI * 2);
-    targetCtx.fillStyle = nB.core.color;
-    targetCtx.fill();
-
-    for (let i = 0; i < nodes.length; i++) {
-      const nd = nodes[i];
-      const nx = nd.cx - nodeW / 2;
-      const ny = nd.cy - nodeH / 2;
-      traceChamferRect(targetCtx, nx, ny, nodeW, nodeH, 4);
-      targetCtx.fillStyle = 'rgba(4, 10, 22, 0.88)';
-      targetCtx.fill();
-      targetCtx.strokeStyle = nd.core.color;
-      targetCtx.lineWidth = 1.2;
+      targetCtx.beginPath();
+      targetCtx.moveTo(nodes[0].cx, nodes[0].cy);
+      targetCtx.lineTo(nodes[1].cx, nodes[1].cy);
+      targetCtx.lineTo(nodes[2].cx, nodes[2].cy);
+      targetCtx.closePath();
+      targetCtx.strokeStyle = magi.alertLevel === 'PATTERN_AMBER' ? 'rgba(255, 184, 0, 0.34)' : 'rgba(0, 240, 255, 0.32)';
+      targetCtx.lineWidth = 1;
       targetCtx.stroke();
 
-      const lbl = nodeW >= 54 ? nd.core.id : nd.shortId;
-      targetCtx.textAlign = 'center';
-      targetCtx.textBaseline = 'middle';
-      targetCtx.font = '700 6.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-      targetCtx.fillStyle = 'rgba(216, 238, 255, 0.86)';
-      targetCtx.fillText(lbl, nd.cx, nd.cy - (nodeH >= 20 ? 4.2 : 3.5));
-      targetCtx.font = '800 7.4px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-      targetCtx.fillStyle = nd.core.color;
-      targetCtx.fillText(nd.core.status, nd.cx, nd.cy + (nodeH >= 20 ? 5.2 : 4.2));
+      const segFrac = ((phase * 0.22) % 3 + 3) % 3;
+      const segIdx = Math.floor(segFrac);
+      const segT = segFrac - segIdx;
+      const nA = nodes[segIdx];
+      const nB = nodes[(segIdx + 1) % 3];
+      const px = nA.cx + (nB.cx - nA.cx) * segT;
+      const py = nA.cy + (nB.cy - nA.cy) * segT;
+      targetCtx.beginPath();
+      targetCtx.arc(px, py, 2.2, 0, Math.PI * 2);
+      targetCtx.fillStyle = nB.core.color;
+      targetCtx.fill();
+
+      for (let i = 0; i < nodes.length; i++) {
+        const nd = nodes[i];
+        const nx = nd.cx - nodeW / 2;
+        const ny = nd.cy - nodeH / 2;
+        traceChamferRect(targetCtx, nx, ny, nodeW, nodeH, 4);
+        targetCtx.fillStyle = 'rgba(4, 10, 22, 0.88)';
+        targetCtx.fill();
+        targetCtx.strokeStyle = nd.core.color;
+        targetCtx.lineWidth = 1.2;
+        targetCtx.stroke();
+
+        const lbl = nodeW >= 54 ? nd.core.id : nd.shortId;
+        targetCtx.textAlign = 'center';
+        targetCtx.textBaseline = 'middle';
+        targetCtx.font = '700 6.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        targetCtx.fillStyle = 'rgba(216, 238, 255, 0.86)';
+        targetCtx.fillText(lbl, nd.cx, nd.cy - (nodeH >= 20 ? 4.2 : 3.5));
+        targetCtx.font = '800 7.4px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        targetCtx.fillStyle = nd.core.color;
+        targetCtx.fillText(nd.core.status, nd.cx, nd.cy + (nodeH >= 20 ? 5.2 : 4.2));
+      }
+    } finally {
+      targetCtx.restore();
     }
   }
 
   function drawMechaRadarOverlay(targetCtx, cx, cy, maxR, wavePhase, ringAngle, sweepAngle, magi) {
     if (!hudOsEnabled || maxR < 36) return;
-    const isAmber = magi?.alertLevel === 'PATTERN_AMBER';
-    const hex1Col = isAmber ? 'rgba(255, 184, 0, 0.34)' : 'rgba(0, 240, 255, 0.28)';
-    const hex2Col = isAmber ? 'rgba(255, 122, 24, 0.28)' : 'rgba(0, 255, 136, 0.24)';
-    const arcCol = isAmber ? 'rgba(255, 184, 0, 0.56)' : 'rgba(0, 240, 255, 0.44)';
+    targetCtx.save();
+    targetCtx.globalAlpha = 1;
+    try {
+      const isAmber = magi?.alertLevel === 'PATTERN_AMBER';
+      const hex1Col = isAmber ? 'rgba(255, 184, 0, 0.34)' : 'rgba(0, 240, 255, 0.28)';
+      const hex2Col = isAmber ? 'rgba(255, 122, 24, 0.28)' : 'rgba(0, 255, 136, 0.24)';
+      const arcCol = isAmber ? 'rgba(255, 184, 0, 0.56)' : 'rgba(0, 240, 255, 0.44)';
 
-    const drawHex = (r, rot, strokeCol, lw) => {
-      targetCtx.save();
-      targetCtx.translate(cx, cy);
-      targetCtx.rotate(rot);
-      targetCtx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        const hx = Math.cos(a) * r;
-        const hy = Math.sin(a) * r;
-        if (k === 0) targetCtx.moveTo(hx, hy);
-        else targetCtx.lineTo(hx, hy);
-      }
-      targetCtx.closePath();
-      targetCtx.strokeStyle = strokeCol;
-      targetCtx.lineWidth = lw;
-      targetCtx.stroke();
-      targetCtx.restore();
-    };
-
-    drawHex(maxR * 0.48, ringAngle * 0.65, hex1Col, 1.05);
-    const breathScale = 1 + 0.025 * Math.sin(wavePhase * 0.9);
-    drawHex(maxR * 0.80 * breathScale, -ringAngle * 0.45, hex2Col, 1.15);
-
-    const rArc = maxR + 10;
-    const quadBounds = [
-      [26, 64],
-      [116, 154],
-      [206, 244],
-      [296, 334]
-    ];
-    targetCtx.strokeStyle = arcCol;
-    targetCtx.lineWidth = 1.4;
-    for (let q = 0; q < quadBounds.length; q++) {
-      const a0 = (quadBounds[q][0] * Math.PI) / 180;
-      const a1 = (quadBounds[q][1] * Math.PI) / 180;
-      targetCtx.beginPath();
-      targetCtx.arc(cx, cy, rArc, a0, a1);
-      targetCtx.stroke();
-      for (let e = 0; e < 2; e++) {
-        const ae = e === 0 ? a0 : a1;
+      const drawHex = (r, rot, strokeCol, lw) => {
+        targetCtx.save();
+        targetCtx.translate(cx, cy);
+        targetCtx.rotate(rot);
         targetCtx.beginPath();
-        targetCtx.moveTo(cx + Math.cos(ae) * (rArc - 3), cy + Math.sin(ae) * (rArc - 3));
-        targetCtx.lineTo(cx + Math.cos(ae) * (rArc + 3), cy + Math.sin(ae) * (rArc + 3));
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const hx = Math.cos(a) * r;
+          const hy = Math.sin(a) * r;
+          if (k === 0) targetCtx.moveTo(hx, hy);
+          else targetCtx.lineTo(hx, hy);
+        }
+        targetCtx.closePath();
+        targetCtx.strokeStyle = strokeCol;
+        targetCtx.lineWidth = lw;
         targetCtx.stroke();
-      }
-    }
+        targetCtx.restore();
+      };
 
-    const vernierBase = (sweepAngle * 0.35) + (ringAngle * 0.25);
-    targetCtx.fillStyle = isAmber ? '#ffb800' : '#00f0ff';
-    for (let v = 0; v < 4; v++) {
-      const va = vernierBase + (v * Math.PI) / 2 + Math.PI / 4;
-      const vx = cx + Math.cos(va) * (rArc + 3);
-      const vy = cy + Math.sin(va) * (rArc + 3);
-      targetCtx.save();
-      targetCtx.translate(vx, vy);
-      targetCtx.rotate(va + Math.PI / 2);
-      targetCtx.beginPath();
-      targetCtx.moveTo(0, -2.6);
-      targetCtx.lineTo(2.4, 2.0);
-      targetCtx.lineTo(-2.4, 2.0);
-      targetCtx.closePath();
-      targetCtx.fill();
-      targetCtx.restore();
-    }
+      drawHex(maxR * 0.48, ringAngle * 0.65, hex1Col, 1.05);
+      const breathScale = 1 + 0.025 * Math.sin(wavePhase * 0.9);
+      drawHex(maxR * 0.80 * breathScale, -ringAngle * 0.45, hex2Col, 1.15);
 
-    if (maxR >= 95) {
-      targetCtx.strokeStyle = isAmber ? 'rgba(255, 184, 0, 0.30)' : 'rgba(0, 255, 136, 0.24)';
-      targetCtx.lineWidth = 1;
-      for (let d = 0; d < 4; d++) {
-        const da = ((45 + d * 90) * Math.PI) / 180;
+      const rArc = maxR + 10;
+      const quadBounds = [
+        [26, 64],
+        [116, 154],
+        [206, 244],
+        [296, 334]
+      ];
+      targetCtx.strokeStyle = arcCol;
+      targetCtx.lineWidth = 1.4;
+      for (let q = 0; q < quadBounds.length; q++) {
+        const a0 = (quadBounds[q][0] * Math.PI) / 180;
+        const a1 = (quadBounds[q][1] * Math.PI) / 180;
         targetCtx.beginPath();
-        targetCtx.moveTo(cx + Math.cos(da) * (maxR * 0.62), cy + Math.sin(da) * (maxR * 0.62));
-        targetCtx.lineTo(cx + Math.cos(da) * (maxR * 0.92), cy + Math.sin(da) * (maxR * 0.92));
+        targetCtx.arc(cx, cy, rArc, a0, a1);
         targetCtx.stroke();
+        for (let e = 0; e < 2; e++) {
+          const ae = e === 0 ? a0 : a1;
+          targetCtx.beginPath();
+          targetCtx.moveTo(cx + Math.cos(ae) * (rArc - 3), cy + Math.sin(ae) * (rArc - 3));
+          targetCtx.lineTo(cx + Math.cos(ae) * (rArc + 3), cy + Math.sin(ae) * (rArc + 3));
+          targetCtx.stroke();
+        }
       }
+
+      const vernierBase = (sweepAngle * 0.35) + (ringAngle * 0.25);
+      targetCtx.fillStyle = isAmber ? '#ffb800' : '#00f0ff';
+      for (let v = 0; v < 4; v++) {
+        const va = vernierBase + (v * Math.PI) / 2 + Math.PI / 4;
+        const vx = cx + Math.cos(va) * (rArc + 3);
+        const vy = cy + Math.sin(va) * (rArc + 3);
+        targetCtx.save();
+        targetCtx.translate(vx, vy);
+        targetCtx.rotate(va + Math.PI / 2);
+        targetCtx.beginPath();
+        targetCtx.moveTo(0, -2.6);
+        targetCtx.lineTo(2.4, 2.0);
+        targetCtx.lineTo(-2.4, 2.0);
+        targetCtx.closePath();
+        targetCtx.fill();
+        targetCtx.restore();
+      }
+
+      if (maxR >= 95) {
+        targetCtx.strokeStyle = isAmber ? 'rgba(255, 184, 0, 0.30)' : 'rgba(0, 255, 136, 0.24)';
+        targetCtx.lineWidth = 1;
+        for (let d = 0; d < 4; d++) {
+          const da = ((45 + d * 90) * Math.PI) / 180;
+          targetCtx.beginPath();
+          targetCtx.moveTo(cx + Math.cos(da) * (maxR * 0.62), cy + Math.sin(da) * (maxR * 0.62));
+          targetCtx.lineTo(cx + Math.cos(da) * (maxR * 0.92), cy + Math.sin(da) * (maxR * 0.92));
+          targetCtx.stroke();
+        }
+      }
+    } finally {
+      targetCtx.restore();
     }
   }
 
@@ -7031,68 +7043,73 @@
     const scopeTop = scopeBottom - scopeH;
     if (scopeTop < minTopY) return false;
 
-    const ow = Math.min(228, laneW - 18);
-    const ox = cx - ow / 2;
-    const midY = scopeTop + scopeH * 0.62;
-    const isAmber = magi.alertLevel === 'PATTERN_AMBER';
-
-    traceChamferRect(targetCtx, ox, scopeTop, ow, scopeH, 5);
-    targetCtx.fillStyle = 'rgba(4, 10, 22, 0.78)';
-    targetCtx.fill();
-    targetCtx.strokeStyle = isAmber ? 'rgba(255, 184, 0, 0.48)' : 'rgba(0, 240, 255, 0.34)';
-    targetCtx.lineWidth = 1;
-    targetCtx.stroke();
-
-    targetCtx.beginPath();
-    targetCtx.moveTo(ox + 6, midY);
-    targetCtx.lineTo(ox + ow - 6, midY);
-    for (let g = 1; g <= 3; g++) {
-      const gx = ox + (ow * g) / 4;
-      targetCtx.moveTo(gx, scopeTop + 13);
-      targetCtx.lineTo(gx, scopeBottom - 3);
-    }
-    targetCtx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
-    targetCtx.lineWidth = 0.8;
-    targetCtx.stroke();
-
-    targetCtx.font = '700 7.4px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    targetCtx.textBaseline = 'top';
-    targetCtx.textAlign = 'left';
-    targetCtx.fillStyle = isAmber ? '#ffd975' : '#00f0ff';
-    targetCtx.fillText('SYNCH // ' + magi.syncText, ox + 7, scopeTop + 3);
-    targetCtx.textAlign = 'right';
-    targetCtx.fillStyle = isAmber ? '#ffb800' : (activeWorkers > 0 ? '#00ff9d' : '#8cb2d4');
-    targetCtx.fillText(isAmber ? 'PATTERN AMBER' : magi.alertLevel, ox + ow - 7, scopeTop + 3);
-
-    const amp1 = 3.2 + Math.min(5.8, (activeWorkers || 0) * 1.6);
-    const amp2 = amp1 * 0.72;
-    const waveX0 = ox + 8;
-    const waveW = ow - 16;
-    const steps = 40;
-
-    const strokeWave = (phaseMul, freqMul, amp, shift, col) => {
-      targetCtx.beginPath();
-      for (let i = 0; i <= steps; i++) {
-        const frac = i / steps;
-        const env = Math.sin(frac * Math.PI);
-        const py = midY + Math.sin(frac * Math.PI * freqMul - wavePhase * phaseMul + shift) * amp * env;
-        const px = waveX0 + frac * waveW;
-        if (i === 0) targetCtx.moveTo(px, py);
-        else targetCtx.lineTo(px, py);
-      }
-      targetCtx.strokeStyle = col;
-      targetCtx.globalAlpha = 0.22;
-      targetCtx.lineWidth = 2.4;
-      targetCtx.stroke();
-      targetCtx.globalAlpha = 0.88;
-      targetCtx.lineWidth = 1.3;
-      targetCtx.stroke();
-    };
-
-    strokeWave(1.5, 4.2, amp1, 0, '#00f0ff');
-    strokeWave(-2.1, 6.4, amp2, 1.1, isAmber ? '#ffb800' : '#ff2a85');
+    targetCtx.save();
     targetCtx.globalAlpha = 1;
-    return true;
+    try {
+      const ow = Math.min(228, laneW - 18);
+      const ox = cx - ow / 2;
+      const midY = scopeTop + scopeH * 0.62;
+      const isAmber = magi.alertLevel === 'PATTERN_AMBER';
+
+      traceChamferRect(targetCtx, ox, scopeTop, ow, scopeH, 5);
+      targetCtx.fillStyle = 'rgba(4, 10, 22, 0.78)';
+      targetCtx.fill();
+      targetCtx.strokeStyle = isAmber ? 'rgba(255, 184, 0, 0.48)' : 'rgba(0, 240, 255, 0.34)';
+      targetCtx.lineWidth = 1;
+      targetCtx.stroke();
+
+      targetCtx.beginPath();
+      targetCtx.moveTo(ox + 6, midY);
+      targetCtx.lineTo(ox + ow - 6, midY);
+      for (let g = 1; g <= 3; g++) {
+        const gx = ox + (ow * g) / 4;
+        targetCtx.moveTo(gx, scopeTop + 13);
+        targetCtx.lineTo(gx, scopeBottom - 3);
+      }
+      targetCtx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
+      targetCtx.lineWidth = 0.8;
+      targetCtx.stroke();
+
+      targetCtx.font = '700 7.4px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      targetCtx.textBaseline = 'top';
+      targetCtx.textAlign = 'left';
+      targetCtx.fillStyle = isAmber ? '#ffd975' : '#00f0ff';
+      targetCtx.fillText('SYNCH // ' + magi.syncText, ox + 7, scopeTop + 3);
+      targetCtx.textAlign = 'right';
+      targetCtx.fillStyle = isAmber ? '#ffb800' : (activeWorkers > 0 ? '#00ff9d' : '#8cb2d4');
+      targetCtx.fillText(isAmber ? 'PATTERN AMBER' : magi.alertLevel, ox + ow - 7, scopeTop + 3);
+
+      const amp1 = 3.2 + Math.min(5.8, (activeWorkers || 0) * 1.6);
+      const amp2 = amp1 * 0.72;
+      const waveX0 = ox + 8;
+      const waveW = ow - 16;
+      const steps = 40;
+
+      const strokeWave = (phaseMul, freqMul, amp, shift, col) => {
+        targetCtx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const frac = i / steps;
+          const env = Math.sin(frac * Math.PI);
+          const py = midY + Math.sin(frac * Math.PI * freqMul - wavePhase * phaseMul + shift) * amp * env;
+          const px = waveX0 + frac * waveW;
+          if (i === 0) targetCtx.moveTo(px, py);
+          else targetCtx.lineTo(px, py);
+        }
+        targetCtx.strokeStyle = col;
+        targetCtx.globalAlpha = 0.22;
+        targetCtx.lineWidth = 2.4;
+        targetCtx.stroke();
+        targetCtx.globalAlpha = 0.88;
+        targetCtx.lineWidth = 1.3;
+        targetCtx.stroke();
+      };
+
+      strokeWave(1.5, 4.2, amp1, 0, '#00f0ff');
+      strokeWave(-2.1, 6.4, amp2, 1.1, isAmber ? '#ffb800' : '#ff2a85');
+      return true;
+    } finally {
+      targetCtx.restore();
+    }
   }
 
   function cubicPointFast(c, t) {
@@ -7435,6 +7452,7 @@
       ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
 
     // 5. Live Telemetry Oscilloscope Heartbeat Wave (zero shadowBlur)
     const oscBottomY = visBot || (laneBox ? laneBox.bottom : h);
