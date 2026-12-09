@@ -3483,7 +3483,7 @@
       ';--host-bg-strong:rgba(' + pick.rgb + ',0.22)' +
       ';--host-border:rgba(' + pick.rgb + ',0.45)' +
       ';--host-guide:rgba(' + pick.rgb + ',0.38)';
-    return { cssVars, badge };
+    return { cssVars, badge, hex: pick.hex, rgb: pick.rgb };
   }
 
   function botSquadLabelFor(botName) {
@@ -6242,7 +6242,7 @@
   }
 
   function drawFrame() {
-    if (document.hidden) {
+    if (document.hidden || isRecording) {
       rafId = 0;
       return;
     }
@@ -6597,6 +6597,7 @@
   }
 
   function startLoop() {
+    if (isRecording) return;
     if (reducedMotionQuery && reducedMotionQuery.matches) {
       if (!document.hidden) drawFrame();
       return;
@@ -6643,40 +6644,176 @@
   }
 
   function drawCinemaGauge(c, cx, cy, r, label, pct, sub, accent, introEase) {
-    const val = Math.max(0, Math.min(100, (pct || 0) * introEase));
+    const ease = typeof introEase === 'number' ? introEase : 1;
+    const val = Math.max(0, Math.min(100, (pct || 0) * ease));
     const col = gaugeColor(pct || 0, accent);
+    const startA = (150 * Math.PI) / 180;
+    const totalA = (240 * Math.PI) / 180;
+    const sw = Math.max(4.5, Math.min(6.5, r * 0.25));
+
+    c.save();
+    c.lineCap = 'round';
+    c.lineWidth = sw;
+    c.beginPath();
+    c.arc(cx, cy, r, startA, startA + totalA);
+    c.strokeStyle = 'rgba(140, 178, 212, 0.24)';
+    c.stroke();
+
+    if (val > 0) {
+      const endA = startA + totalA * (val / 100);
+      c.beginPath();
+      c.arc(cx, cy, r, startA, endA);
+      c.strokeStyle = col;
+      c.globalAlpha = 0.22;
+      c.lineWidth = sw * 1.9;
+      c.stroke();
+
+      c.globalAlpha = 1;
+      c.lineWidth = sw;
+      c.stroke();
+    }
+
+    c.globalAlpha = 1;
+    c.fillStyle = '#f2f9ff';
+    c.font = 'bold ' + Math.max(10, Math.round(r * 0.56)) + 'px ui-monospace, Menlo, monospace';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(Math.round(val) + '%', cx, cy + 1);
+
+    c.fillStyle = col;
+    c.font = 'bold ' + Math.max(8.5, Math.round(r * 0.42)) + 'px ui-monospace, Menlo, monospace';
+    c.fillText(truncText(label, 12), cx, cy + r + 9);
+
+    c.fillStyle = '#8cb2d4';
+    c.font = Math.max(8, Math.round(r * 0.37)) + 'px ui-monospace, Menlo, monospace';
+    c.fillText(truncText(sub, 16), cx, cy + r + 20);
+    c.restore();
+  }
+
+  function drawCinemaCompactGauge(c, x, y, w, h, label, pct, sub, accent) {
+    const val = Math.max(0, Math.min(100, pct || 0));
+    const col = gaugeColor(pct || 0, accent);
+    const r = 12.5;
+    const gcx = x + 21;
+    const gcy = y + h / 2 + 1;
     const startA = (150 * Math.PI) / 180;
     const totalA = (240 * Math.PI) / 180;
 
     c.save();
+    roundRect(c, x, y, w, h, 5);
+    c.fillStyle = 'rgba(5, 13, 24, 0.90)';
+    c.fill();
+    c.strokeStyle = 'rgba(0, 255, 136, 0.20)';
+    c.lineWidth = 1;
+    c.stroke();
+
     c.lineCap = 'round';
-    c.lineWidth = 7.5;
+    c.lineWidth = 3.2;
     c.beginPath();
-    c.arc(cx, cy, r, startA, startA + totalA);
-    c.strokeStyle = 'rgba(120, 144, 178, 0.22)';
+    c.arc(gcx, gcy, r, startA, startA + totalA);
+    c.strokeStyle = 'rgba(140, 178, 212, 0.24)';
     c.stroke();
 
-    c.beginPath();
-    c.arc(cx, cy, r, startA, startA + totalA * (val / 100));
-    c.strokeStyle = col;
-    c.shadowColor = col;
-    c.shadowBlur = 12;
-    c.stroke();
+    if (val > 0) {
+      c.beginPath();
+      c.arc(gcx, gcy, r, startA, startA + totalA * (val / 100));
+      c.strokeStyle = col;
+      c.stroke();
+    }
 
-    c.shadowBlur = 0;
     c.fillStyle = '#f2f9ff';
-    c.font = 'bold 17px ui-monospace, Menlo, monospace';
+    c.font = 'bold 8.2px ui-monospace, Menlo, monospace';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(Math.round(val) + '%', cx, cy + 2);
+    c.fillText(Math.round(val) + '%', gcx, gcy + 1);
 
+    c.textAlign = 'left';
+    c.textBaseline = 'top';
     c.fillStyle = col;
-    c.font = 'bold 11.5px ui-monospace, Menlo, monospace';
-    c.fillText(label, cx, cy + r + 13);
+    c.font = 'bold 9px ui-monospace, Menlo, monospace';
+    c.fillText(truncText(label, 10), x + 40, y + 6);
 
-    c.fillStyle = '#8aa8cd';
-    c.font = '10.5px ui-monospace, Menlo, monospace';
-    c.fillText(sub.slice(0, 18), cx, cy + r + 27);
+    c.fillStyle = '#8cb2d4';
+    c.font = '8px ui-monospace, Menlo, monospace';
+    c.fillText(truncText(sub, 14), x + 40, y + 18);
+    c.restore();
+  }
+
+  function drawCinemaProgressBar(c, x, y, w, pct) {
+    if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100) return;
+    const v = Math.round(pct);
+    const badgeW = 34;
+    const trackW = Math.max(24, w - badgeW - 6);
+    const trackY = y + 4;
+
+    c.save();
+    roundRect(c, x, trackY, trackW, 4, 2);
+    c.fillStyle = 'rgba(120, 144, 178, 0.22)';
+    c.fill();
+
+    if (v > 0) {
+      const fillW = Math.max(4, Math.round((trackW * v) / 100));
+      roundRect(c, x, trackY, fillW, 4, 2);
+      c.fillStyle = v >= 100 ? '#00ff9d' : '#00f0ff';
+      c.fill();
+    }
+
+    const bx = x + trackW + 6;
+    roundRect(c, bx, y, badgeW, 12, 3);
+    c.fillStyle = 'rgba(0, 255, 157, 0.12)';
+    c.fill();
+    c.strokeStyle = 'rgba(0, 255, 157, 0.42)';
+    c.lineWidth = 0.8;
+    c.stroke();
+
+    c.fillStyle = '#00ff9d';
+    c.font = 'bold 8.5px ui-monospace, Menlo, monospace';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(v + '%', bx + badgeW / 2, y + 6.5);
+    c.restore();
+  }
+
+  function drawCinemaSparkline(c, x, y, w, h, cpuArr, gpuArr) {
+    c.save();
+    roundRect(c, x, y, w, h, 4);
+    c.fillStyle = 'rgba(4, 11, 22, 0.86)';
+    c.fill();
+    c.strokeStyle = 'rgba(0, 255, 136, 0.22)';
+    c.lineWidth = 1;
+    c.stroke();
+
+    const hasGpu = Array.isArray(gpuArr) && gpuArr.length > 1;
+    c.fillStyle = '#8cb2d4';
+    c.font = 'bold 8px ui-monospace, Menlo, monospace';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText(hasGpu ? 'CPU/GPU WAVE' : 'CPU WAVE', x + 7, y + h / 2 + 0.5);
+
+    const sx = x + 78;
+    const sw = Math.max(40, w - 86);
+    const sy = y + 3;
+    const sh = Math.max(8, h - 6);
+    const plotLine = (arr, color, dashed) => {
+      if (!arr || arr.length < 2) return;
+      c.beginPath();
+      for (let i = 0; i < arr.length; i++) {
+        const px = sx + (i / (arr.length - 1)) * sw;
+        const val = Math.max(0, Math.min(100, arr[i] || 0));
+        const py = sy + sh - (val / 100) * sh;
+        if (i === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.strokeStyle = color;
+      c.lineWidth = dashed ? 1.2 : 1.5;
+      if (dashed) c.setLineDash([3, 2]);
+      else c.setLineDash([]);
+      c.stroke();
+    };
+    const lastCpu = Array.isArray(cpuArr) && cpuArr.length ? cpuArr[cpuArr.length - 1] : 0;
+    plotLine(cpuArr, gaugeColor(lastCpu, '#00f0ff'), false);
+    if (hasGpu) plotLine(gpuArr, '#ffb800', true);
+    c.setLineDash([]);
     c.restore();
   }
 
@@ -6842,6 +6979,10 @@
     }
 
     isRecording = true;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     recBtn.disabled = true;
     recBtn.classList.add('recording');
 
@@ -6876,19 +7017,39 @@
       const cinLayout = normalizeClientLayout(data.layout, data.bots || []);
       const cinBotMap = new Map((data.bots || []).map((b) => [b.name, b]));
       const cinSqMap = new Map(cinLayout.squads.map((s) => [s.id, s]));
-      const orderedBots = [];
-      for (const it of cinLayout.items) {
-        if (it.kind === 'squad') {
-          const sq = cinSqMap.get(it.squadId);
-          if (sq) for (const bk of sq.botKeys) if (cinBotMap.has(bk)) orderedBots.push(cinBotMap.get(bk));
-        } else if (cinBotMap.has(it.botKey)) {
-          orderedBots.push(cinBotMap.get(it.botKey));
-        }
-      }
-      const sortedHosts = sortHostsForDeck(data.hosts || []);
-      const botHostCount = new Set((data.bots || []).map((b) => b.botHost || data.controlHostId || 'local')).size;
+      const cinNyList = Array.isArray(data.needsYou) ? data.needsYou : [];
+      const cinNyCount = typeof data.summary?.needsYouCount === 'number'
+        ? data.summary.needsYouCount
+        : cinNyList.length;
+      const cinStalledWorkers = (data.workers || []).filter((w) => w.stalled);
+      const cinFailedWorkers = (data.workers || []).filter((w) => w.state === 'failed');
+      const cinOfflineHosts = (data.hosts || []).filter((h) => !h.online);
+      const cinSatHosts = (data.hosts || []).filter((h) => { const s = hostMaxSaturation(h); return Boolean(s && s.v >= 85); });
+      const alertTotal = cinNyCount + cinStalledWorkers.length + cinFailedWorkers.length + cinOfflineHosts.length + cinSatHosts.length;
+      const feedArr = Array.isArray(data.opsFeed) ? data.opsFeed : [];
+      const botHostSet = new Set((data.bots || []).map((b) => b.botHost || data.controlHostId || 'local'));
+      const ctrlLabel = data.controlHostLabel || 'LOCAL';
+      const bayPill = botHostSet.size > 1 ? ('MULTI-HOST · ' + botHostSet.size) : ('@' + ctrlLabel);
 
-      // Build Engine Mix summary for the 1080p cinema top strip
+      // Respect live UI state (filters, focused squad, search, density, matrix toggle, active tab, expanded done)
+      const focusedSqObj = focusedSquadId ? (cinLayout.squads.find((s) => s.id === focusedSquadId) || null) : null;
+      const focusedBotSet = focusedSqObj ? new Set(focusedSqObj.botKeys || []) : null;
+      const botVisibleCin = (b, sqName) => {
+        if (focusedBotSet && !focusedBotSet.has(b.name)) return false;
+        if (activeTacFilter === 'active' && b.state !== 'working') return false;
+        if (activeTacFilter === 'alerts' && !(b.needsYouCount > 0 || (data.workers || []).some((w) => w.bot === b.name && (w.state === 'failed' || w.state === 'permission')))) return false;
+        if (activeTacFilter === 'stalled' && !(data.workers || []).some((w) => w.bot === b.name && w.stalled)) return false;
+        return matchesSearchText([b.name, b.shortName, b.agent, b.activeSessionTitle, b.squad, sqName]);
+      };
+      const workerMatchesCin = (w) => {
+        if (focusedBotSet && (!w.bot || !focusedBotSet.has(w.bot))) return false;
+        if (activeTacFilter === 'active' && w.state !== 'working') return false;
+        if (activeTacFilter === 'alerts' && w.state !== 'failed' && w.state !== 'permission') return false;
+        if (activeTacFilter === 'stalled' && !w.stalled) return false;
+        return matchesSearchText([w.title, w.bot, w.host, w.branch, w.dispatchId, w.sessionTitle, w.agent]);
+      };
+
+      // Build Engine Mix summary & Fleet Progress rollup matching renderDom()
       const engineBuckets = new Map();
       const tallyEngine = (rawAg, isBot) => {
         const ag = formatAgentBadge(rawAg);
@@ -6905,701 +7066,1746 @@
       const engineList = [...engineBuckets.values()].sort((a, b) => (b.bots + b.workers) - (a.bots + a.workers));
       const engineTotal = engineList.reduce((acc, x) => acc + x.bots + x.workers, 0) || 1;
 
-      // Dynamic 1920x1080 Cinema Layout Coordinates (leaves room for Header + Engine Mix Strip + Bottom Bar)
+      const activeProgVals = (data.workers || [])
+        .filter((w) => w.state === 'working' && typeof w.progressPct === 'number' && Number.isFinite(w.progressPct))
+        .map((w) => w.progressPct);
+      if (activeProgVals.length === 0) {
+        for (const b of data.bots || []) {
+          if (b.state === 'working' && typeof b.progressPct === 'number' && Number.isFinite(b.progressPct)) {
+            activeProgVals.push(b.progressPct);
+          }
+        }
+      }
+      const fleetProgAvg = activeProgVals.length > 0
+        ? Math.round(activeProgVals.reduce((acc, v) => acc + v, 0) / activeProgVals.length)
+        : null;
+
+      // Helper for measuring/drawing a Bot card inside a logical width
+      const describeBotCard = (b, inSquadId) => {
+        const hasNeedsYou = (b.needsYouCount || 0) > 0;
+        const isWorking = b.state === 'working';
+        const isUnread = b.state === 'unread';
+        const hasTaskRaw = hasNeedsYou || isWorking || Boolean(b.activeSessionTitle);
+        const showTask = hasTaskRaw && (!densityCompact || hasNeedsYou || isWorking || isUnread);
+        const hasProg = typeof b.progressPct === 'number' && Number.isFinite(b.progressPct) && b.progressPct >= 0 && b.progressPct <= 100;
+        let taskTxt = '';
+        if (showTask) {
+          taskTxt = hasNeedsYou
+            ? ('[! NEED ME] ' + (b.needsYouSummary || 'Needs your decision'))
+            : ((b.activeToolName ? ('[' + b.activeToolName + '] ') : '') + (b.activeSessionTitle || (b.activeDispatchCount > 0 ? ('Running ' + b.activeDispatchCount + ' worker(s)') : 'Active session')));
+        }
+        const h = 28 + (showTask ? 15 : 0) + (hasProg ? 14 : 0);
+        return { bot: b, inSquadId, hasNeedsYou, isWorking, isUnread, showTask, taskTxt, hasProg, h };
+      };
+
+      const drawBotCardStatic = (sc, card, x, y, w) => {
+        const b = card.bot;
+        const isNeed = card.hasNeedsYou;
+        const isW = card.isWorking;
+        const isU = card.isUnread;
+        roundRect(sc, x, y, w, card.h, 6);
+        sc.fillStyle = isNeed ? 'rgba(42, 30, 8, 0.94)' : isW ? 'rgba(38, 12, 32, 0.94)' : b.squad === 'command' ? 'rgba(6, 20, 38, 0.95)' : 'rgba(9, 18, 36, 0.94)';
+        sc.fill();
+        sc.strokeStyle = isNeed ? '#ffb800' : isW ? '#ff2a85' : isU ? '#ffb800' : b.squad === 'command' ? 'rgba(0, 240, 255, 0.45)' : 'rgba(120, 144, 178, 0.28)';
+        sc.lineWidth = (isNeed || isW) ? 1.8 : 1.1;
+        sc.stroke();
+
+        // Left status LED
+        sc.beginPath();
+        sc.arc(x + 12, y + 14, 3.6, 0, Math.PI * 2);
+        sc.fillStyle = isNeed ? '#ffb800' : isW ? '#ff2a85' : isU ? '#ffb800' : '#00f0ff';
+        sc.fill();
+
+        const ag = formatAgentBadge(b.agent);
+        const rt = routeBadgeForBot(b);
+        const rtW = Math.max(40, rt.text.length * 6.5 + 10);
+        const agW = Math.max(46, ag.label.length * 6.4 + 12);
+        const rtX = x + w - 14 - rtW;
+        const agX = rtX - 5 - agW;
+
+        // Bot name
+        const maxNameChars = Math.max(10, Math.floor((agX - (x + 22)) / 7.5));
+        sc.fillStyle = '#eef7ff';
+        sc.font = 'bold 12px -apple-system, sans-serif';
+        sc.textAlign = 'left';
+        sc.textBaseline = 'middle';
+        sc.fillText(truncText(b.shortName || b.name, maxNameChars), x + 22, y + 14.5);
+
+        // Agent pill
+        roundRect(sc, agX, y + 6.5, agW, 15, 3.5);
+        sc.fillStyle = 'rgba(6, 15, 32, 0.9)';
+        sc.fill();
+        sc.strokeStyle = ag.color;
+        sc.lineWidth = 0.9;
+        sc.stroke();
+        sc.fillStyle = ag.color;
+        sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'center';
+        sc.fillText('[' + ag.label + ']', agX + agW / 2, y + 14.5);
+
+        // Route badge
+        roundRect(sc, rtX, y + 6.5, rtW, 15, 3.5);
+        sc.fillStyle = rt.cls === 'need' ? '#ffb800' : isW ? 'rgba(255, 42, 133, 0.18)' : rt.cls === 'gpu' ? 'rgba(255, 184, 0, 0.12)' : rt.cls === 'qa' ? 'rgba(167, 123, 255, 0.14)' : 'rgba(0, 240, 255, 0.08)';
+        sc.fill();
+        sc.strokeStyle = rt.cls === 'need' ? '#ffe28a' : isW ? 'rgba(255, 42, 133, 0.65)' : rt.cls === 'gpu' ? 'rgba(255, 184, 0, 0.45)' : rt.cls === 'qa' ? 'rgba(167, 123, 255, 0.45)' : 'rgba(120, 144, 178, 0.30)';
+        sc.lineWidth = 0.9;
+        sc.stroke();
+        sc.fillStyle = rt.cls === 'need' ? '#081220' : isW ? '#ff2a85' : rt.cls === 'gpu' ? '#ffb800' : rt.cls === 'qa' ? '#a77bff' : '#9bb7d9';
+        sc.font = 'bold 9.2px ui-monospace, Menlo, monospace';
+        sc.fillText(rt.text, rtX + rtW / 2, y + 14.5);
+
+        let curSubY = y + 26;
+        if (card.showTask) {
+          sc.fillStyle = isNeed ? '#ffd975' : isW ? '#ff9ccc' : '#93c4e8';
+          sc.font = '10px ui-monospace, Menlo, monospace';
+          sc.textAlign = 'left';
+          sc.textBaseline = 'top';
+          const maxTaskChars = Math.max(20, Math.floor((w - 24) / 6.1));
+          sc.fillText(truncText(card.taskTxt, maxTaskChars), x + 12, curSubY);
+          curSubY += 14;
+        }
+        if (card.hasProg) {
+          drawCinemaProgressBar(sc, x + 12, curSubY, w - 24, b.progressPct);
+        }
+
+        // Right edge portOut dot
+        const px = x + w - 2;
+        const py = y + card.h / 2;
+        sc.beginPath();
+        sc.arc(px, py, 4, 0, Math.PI * 2);
+        sc.fillStyle = isNeed ? '#ffb800' : isW ? '#ff2a85' : '#071326';
+        sc.fill();
+        sc.strokeStyle = (isNeed || isW) ? '#ffffff' : '#00f0ff';
+        sc.lineWidth = 1.4;
+        sc.stroke();
+        return { x: px, y: py };
+      };
+
+      // =====================================================================
+      // PRE-RENDER STATIC 1920x1080 LAYER ONCE (ZERO PER-FRAME TEXT/CARD CHURN)
+      // =====================================================================
+      const staticCanvas = document.createElement('canvas');
+      staticCanvas.width = W;
+      staticCanvas.height = H;
+      const sc = staticCanvas.getContext('2d');
+
+      // 1. Background nebula + glows + grid + 270 scanlines
+      const bg = sc.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#02060f');
+      bg.addColorStop(1, '#071024');
+      sc.fillStyle = bg;
+      sc.fillRect(0, 0, W, H);
+
+      const glow1 = sc.createRadialGradient(340, 180, 10, 340, 180, 560);
+      glow1.addColorStop(0, 'rgba(0, 240, 255, 0.14)');
+      glow1.addColorStop(1, 'rgba(0, 240, 255, 0)');
+      sc.fillStyle = glow1;
+      sc.fillRect(0, 0, W, H);
+
+      const glow2 = sc.createRadialGradient(1560, 420, 10, 1560, 420, 620);
+      glow2.addColorStop(0, 'rgba(255, 42, 133, 0.12)');
+      glow2.addColorStop(1, 'rgba(255, 42, 133, 0)');
+      sc.fillStyle = glow2;
+      sc.fillRect(0, 0, W, H);
+
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.038)';
+      sc.lineWidth = 1;
+      for (let gx = 0; gx < W; gx += 40) {
+        sc.beginPath(); sc.moveTo(gx, 0); sc.lineTo(gx, H); sc.stroke();
+      }
+      for (let gy = 0; gy < H; gy += 40) {
+        sc.beginPath(); sc.moveTo(0, gy); sc.lineTo(W, gy); sc.stroke();
+      }
+      sc.fillStyle = 'rgba(0, 240, 255, 0.015)';
+      for (let sy2 = 0; sy2 < H; sy2 += 4) sc.fillRect(0, sy2, W, 1);
+
+      // 2. Topbar (y=14, h=56)
+      const isDefcon = cinNyCount > 0 || cinOfflineHosts.length > 0 || cinFailedWorkers.length > 0;
+      const isOpsActive = (data.summary.activeWorkers || 0) > 0 || (data.summary.workingBots || 0) > 0;
+      const readinessTxt = isDefcon ? 'DEFCON ALERT' : isOpsActive ? 'ACTIVE OPS' : 'NOMINAL';
+      const readinessCol = isDefcon ? '#ffe38e' : isOpsActive ? '#00f0ff' : '#00ff9d';
+      const readinessBg = isDefcon ? 'rgba(255, 42, 133, 0.25)' : isOpsActive ? 'rgba(0, 240, 255, 0.12)' : 'rgba(0, 255, 157, 0.10)';
+      const readinessBd = isDefcon ? 'rgba(255, 76, 84, 0.88)' : isOpsActive ? 'rgba(0, 240, 255, 0.55)' : 'rgba(0, 255, 157, 0.48)';
+
+      roundRect(sc, 20, 14, 1880, 56, 10);
+      sc.fillStyle = 'rgba(7, 15, 31, 0.94)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.34)';
+      sc.lineWidth = 1.4;
+      sc.stroke();
+
+      // Dual-circle pulse beacon (zero shadowBlur)
+      sc.beginPath(); sc.arc(46, 42, 12, 0, Math.PI * 2);
+      sc.fillStyle = 'rgba(0, 240, 255, 0.20)'; sc.fill();
+      sc.beginPath(); sc.arc(46, 42, 6, 0, Math.PI * 2);
+      sc.fillStyle = '#00f0ff'; sc.fill();
+
+      sc.fillStyle = '#00f0ff';
+      sc.font = 'bold 19px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'left';
+      sc.textBaseline = 'alphabetic';
+      sc.fillText('CYBER HQ // ALL-IN-ONE COMMAND', 68, 38);
+
+      sc.fillStyle = '#8cb2d4';
+      sc.font = '11px ui-monospace, Menlo, monospace';
+      sc.fillText('LIVE SWEEP ' + fmtTime(data.generatedAt) + ' · TAILSCALE MESH', 68, 56);
+
+      // Readiness pill next to title
+      const rdW = isDefcon ? 116 : isOpsActive ? 102 : 84;
+      roundRect(sc, 444, 21, rdW, 22, 4);
+      sc.fillStyle = readinessBg; sc.fill();
+      sc.strokeStyle = readinessBd; sc.lineWidth = 1.1; sc.stroke();
+      sc.fillStyle = readinessCol;
+      sc.font = 'bold 10.5px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'center';
+      sc.textBaseline = 'middle';
+      sc.fillText(readinessTxt, 444 + rdW / 2, 32.5);
+
+      // KPI chips + static REC frame
+      const kpis = [
+        { l: 'NEED ME', v: String(cinNyCount), col: cinNyCount > 0 ? '#ffb800' : '#9bb7d9', alert: cinNyCount > 0 },
+        { l: 'BOTS', v: (data.summary.workingBots || 0) + '/' + (data.summary.totalBots || 0), col: '#00f0ff', alert: false },
+        { l: 'NODES', v: (data.summary.onlineHosts || 0) + '/' + (data.hosts || []).length, col: '#00ff9d', alert: false },
+        { l: 'ACTIVE', v: String(data.summary.activeWorkers || 0), col: '#ff2a85', alert: false },
+        ...(fleetProgAvg !== null ? [{ l: 'FLEET', v: fleetProgAvg + '%', col: '#00ff9d', alert: false }] : [])
+      ];
+      const recBox = { x: 1774, y: 22, w: 112, h: 40 };
+      let kx = recBox.x - kpis.length * 116;
+      for (const kp of kpis) {
+        roundRect(sc, kx, 22, 108, 40, 7);
+        sc.fillStyle = kp.alert ? 'rgba(255, 184, 0, 0.18)' : 'rgba(11, 22, 46, 0.95)';
+        sc.fill();
+        sc.strokeStyle = kp.alert ? '#ffb800' : 'rgba(0, 240, 255, 0.25)';
+        sc.lineWidth = 1;
+        sc.stroke();
+        sc.fillStyle = kp.alert ? '#ffd975' : '#8cb2d4';
+        sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'left';
+        sc.textBaseline = 'top';
+        sc.fillText(kp.l, kx + 10, 27);
+        sc.fillStyle = kp.col;
+        sc.font = 'bold 16px ui-monospace, Menlo, monospace';
+        sc.fillText(kp.v, kx + 10, 40);
+        kx += 116;
+      }
+      roundRect(sc, recBox.x, recBox.y, recBox.w, recBox.h, 7);
+      sc.fillStyle = 'rgba(255, 42, 133, 0.16)';
+      sc.fill();
+      sc.strokeStyle = '#ff2a85';
+      sc.lineWidth = 1.2;
+      sc.stroke();
+
+      // 3. Tactical Status Bar (y=76, h=30)
+      roundRect(sc, 20, 76, 1880, 30, 8);
+      sc.fillStyle = 'rgba(7, 15, 31, 0.92)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.26)';
+      sc.lineWidth = 1;
+      sc.stroke();
+
+      const tacPills = [
+        { k: 'all', lbl: 'ALL' },
+        { k: 'active', lbl: 'ACTIVE' },
+        { k: 'alerts', lbl: 'ALERTS' },
+        { k: 'stalled', lbl: 'STALLED' }
+      ];
+      let tx = 30;
+      for (const tp of tacPills) {
+        const isSel = activeTacFilter === tp.k;
+        const pw = tp.lbl.length * 7.5 + 18;
+        roundRect(sc, tx, 81, pw, 20, 4);
+        sc.fillStyle = isSel ? (tp.k === 'alerts' ? '#ffb800' : '#00f0ff') : 'rgba(9, 18, 37, 0.90)';
+        sc.fill();
+        sc.strokeStyle = isSel ? (tp.k === 'alerts' ? '#ffb800' : '#00f0ff') : 'rgba(120, 144, 178, 0.30)';
+        sc.stroke();
+        sc.fillStyle = isSel ? '#04101c' : '#8cb2d4';
+        sc.font = 'bold 10px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'center';
+        sc.textBaseline = 'middle';
+        sc.fillText(tp.lbl, tx + pw / 2, 91.5);
+        tx += pw + 6;
+      }
+      if (focusedSqObj) {
+        const sLbl = 'SQUAD: ' + truncText(focusedSqObj.name, 18) + ' ×';
+        const sw = Math.min(220, sLbl.length * 6.8 + 16);
+        roundRect(sc, tx + 4, 81, sw, 20, 4);
+        sc.fillStyle = 'rgba(0, 255, 157, 0.14)';
+        sc.fill();
+        sc.strokeStyle = 'rgba(0, 255, 157, 0.55)';
+        sc.stroke();
+        sc.fillStyle = '#00ff9d';
+        sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'center';
+        sc.fillText(sLbl, tx + 4 + sw / 2, 91.5);
+      }
+
+      // Tactical Right Controls (Search + FIT SCREEN / SCROLL 1:1 + MATRIX ON/OFF + SFX ON/OFF)
+      const sfxOn = Boolean(cinLayout.sfxEnabled);
+      const tacRightBtns = [
+        { lbl: sfxOn ? 'SFX ON' : 'SFX OFF', on: sfxOn, col: '#00ff9d' },
+        { lbl: matrixRainEnabled ? 'MATRIX ON' : 'MATRIX OFF', on: matrixRainEnabled, col: '#00ff88' },
+        { lbl: densityCompact ? 'FIT SCREEN' : 'SCROLL 1:1', on: densityCompact, col: '#00f0ff' }
+      ];
+      let rx = 1888;
+      for (const rb of tacRightBtns) {
+        const bw = rb.lbl.length * 7 + 18;
+        rx -= bw;
+        roundRect(sc, rx, 81, bw, 20, 4);
+        sc.fillStyle = rb.on ? (rb.col + '22') : 'rgba(9, 18, 37, 0.90)';
+        sc.fill();
+        sc.strokeStyle = rb.on ? rb.col : 'rgba(120, 144, 178, 0.30)';
+        sc.stroke();
+        sc.fillStyle = rb.on ? rb.col : '#8cb2d4';
+        sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'center';
+        sc.textBaseline = 'middle';
+        sc.fillText(rb.lbl, rx + bw / 2, 91.5);
+        rx -= 6;
+      }
+      const searchW = 220;
+      const searchX = rx - searchW;
+      roundRect(sc, searchX, 81, searchW, 20, 4);
+      sc.fillStyle = 'rgba(4, 10, 22, 0.92)';
+      sc.fill();
+      sc.strokeStyle = searchQuery ? '#00f0ff' : 'rgba(0, 240, 255, 0.28)';
+      sc.stroke();
+      sc.fillStyle = searchQuery ? '#eef9ff' : 'rgba(123, 149, 184, 0.65)';
+      sc.font = '10px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'left';
+      sc.fillText(truncText(searchQuery || 'Filter bots, squads, jobs, hosts (/)', 30), searchX + 8, 91.5);
+
+      // 4. Deck Stage Frame (y=112, h=910 -> bottom 1022)
+      roundRect(sc, 20, 112, 1880, 910, 10);
+      sc.fillStyle = 'rgba(5, 11, 21, 0.90)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.26)';
+      sc.lineWidth = 1.2;
+      sc.stroke();
+
+      // Deck Head (y=120)
+      sc.fillStyle = '#00f0ff';
+      sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'left';
+      sc.textBaseline = 'middle';
+      sc.fillText('// LIVE TEAM TOPOLOGY', 32, 128);
+      sc.fillStyle = '#8cb2d4';
+      sc.fillText('· BOT BRAINS → TAILSCALE → MACHINES & WORKERS', 194, 128);
+
+      const legendItems = [
+        { lbl: 'DONE', col: '#00ff9d' },
+        { lbl: 'WORKING', col: '#ff2a85' },
+        { lbl: 'NEED ME', col: '#ffb800' }
+      ];
+      let lgX = 1886;
+      for (const lg of legendItems) {
+        const lw = lg.lbl.length * 6.8 + 16;
+        lgX -= lw;
+        sc.beginPath(); sc.arc(lgX + 5, 128, 3.5, 0, Math.PI * 2);
+        sc.fillStyle = lg.col; sc.fill();
+        sc.fillStyle = '#9bb7d9';
+        sc.font = 'bold 10px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'left';
+        sc.fillText(lg.lbl, lgX + 12, 128);
+        lgX -= 8;
+      }
+
+      // Engine Mix Strip (y=142, h=26)
+      roundRect(sc, 28, 142, 1864, 26, 6);
+      sc.fillStyle = 'rgba(4, 9, 19, 0.96)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.20)';
+      sc.lineWidth = 1;
+      sc.stroke();
+      sc.fillStyle = '#8cb2d4';
+      sc.font = 'bold 10.5px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'left';
+      sc.fillText('ENGINE MIX', 40, 155);
+      let segX = 128;
+      const mixBarW = 940;
+      for (const eg of engineList) {
+        const sw = Math.max(22, Math.round(((eg.bots + eg.workers) / engineTotal) * mixBarW));
+        const drawW = Math.min(sw - 3, 128 + mixBarW - segX);
+        if (drawW > 2) {
+          roundRect(sc, segX, 150, drawW, 9, 4.5);
+          sc.fillStyle = eg.color;
+          sc.fill();
+        }
+        segX += sw;
+      }
+      let chipX = 1090;
+      for (const eg of engineList.slice(0, 6)) {
+        const lbl = eg.name + ' ' + eg.bots + 'B·' + eg.workers + 'W';
+        const cw = lbl.length * 6.8 + 20;
+        if (chipX + cw > 1884) break;
+        roundRect(sc, chipX, 146, cw, 18, 4);
+        sc.fillStyle = 'rgba(7, 15, 32, 0.90)';
+        sc.fill();
+        sc.strokeStyle = eg.color + '55';
+        sc.stroke();
+        sc.fillStyle = eg.color;
+        sc.font = 'bold 10px ui-monospace, Menlo, monospace';
+        sc.fillText('● ' + lbl, chipX + 7, 155);
+        chipX += cw + 6;
+      }
+
+      // Needs You Alert Bar when nyCount > 0 (y=172, h=26)
+      if (cinNyList.length > 0) {
+        roundRect(sc, 28, 172, 1864, 26, 6);
+        sc.fillStyle = 'rgba(32, 22, 8, 0.95)';
+        sc.fill();
+        sc.strokeStyle = 'rgba(255, 184, 0, 0.58)';
+        sc.stroke();
+        sc.fillStyle = '#ffb800';
+        sc.font = 'bold 10.5px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'left';
+        sc.fillText('● ACTION REQUIRED (' + cinNyList.length + ')', 40, 185);
+        const nySlice = cinNyList.slice(0, 3);
+        const nyMaxChars = nySlice.length === 1 ? 110 : nySlice.length === 2 ? 66 : 46;
+        const nyMaxW = nySlice.length === 1 ? 920 : 540;
+        let nx = 210;
+        for (const ny of nySlice) {
+          const matchedBot = (data.bots || []).find((b) => b.name === ny.bot);
+          const tag = ny.kind === 'permission' ? 'PERM' : (ny.number != null ? ('#' + ny.number) : 'ITEM');
+          const nyStr = tag + ' ' + (matchedBot?.shortName || ny.bot || 'Bot') + ' @' + hostShort(ny.host || 'local') + ': ' + (ny.question || ny.title || 'Needs decision');
+          const disp = truncText(nyStr, nyMaxChars);
+          const nw = Math.min(nyMaxW, disp.length * 6.6 + 18);
+          if (nx + nw > 1884) break;
+          roundRect(sc, nx, 175, nw, 20, 4);
+          sc.fillStyle = 'rgba(14, 20, 38, 0.94)';
+          sc.fill();
+          sc.strokeStyle = 'rgba(255, 168, 36, 0.55)';
+          sc.stroke();
+          sc.fillStyle = '#fff3d1';
+          sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+          sc.fillText(disp, nx + 8, 185);
+          nx += nw + 8;
+        }
+      }
+
+      // 5. 3-Column Deck Grid Coordinates (Left 460 | Center 616 | Right 768)
+      const gridTop = cinNyList.length > 0 ? 204 : 174;
+      const gridBot = 1014;
+      const gridH = gridBot - gridTop;
+      const leftBay = { x: 28, y: gridTop, w: 460, h: gridH };
+      const corridorBox = { x: 498, y: gridTop, w: 616, h: gridH };
+      const rightBay = { x: 1124, y: gridTop, w: 768, h: gridH };
+
+      // =====================================================================
+      // LEFT BAY: BOT BRAINS (SQUADS, COLLAPSED SQUADS, STANDALONE BOTS)
+      // =====================================================================
+      roundRect(sc, leftBay.x, leftBay.y, leftBay.w, leftBay.h, 8);
+      sc.fillStyle = 'rgba(4, 9, 19, 0.95)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.26)';
+      sc.lineWidth = 1.2;
+      sc.stroke();
+
+      roundRect(sc, leftBay.x + 8, leftBay.y + 8, leftBay.w - 16, 24, 5);
+      sc.fillStyle = 'rgba(0, 240, 255, 0.10)';
+      sc.fill();
+      sc.fillStyle = '#00f0ff';
+      sc.font = 'bold 11.5px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'left';
+      sc.textBaseline = 'middle';
+      sc.fillText('BOT BRAINS', leftBay.x + 18, leftBay.y + 20);
+      sc.fillStyle = '#9effd1';
+      sc.textAlign = 'right';
+      sc.font = 'bold 10px ui-monospace, Menlo, monospace';
+      sc.fillText(bayPill, leftBay.x + leftBay.w - 18, leftBay.y + 20);
+
+      const lContentX = leftBay.x + 12;
+      const lContentY = leftBay.y + 38;
+      const lAvailW = leftBay.w - 20;
+      const lAvailH = leftBay.h - 46;
+      const spine = { x: leftBay.x + 6, top: lContentY + 2, bot: leftBay.y + leftBay.h - 10 };
+      sc.beginPath(); sc.moveTo(spine.x, spine.top); sc.lineTo(spine.x, spine.bot);
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.40)'; sc.lineWidth = 1.6; sc.stroke();
+
+      // Build Left Bay layout items (matching renderDom)
+      const leftBlocks = [];
+      for (const item of cinLayout.items) {
+        if (item.kind === 'squad') {
+          const sq = cinSqMap.get(item.squadId);
+          if (!sq) continue;
+          const allMembers = sq.botKeys.map((k) => cinBotMap.get(k)).filter(Boolean);
+          const visMembers = allMembers.filter((b) => botVisibleCin(b, sq.name));
+          if (visMembers.length === 0) continue;
+          if (sq.collapsed) {
+            const progMembers = visMembers.filter((b) => typeof b.progressPct === 'number' && Number.isFinite(b.progressPct));
+            const avgProg = progMembers.length > 0
+              ? Math.round(progMembers.reduce((acc, b) => acc + b.progressPct, 0) / progMembers.length)
+              : null;
+            const h = avgProg !== null ? 54 : 40;
+            leftBlocks.push({ kind: 'squad-collapsed', sq, members: visMembers, avgProg, h });
+          } else {
+            const cards = visMembers.map((b) => describeBotCard(b, sq.id));
+            const bodyH = cards.reduce((acc, cd) => acc + cd.h, 0) + Math.max(0, cards.length - 1) * 5 + 12;
+            leftBlocks.push({ kind: 'squad-expanded', sq, members: visMembers, cards, hdrH: 28, h: 28 + bodyH });
+          }
+        } else {
+          const b = cinBotMap.get(item.botKey);
+          if (!b || !botVisibleCin(b, '')) continue;
+          const cd = describeBotCard(b, null);
+          leftBlocks.push({ kind: 'bot', card: cd, h: cd.h });
+        }
+      }
+
+      const lNaturalH = leftBlocks.reduce((acc, blk) => acc + blk.h, 0) + Math.max(0, leftBlocks.length - 1) * 6;
+      const leftScale = lNaturalH <= lAvailH || lNaturalH === 0
+        ? 1
+        : Math.max(0.42, Math.floor((lAvailH / lNaturalH) * 1000) / 1000);
+      const lLogicalW = lAvailW / leftScale;
+
       const botBoxes = new Map();
-      const botLeftX = 56, botW = 430;
-      let squadBreaksCount = 0;
-      for (let i = 1; i < orderedBots.length; i++) {
-        if (orderedBots[i].squad !== orderedBots[i - 1].squad) squadBreaksCount++;
+      const workingSweepRects = [];
+      const orderedVisibleBots = [];
+
+      sc.save();
+      sc.beginPath();
+      sc.rect(lContentX - 2, lContentY - 2, lAvailW + 6, lAvailH + 4);
+      sc.clip();
+      sc.translate(lContentX, lContentY);
+      sc.scale(leftScale, leftScale);
+
+      if (leftBlocks.length === 0) {
+        sc.fillStyle = 'rgba(123, 149, 184, 0.72)';
+        sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'left';
+        sc.textBaseline = 'top';
+        sc.fillText('NO MATCHING BOTS', 8, 8);
+      } else {
+        let ly = 0;
+        for (const blk of leftBlocks) {
+          if (blk.kind === 'squad-collapsed') {
+            const sq = blk.sq;
+            const hex = squadAccentHex(sq.color);
+            const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16);
+            roundRect(sc, 0, ly, lLogicalW, blk.h, 7);
+            sc.fillStyle = 'rgba(' + r + ',' + g + ',' + bl + ',0.11)';
+            sc.fill();
+            sc.strokeStyle = focusedSquadId === sq.id ? hex : 'rgba(' + r + ',' + g + ',' + bl + ',0.48)';
+            sc.lineWidth = focusedSquadId === sq.id ? 1.8 : 1.3;
+            sc.stroke();
+            // Left accent bar
+            roundRect(sc, 0, ly, 4, blk.h, 2);
+            sc.fillStyle = hex;
+            sc.fill();
+
+            // 2x2 status dot grid
+            roundRect(sc, 10, ly + 9, 22, 22, 4);
+            sc.fillStyle = 'rgba(4, 10, 22, 0.90)';
+            sc.fill();
+            sc.strokeStyle = 'rgba(' + r + ',' + g + ',' + bl + ',0.45)';
+            sc.lineWidth = 1;
+            sc.stroke();
+            for (let di = 0; di < 4; di++) {
+              const mb = blk.members[di];
+              const dx = 14 + (di % 2) * 8;
+              const dy = ly + 13 + Math.floor(di / 2) * 8;
+              sc.fillStyle = !mb ? 'rgba(120, 144, 178, 0.18)'
+                : (mb.needsYouCount || 0) > 0 ? '#ffb800'
+                : mb.state === 'working' ? '#ff2a85'
+                : mb.state === 'unread' ? '#ffb800'
+                : 'rgba(0, 240, 255, 0.55)';
+              sc.fillRect(dx, dy, 6, 6);
+            }
+
+            const activeOps = blk.members.filter((b) => b.state === 'working').length;
+            const needCnt = blk.members.reduce((acc, b) => acc + (b.needsYouCount || 0), 0);
+            const badges = [
+              { txt: String(blk.members.length), bg: 'rgba(120, 144, 178, 0.18)', fg: '#eef9ff', bd: 'rgba(120, 144, 178, 0.35)' },
+              ...(activeOps > 0 ? [{ txt: activeOps + ' RUN', bg: 'rgba(255, 42, 133, 0.22)', fg: '#ff8bc0', bd: 'rgba(255, 42, 133, 0.55)' }] : []),
+              ...(needCnt > 0 ? [{ txt: needCnt + ' NEED', bg: '#ffb800', fg: '#081220', bd: '#ffe28a' }] : [])
+            ];
+            let bx = lLogicalW - 14;
+            for (let bi = badges.length - 1; bi >= 0; bi--) {
+              const bgInfo = badges[bi];
+              const bw = Math.max(20, bgInfo.txt.length * 6.5 + 10);
+              bx -= bw;
+              roundRect(sc, bx, ly + 11, bw, 16, 3.5);
+              sc.fillStyle = bgInfo.bg; sc.fill();
+              sc.strokeStyle = bgInfo.bd; sc.lineWidth = 0.9; sc.stroke();
+              sc.fillStyle = bgInfo.fg;
+              sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+              sc.textAlign = 'center';
+              sc.textBaseline = 'middle';
+              sc.fillText(bgInfo.txt, bx + bw / 2, ly + 19.5);
+              bx -= 4;
+            }
+
+            sc.fillStyle = '#eef9ff';
+            sc.font = 'bold 12px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'left';
+            sc.textBaseline = 'middle';
+            const maxSqChars = Math.max(10, Math.floor((bx - 42) / 7.5));
+            sc.fillText(truncText(sq.name, maxSqChars) + ' ▸', 40, ly + 19.5);
+
+            if (blk.avgProg !== null) {
+              drawCinemaProgressBar(sc, 40, ly + 35, lLogicalW - 56, blk.avgProg);
+            }
+
+            // Unified collapsed squad portOut
+            const pLocalX = lLogicalW - 2;
+            const pLocalY = ly + blk.h / 2;
+            sc.beginPath(); sc.arc(pLocalX, pLocalY, 4.2, 0, Math.PI * 2);
+            sc.fillStyle = needCnt > 0 ? '#ffb800' : activeOps > 0 ? '#ff2a85' : '#071326';
+            sc.fill();
+            sc.strokeStyle = (needCnt > 0 || activeOps > 0) ? '#ffffff' : hex;
+            sc.lineWidth = 1.5;
+            sc.stroke();
+
+            const mappedPort = { x: lContentX + pLocalX * leftScale, y: lContentY + pLocalY * leftScale };
+            for (const mb of blk.members) {
+              orderedVisibleBots.push(mb);
+              botBoxes.set(mb.name, { bot: mb, portOut: mappedPort });
+            }
+            if (activeOps > 0) {
+              workingSweepRects.push({
+                x: lContentX,
+                y: lContentY + ly * leftScale,
+                w: lLogicalW * leftScale,
+                h: blk.h * leftScale,
+                r: 7 * leftScale
+              });
+            }
+          } else if (blk.kind === 'squad-expanded') {
+            const sq = blk.sq;
+            const hex = squadAccentHex(sq.color);
+            const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16);
+            roundRect(sc, 0, ly, lLogicalW, blk.h, 7);
+            sc.fillStyle = 'rgba(4, 10, 18, 0.94)';
+            sc.fill();
+            sc.strokeStyle = focusedSquadId === sq.id ? hex : 'rgba(' + r + ',' + g + ',' + bl + ',0.45)';
+            sc.lineWidth = focusedSquadId === sq.id ? 1.8 : 1.3;
+            sc.stroke();
+
+            // Header gradient
+            const hdrG = sc.createLinearGradient(0, ly, lLogicalW, ly);
+            hdrG.addColorStop(0, 'rgba(' + r + ',' + g + ',' + bl + ',0.24)');
+            hdrG.addColorStop(0.68, 'rgba(' + r + ',' + g + ',' + bl + ',0.10)');
+            hdrG.addColorStop(1, 'rgba(12, 20, 36, 0.94)');
+            roundRect(sc, 0, ly, lLogicalW, blk.hdrH, 6);
+            sc.fillStyle = hdrG;
+            sc.fill();
+
+            // Left accent stripe
+            roundRect(sc, 0, ly, 4, blk.h, 2);
+            sc.fillStyle = hex;
+            sc.fill();
+
+            // Header bottom border
+            sc.beginPath(); sc.moveTo(4, ly + blk.hdrH); sc.lineTo(lLogicalW, ly + blk.hdrH);
+            sc.strokeStyle = 'rgba(' + r + ',' + g + ',' + bl + ',0.45)';
+            sc.lineWidth = 1.2; sc.stroke();
+
+            // Vertical inner guide line
+            sc.beginPath(); sc.moveTo(8, ly + blk.hdrH + 6); sc.lineTo(8, ly + blk.h - 6);
+            sc.strokeStyle = 'rgba(' + r + ',' + g + ',' + bl + ',0.32)';
+            sc.lineWidth = 1.5; sc.stroke();
+
+            const activeOps = blk.members.filter((b) => b.state === 'working').length;
+            const countLabel = blk.members.length + (blk.members.length === 1 ? ' BOT' : ' BOTS');
+            sc.fillStyle = hex;
+            sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'left';
+            sc.textBaseline = 'middle';
+            sc.fillText('▼', 10, ly + blk.hdrH / 2);
+
+            sc.fillStyle = '#f8fafc';
+            sc.font = 'bold 11.5px ui-monospace, Menlo, monospace';
+            const sqTitle = truncText(sq.name, 20);
+            sc.fillText(sqTitle, 25, ly + blk.hdrH / 2);
+            let pillX = 25 + Math.min(180, sc.measureText(sqTitle).width) + 8;
+
+            const cntW = countLabel.length * 6.5 + 10;
+            roundRect(sc, pillX, ly + 6, cntW, 16, 4);
+            sc.fillStyle = 'rgba(' + r + ',' + g + ',' + bl + ',0.22)'; sc.fill();
+            sc.strokeStyle = 'rgba(' + r + ',' + g + ',' + bl + ',0.48)'; sc.lineWidth = 0.9; sc.stroke();
+            sc.fillStyle = '#f8fafc';
+            sc.font = 'bold 9.2px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'center';
+            sc.fillText(countLabel, pillX + cntW / 2, ly + 14.5);
+            pillX += cntW + 6;
+
+            if (activeOps > 0) {
+              const runTxt = activeOps + ' RUN';
+              const rw = runTxt.length * 6.5 + 10;
+              roundRect(sc, pillX, ly + 6, rw, 16, 4);
+              sc.fillStyle = 'rgba(255, 42, 133, 0.22)'; sc.fill();
+              sc.strokeStyle = 'rgba(255, 42, 133, 0.55)'; sc.stroke();
+              sc.fillStyle = '#ff8bc0';
+              sc.fillText(runTxt, pillX + rw / 2, ly + 14.5);
+            }
+
+            // Color dot indicator on right of squad header
+            sc.beginPath(); sc.arc(lLogicalW - 16, ly + blk.hdrH / 2, 5.5, 0, Math.PI * 2);
+            sc.fillStyle = hex; sc.fill();
+            sc.strokeStyle = 'rgba(255, 255, 255, 0.85)'; sc.lineWidth = 1.2; sc.stroke();
+
+            // Nested Bot cards
+            let by = ly + blk.hdrH + 6;
+            for (const cd of blk.cards) {
+              const pLocal = drawBotCardStatic(sc, cd, 14, by, lLogicalW - 20);
+              orderedVisibleBots.push(cd.bot);
+              botBoxes.set(cd.bot.name, {
+                bot: cd.bot,
+                portOut: { x: lContentX + pLocal.x * leftScale, y: lContentY + pLocal.y * leftScale }
+              });
+              if (cd.isWorking) {
+                workingSweepRects.push({
+                  x: lContentX + 14 * leftScale,
+                  y: lContentY + by * leftScale,
+                  w: (lLogicalW - 20) * leftScale,
+                  h: cd.h * leftScale,
+                  r: 6 * leftScale
+                });
+              }
+              by += cd.h + 5;
+            }
+          } else if (blk.kind === 'bot') {
+            const pLocal = drawBotCardStatic(sc, blk.card, 0, ly, lLogicalW);
+            orderedVisibleBots.push(blk.card.bot);
+            botBoxes.set(blk.card.bot.name, {
+              bot: blk.card.bot,
+              portOut: { x: lContentX + pLocal.x * leftScale, y: lContentY + pLocal.y * leftScale }
+            });
+            if (blk.card.isWorking) {
+              workingSweepRects.push({
+                x: lContentX,
+                y: lContentY + ly * leftScale,
+                w: lLogicalW * leftScale,
+                h: blk.h * leftScale,
+                r: 6 * leftScale
+              });
+            }
+          }
+          ly += blk.h + 6;
+        }
       }
-      const sqGap = orderedBots.length > 12 ? 8 : 14;
-      const rowGap = orderedBots.length > 12 ? 4 : 6;
-      const availBotH = 786;
-      const botH = Math.max(
-        26,
-        Math.min(54, Math.floor((availBotH - squadBreaksCount * sqGap - Math.max(0, orderedBots.length - 1) * rowGap) / Math.max(1, orderedBots.length)))
-      );
-      let curY = 186;
-      let prevSquad = null;
-      for (const b of orderedBots) {
-        if (prevSquad && prevSquad !== b.squad) curY += sqGap;
-        prevSquad = b.squad;
-        botBoxes.set(b.name, {
-          bot: b, x: botLeftX, y: curY, w: botW, h: botH,
-          portOut: { x: botLeftX + botW, y: curY + botH / 2 }
-        });
-        curY += botH + rowGap;
-      }
+      sc.restore();
+
+      // =====================================================================
+      // RIGHT COMMAND BAY: LIVE JOBS | OPS FEED | ALERT DESK
+      // =====================================================================
+      roundRect(sc, rightBay.x, rightBay.y, rightBay.w, rightBay.h, 8);
+      sc.fillStyle = 'rgba(4, 8, 17, 0.95)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.24)';
+      sc.lineWidth = 1.2;
+      sc.stroke();
+
+      // Command Tab Strip
+      roundRect(sc, rightBay.x + 8, rightBay.y + 8, rightBay.w - 16, 28, 6);
+      sc.fillStyle = 'rgba(5, 11, 24, 0.94)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.22)';
+      sc.stroke();
+      const cmdTabsMeta = [
+        { key: 'jobs', lbl: 'LIVE JOBS', cnt: String((data.workers || []).length), hot: false },
+        { key: 'feed', lbl: 'OPS FEED', cnt: String(feedArr.length), hot: false },
+        { key: 'alerts', lbl: 'ALERT DESK', cnt: String(alertTotal), hot: alertTotal > 0 }
+      ];
+      const tabW = (rightBay.w - 28) / 3;
+      cmdTabsMeta.forEach((tb, ti) => {
+        const tbx = rightBay.x + 12 + ti * (tabW + 2);
+        const isAct = activeCmdTab === tb.key;
+        roundRect(sc, tbx, rightBay.y + 11, tabW, 22, 4);
+        sc.fillStyle = isAct ? 'rgba(0, 240, 255, 0.14)' : 'transparent';
+        sc.fill();
+        if (isAct) {
+          sc.strokeStyle = 'rgba(0, 240, 255, 0.48)';
+          sc.lineWidth = 1;
+          sc.stroke();
+        }
+        sc.fillStyle = isAct ? '#00f0ff' : '#8cb2d4';
+        sc.font = 'bold 10.5px ui-monospace, Menlo, monospace';
+        sc.textAlign = 'center';
+        sc.textBaseline = 'middle';
+        sc.fillText(tb.lbl + ' [' + tb.cnt + ']', tbx + tabW / 2, rightBay.y + 22);
+        if (tb.hot) {
+          const dotX = tbx + tabW - 16;
+          sc.beginPath(); sc.arc(dotX, rightBay.y + 22, 3.5, 0, Math.PI * 2);
+          sc.fillStyle = '#ffb800'; sc.fill();
+        }
+      });
+
+      const rContentX = rightBay.x + 10;
+      const rContentY = rightBay.y + 42;
+      const rAvailW = rightBay.w - 20;
+      const rAvailH = rightBay.h - 50;
 
       const hostBoxes = new Map();
       const workerBoxes = new Map();
-      const hostX = 1130, hostW = 754;
-      const availHostH = 852;
-      const hostCount = Math.max(1, sortedHosts.length);
-      const podGap = hostCount >= 4 ? 9 : 14;
-      const weights = sortedHosts.map((h) => (h.metrics?.gpu ? 1.16 : 1.0));
-      const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
-      const usableH = availHostH - (hostCount - 1) * podGap;
-      const podHeights = sortedHosts.map((_, idx) => {
-        const raw = Math.floor((usableH * weights[idx]) / totalWeight);
-        return Math.min(hostCount <= 2 ? 350 : 316, Math.max(136, raw));
-      });
-      let hy = 138;
-      sortedHosts.forEach((h, idx) => {
-        const ph = podHeights[idx] || 200;
-        const compactPod = ph < 220;
-        const gaugeR = ph < 185 ? 19 : compactPod ? 23 : ph < 260 ? 27 : 31;
-        const gaugeCy = 60 + gaugeR + 4;
-        const wStartOffset = h.metrics ? (gaugeCy + gaugeR + 36) : 74;
-        const wSlotH = compactPod ? 27 : 34;
-        const maxWorkers = Math.max(0, Math.min(3, Math.floor((ph - wStartOffset - 8) / (wSlotH + 4))));
-        const hWorkers = (data.workers || []).filter((w) => w.host === h.id).slice(0, maxWorkers);
-        hostBoxes.set(h.id, {
-          host: h, x: hostX, y: hy, w: hostW, h: ph,
-          gaugeR, gaugeCy, wSlotH,
-          portIn: { x: hostX, y: hy + 34 },
-          workers: hWorkers
-        });
-        const wStartY = hy + wStartOffset;
-        hWorkers.forEach((wk, wi) => {
-          const wy = wStartY + wi * (wSlotH + 4);
-          workerBoxes.set(wk.id, {
-            worker: wk, x: hostX + 14, y: wy, w: hostW - 28, h: wSlotH,
-            portIn: { x: hostX, y: wy + wSlotH / 2 }
-          });
-        });
-        hy += ph + podGap;
-      });
 
-      // Build Cinema Conduits
-      const visibleCinemaBotHostWorkers = new Set();
-      for (const wb of workerBoxes.values()) {
-        if (wb.worker?.bot) {
-          visibleCinemaBotHostWorkers.add(wb.worker.bot + '::' + wb.worker.host);
-        }
-      }
-      const cinemaConduits = [];
-      for (const b of orderedBots) {
-        const sb = botBoxes.get(b.name);
-        if (!sb) continue;
-        const ownHost = b.botHost || 'local';
-        const activeSet = new Set(Array.isArray(b.activeHosts) ? b.activeHosts : []);
-        const targets = botTargetHosts(b);
-        if (ownHost && !targets.includes(ownHost)) targets.unshift(ownHost);
-        for (const th of targets) {
-          const hb = hostBoxes.get(th);
-          if (!hb) continue;
-          const isOwnHost = th === ownHost;
-          if (!isOwnHost && visibleCinemaBotHostWorkers.has(b.name + '::' + th)) continue;
-          let kind = 'standby';
-          let color = squadColor(b.squad);
-          if (isOwnHost) {
-            if ((b.needsYouCount || 0) > 0) {
-              kind = 'needs-you';
-              color = '#ffb800';
-            } else {
-              const isBotLive = b.state === 'working';
-              kind = isBotLive ? 'bot-live' : 'standby';
-              color = isBotLive ? '#ff2a85' : squadColor(b.squad);
-            }
-          } else if (activeSet.has(th)) {
-            kind = 'bot-live';
-            color = '#ff2a85';
-          } else {
-            kind = 'history';
-            color = squadColor(b.squad);
+      if (activeCmdTab === 'feed') {
+        const filteredFeed = feedArr.filter((it) => {
+          if (activeTacFilter === 'alerts' && it.severity !== 'warn' && it.severity !== 'crit') return false;
+          return matchesSearchText([it.message, it.bot, it.host, it.category]);
+        }).slice(0, 24);
+        const rowH = 26;
+        const totalFeedH = filteredFeed.length ? filteredFeed.length * (rowH + 5) : 32;
+        const fScale = totalFeedH <= rAvailH ? 1 : Math.max(0.42, Math.floor((rAvailH / totalFeedH) * 1000) / 1000);
+        const fLogicalW = rAvailW / fScale;
+        sc.save();
+        sc.beginPath(); sc.rect(rContentX, rContentY, rAvailW, rAvailH); sc.clip();
+        sc.translate(rContentX, rContentY); sc.scale(fScale, fScale);
+        if (!filteredFeed.length) {
+          sc.fillStyle = 'rgba(123, 149, 184, 0.72)';
+          sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+          sc.textAlign = 'left'; sc.textBaseline = 'top';
+          sc.fillText('NO OPS TRANSITIONS RECORDED YET · LISTENING FOR REAL DELTA EVENTS', 8, 8);
+        } else {
+          let fy = 0;
+          for (const it of filteredFeed) {
+            roundRect(sc, 0, fy, fLogicalW, rowH, 5);
+            sc.fillStyle = 'rgba(7, 15, 32, 0.94)'; sc.fill();
+            sc.strokeStyle = 'rgba(0, 240, 255, 0.18)'; sc.lineWidth = 1; sc.stroke();
+            const sev = String(it.severity || 'info').toUpperCase();
+            roundRect(sc, 8, fy + 5, 42, 16, 3);
+            sc.fillStyle = sev === 'CRIT' ? '#ff2a85' : sev === 'WARN' ? '#ffb800' : sev === 'OK' ? 'rgba(0, 255, 157, 0.16)' : 'rgba(0, 240, 255, 0.16)';
+            sc.fill();
+            sc.fillStyle = sev === 'CRIT' ? '#fff' : sev === 'WARN' ? '#081220' : sev === 'OK' ? '#00ff9d' : '#00f0ff';
+            sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'center'; sc.textBaseline = 'middle';
+            sc.fillText(sev, 29, fy + 13.5);
+            sc.fillStyle = '#8cb2d4'; sc.textAlign = 'left';
+            sc.fillText(fmtTime(it.ts), 58, fy + 13.5);
+            sc.fillStyle = '#eef9ff';
+            sc.fillText(truncText(it.message || '', Math.max(40, Math.floor((fLogicalW - 135) / 6.3))), 124, fy + 13.5);
+            fy += rowH + 5;
           }
-          cinemaConduits.push({
-            src: sb.portOut, dst: hb.portIn,
-            color,
-            kind
+        }
+        sc.restore();
+      } else if (activeCmdTab === 'alerts') {
+        const alertCards = [];
+        for (const ny of cinNyList) {
+          if (!matchesSearchText([ny.bot, ny.title, ny.question, ny.host, ny.chatTitle])) continue;
+          alertCards.push({
+            crit: false,
+            title: (ny.kind === 'permission' ? '[PERM] ' : (ny.number != null ? '#' + ny.number + ' ' : '')) + ny.bot + ' @' + hostShort(ny.host),
+            wait: ny.updatedAt ? ('WAIT ' + fmtDurationShort(Date.now() - ny.updatedAt)) : 'WAITING',
+            sub: ny.question || ny.title || 'Needs decision',
+            badge: botSquadLabelFor(ny.bot) || '',
+            actions: 'JUMP ↗  ·  INSPECT ⓘ  ·  SNOOZE 15m'
           });
         }
-      }
-      for (const w of data.workers || []) {
-        if (!w.bot) continue;
-        const wb = workerBoxes.get(w.id);
-        if (!wb) continue;
-        const sb = botBoxes.get(w.bot);
-        if (!sb) continue;
-        cinemaConduits.push({
-          src: sb.portOut, dst: wb.portIn,
-          color: w.state === 'permission' ? '#ffb800' : w.state === 'working' ? '#ff2a85' : w.state === 'succeeded' ? '#00ff9d' : squadColor(w.squad),
-          kind: w.state === 'permission' ? 'needs-you' : w.state === 'working' ? 'worker-live' : 'worker-recent'
+        for (const w of data.workers || []) {
+          if (w.state !== 'failed' && !w.stalled) continue;
+          if (!matchesSearchText([w.title, w.bot, w.host, w.branch, w.sessionTitle])) continue;
+          alertCards.push({
+            crit: w.state === 'failed',
+            title: (w.state === 'failed' ? 'FAILED JOB · ' : 'STALLED JOB · ') + w.title,
+            wait: '@' + hostShort(w.host),
+            sub: w.sessionTitle || w.workspacePath || 'Worker alert',
+            badge: '',
+            actions: 'INSPECT ⓘ'
+          });
+        }
+        for (const h of data.hosts || []) {
+          const sat = hostMaxSaturation(h);
+          const isSat = Boolean(sat && sat.v >= 85);
+          if (h.online && !isSat) continue;
+          if (!matchesSearchText([h.label, h.id, h.role])) continue;
+          alertCards.push({
+            crit: !h.online || (sat && sat.v >= 93),
+            title: (!h.online ? 'HOST OFFLINE · ' : 'HOST SATURATION · ') + h.label,
+            wait: !h.online ? 'DISCONNECTED' : (sat.k + ' ' + sat.v + '%'),
+            sub: h.specs || h.endpoint || '',
+            badge: '',
+            actions: ''
+          });
+        }
+        const cardH = 56;
+        const totalAdH = alertCards.length ? alertCards.length * (cardH + 6) : 32;
+        const aScale = totalAdH <= rAvailH ? 1 : Math.max(0.42, Math.floor((rAvailH / totalAdH) * 1000) / 1000);
+        const aLogicalW = rAvailW / aScale;
+        sc.save();
+        sc.beginPath(); sc.rect(rContentX, rContentY, rAvailW, rAvailH); sc.clip();
+        sc.translate(rContentX, rContentY); sc.scale(aScale, aScale);
+        if (!alertCards.length) {
+          sc.fillStyle = 'rgba(123, 149, 184, 0.72)';
+          sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+          sc.textAlign = 'left'; sc.textBaseline = 'top';
+          sc.fillText('ALL CLEAR · ZERO ACTIVE ALERTS, STALLS OR FAILURES', 8, 8);
+        } else {
+          let ay = 0;
+          for (const ac of alertCards) {
+            roundRect(sc, 0, ay, aLogicalW, cardH, 6);
+            sc.fillStyle = 'rgba(10, 18, 36, 0.95)'; sc.fill();
+            sc.strokeStyle = ac.crit ? 'rgba(255, 42, 133, 0.72)' : 'rgba(255, 184, 0, 0.48)';
+            sc.lineWidth = 1.2; sc.stroke();
+            roundRect(sc, 0, ay, 3.5, cardH, 2);
+            sc.fillStyle = ac.crit ? '#ff2a85' : '#ffb800'; sc.fill();
+            sc.fillStyle = '#eef9ff'; sc.font = 'bold 11.5px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'left'; sc.textBaseline = 'top';
+            sc.fillText(truncText(ac.title, 66), 12, ay + 7);
+            sc.fillStyle = '#ffd975'; sc.textAlign = 'right'; sc.font = 'bold 10px ui-monospace, Menlo, monospace';
+            sc.fillText((ac.badge ? '[' + ac.badge + ']  ' : '') + ac.wait, aLogicalW - 12, ay + 8);
+            sc.fillStyle = '#d8ecff'; sc.textAlign = 'left'; sc.font = '10.5px ui-monospace, Menlo, monospace';
+            sc.fillText(truncText(ac.sub, 84), 12, ay + 24);
+            if (ac.actions) {
+              sc.fillStyle = '#00f0ff'; sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+              sc.fillText(ac.actions, 12, ay + 40);
+            }
+            ay += cardH + 6;
+          }
+        }
+        sc.restore();
+      } else {
+        // LIVE JOBS TAB: strict 1-column zero-occlusion Host Pods + Workers + Folding + 0W Standby
+        const sortedHosts = sortHostsForDeck(data.hosts || []).filter((h) => {
+          const hostWs = (data.workers || []).filter((w) => w.host === h.id && workerMatchesCin(w));
+          if (activeTacFilter === 'stalled' || activeTacFilter === 'active') {
+            if (hostWs.length === 0) return false;
+          }
+          if (activeTacFilter === 'alerts') {
+            const sat = hostMaxSaturation(h);
+            if (h.online && !(sat && sat.v >= 85) && hostWs.length === 0) return false;
+          }
+          if (searchQuery) {
+            return matchesSearchText([h.label, h.id, h.role, h.specs]) || hostWs.length > 0;
+          }
+          return true;
         });
+
+        const isFoldedMode = densityCompact && activeTacFilter === 'all' && !searchQuery;
+        const hostEntries = sortedHosts.map((h) => {
+          const allHostWorkers = (data.workers || []).filter((w) => w.host === h.id);
+          const hostWorkers = allHostWorkers.filter(workerMatchesCin);
+          const isLiveWorker = (w) => w.state === 'working' || w.state === 'permission' || w.state === 'failed' || w.stalled;
+          const liveWorkers = hostWorkers.filter(isLiveWorker);
+          const doneWorkers = hostWorkers.filter((w) => !isLiveWorker(w));
+          const isDoneExpanded = expandedDoneHosts.has(h.id);
+          const visibleWorkers = isFoldedMode
+            ? (isDoneExpanded ? [...liveWorkers, ...doneWorkers] : liveWorkers)
+            : hostWorkers;
+          const sat = hostMaxSaturation(h);
+          const m = h.metrics;
+          const isCompactStandby = densityCompact && allHostWorkers.length === 0 && (h.activeWorkers || 0) === 0 && Boolean(h.online) && !m?.gpu;
+          const hdrH = 54;
+          let bodyH = 12;
+          if (isCompactStandby) {
+            bodyH += (m ? 38 : 22) + 22;
+          } else {
+            if (m) {
+              bodyH += 72 + 26; // 5-gauge GPU or 3-gauge row + sparkline
+            } else {
+              bodyH += 24;
+            }
+            // Hosted workers dock
+            let dockInnerH = 18;
+            if (visibleWorkers.length > 0) {
+              for (const wk of visibleWorkers) {
+                const hasProg = typeof wk.progressPct === 'number' && Number.isFinite(wk.progressPct) && wk.progressPct >= 0 && wk.progressPct <= 100;
+                dockInnerH += (hasProg ? 56 : 44) + 4;
+              }
+            } else if (!isFoldedMode || doneWorkers.length === 0) {
+              dockInnerH += 22;
+            }
+            if (isFoldedMode && doneWorkers.length > 0) {
+              dockInnerH += 22;
+            }
+            bodyH += dockInnerH + 10;
+          }
+          return {
+            h, allHostWorkers, hostWorkers, liveWorkers, doneWorkers, isDoneExpanded,
+            visibleWorkers, sat, isCompactStandby, hdrH, totalH: hdrH + bodyH
+          };
+        });
+
+        const rNaturalH = hostEntries.reduce((acc, e) => acc + e.totalH, 0) + Math.max(0, hostEntries.length - 1) * 10;
+        const rightScale = rNaturalH <= rAvailH || rNaturalH === 0
+          ? 1
+          : Math.max(0.42, Math.floor((rAvailH / rNaturalH) * 1000) / 1000);
+        const rLogicalW = rAvailW / rightScale;
+
+        sc.save();
+        sc.beginPath();
+        sc.rect(rContentX - 2, rContentY - 2, rAvailW + 6, rAvailH + 4);
+        sc.clip();
+        sc.translate(rContentX, rContentY);
+        sc.scale(rightScale, rightScale);
+
+        if (!hostEntries.length) {
+          sc.fillStyle = 'rgba(123, 149, 184, 0.72)';
+          sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+          sc.textAlign = 'left';
+          sc.textBaseline = 'top';
+          sc.fillText('NO MATCHING HOSTS OR JOBS', 8, 8);
+        } else {
+          let ry = 0;
+          for (const entry of hostEntries) {
+            const { h, hostWorkers, doneWorkers, isDoneExpanded, visibleWorkers, sat, isCompactStandby } = entry;
+            const hostMeta = hostAccentMeta(h);
+            const isAct = (h.activeWorkers || 0) > 0;
+            const satCrit = Boolean(sat && sat.v >= 93);
+            const satWarn = Boolean(sat && sat.v >= 85 && !satCrit);
+
+            roundRect(sc, 0, ry, rLogicalW, entry.totalH, 8);
+            sc.fillStyle = 'rgba(4, 9, 19, 0.96)';
+            sc.fill();
+            sc.strokeStyle = satCrit ? 'rgba(255, 42, 133, 0.88)' : isAct ? 'rgba(255, 42, 133, 0.78)' : satWarn ? 'rgba(255, 184, 0, 0.72)' : ('rgba(' + hostMeta.rgb + ',0.48)');
+            sc.lineWidth = isAct ? 1.8 : 1.4;
+            sc.stroke();
+
+            // Header gradient
+            const hGrad = sc.createLinearGradient(0, ry, rLogicalW, ry);
+            hGrad.addColorStop(0, 'rgba(' + hostMeta.rgb + ',0.22)');
+            hGrad.addColorStop(0.72, 'rgba(' + hostMeta.rgb + ',0.08)');
+            hGrad.addColorStop(1, 'rgba(10, 18, 34, 0.94)');
+            roundRect(sc, 0, ry, rLogicalW, entry.hdrH, 7);
+            sc.fillStyle = hGrad;
+            sc.fill();
+
+            // Left accent stripe
+            roundRect(sc, 0, ry, 4.5, entry.totalH, 2);
+            sc.fillStyle = hostMeta.hex;
+            sc.fill();
+
+            // Header bottom border
+            sc.beginPath(); sc.moveTo(4.5, ry + entry.hdrH); sc.lineTo(rLogicalW, ry + entry.hdrH);
+            sc.strokeStyle = 'rgba(' + hostMeta.rgb + ',0.45)';
+            sc.lineWidth = 1.2; sc.stroke();
+
+            // Host title + role chip
+            sc.fillStyle = '#f8fafc';
+            sc.font = 'bold 13.5px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'left';
+            sc.textBaseline = 'middle';
+            const hostTitleStr = truncText(h.label, 28);
+            sc.fillText(hostTitleStr, 14, ry + 14);
+            const roleX = 14 + Math.min(260, sc.measureText(hostTitleStr).width) + 10;
+            const roleW = hostMeta.badge.length * 6.8 + 14;
+            roundRect(sc, roleX, ry + 6, roleW, 16, 4);
+            sc.fillStyle = 'rgba(' + hostMeta.rgb + ',0.20)'; sc.fill();
+            sc.strokeStyle = 'rgba(' + hostMeta.rgb + ',0.52)'; sc.lineWidth = 0.9; sc.stroke();
+            sc.fillStyle = hostMeta.hex;
+            sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'center';
+            sc.fillText(hostMeta.badge, roleX + roleW / 2, ry + 14.5);
+
+            // Right status pill + sat badge
+            const statusText = !h.online
+              ? ('OFFLINE' + (h.offlineSince ? (' ' + fmtDurationShort(Date.now() - h.offlineSince)) : ''))
+              : ('ONLINE · ' + (h.activeWorkers || 0) + 'W');
+            const stW = Math.max(76, statusText.length * 6.8 + 16);
+            const stX = rLogicalW - 12 - stW;
+            roundRect(sc, stX, ry + 6, stW, 16, 8);
+            sc.fillStyle = 'rgba(6, 15, 32, 0.9)'; sc.fill();
+            sc.strokeStyle = h.online ? '#00ff9d' : '#ff2a85'; sc.lineWidth = 1; sc.stroke();
+            sc.fillStyle = h.online ? '#00ff9d' : '#ff2a85';
+            sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'center';
+            sc.fillText(statusText, stX + stW / 2, ry + 14.5);
+
+            if (sat && sat.v >= 85) {
+              const satTxt = sat.k + ' ' + sat.v + '%';
+              const sbW = satTxt.length * 6.8 + 12;
+              const sbX = stX - 6 - sbW;
+              roundRect(sc, sbX, ry + 6, sbW, 16, 3.5);
+              sc.fillStyle = satCrit ? '#ff2a85' : '#ffb800'; sc.fill();
+              sc.fillStyle = satCrit ? '#ffffff' : '#081220';
+              sc.fillText(satTxt, sbX + sbW / 2, ry + 14.5);
+            }
+
+            // Specs + Endpoint
+            sc.fillStyle = '#8cb2d4';
+            sc.font = '10px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'left';
+            sc.fillText(truncText(h.specs || '', 56), 14, ry + 29);
+            sc.fillStyle = '#95b5d8';
+            sc.textAlign = 'right';
+            sc.fillText(truncText(String(h.endpoint || '').replace(/^ws:\/\//, ''), 34), rLogicalW - 12, ry + 29);
+
+            // Owner line
+            const owner = hostOwnerInfo(h, data.bots || [], data.workers || []);
+            roundRect(sc, 14, ry + 37, rLogicalW - 26, 13, 2.5);
+            sc.fillStyle = owner.cls === 'gpu' ? 'rgba(255, 184, 0, 0.09)' : owner.cls === 'qa' ? 'rgba(167, 123, 255, 0.10)' : 'rgba(0, 240, 255, 0.08)';
+            sc.fill();
+            sc.fillStyle = owner.cls === 'gpu' ? '#ffd46b' : owner.cls === 'qa' ? '#cbb2ff' : '#00f0ff';
+            sc.fillRect(14, ry + 37, 2.5, 13);
+            sc.font = 'bold 9.2px ui-monospace, Menlo, monospace';
+            sc.textAlign = 'left';
+            sc.fillText(truncText(owner.text, 78), 21, ry + 43.5);
+
+            // Host portIn
+            const hPortLocal = { x: 2, y: ry + 20 };
+            sc.beginPath(); sc.arc(hPortLocal.x, hPortLocal.y, 4.2, 0, Math.PI * 2);
+            sc.fillStyle = isAct ? '#ff2a85' : '#071326'; sc.fill();
+            sc.strokeStyle = isAct ? '#ffffff' : '#00ff9d'; sc.lineWidth = 1.5; sc.stroke();
+            hostBoxes.set(h.id, {
+              host: h,
+              portIn: { x: rContentX + hPortLocal.x * rightScale, y: rContentY + hPortLocal.y * rightScale }
+            });
+
+            // Host Body
+            let bodyY = ry + entry.hdrH + 6;
+            const m = h.metrics;
+            if (isCompactStandby) {
+              if (m) {
+                const gList = [
+                  { l: 'CPU', p: m.cpuPct, s: 'ld ' + m.load1, a: '#00f0ff' },
+                  { l: 'RAM', p: m.ramPct, s: m.ramUsedGb + '/' + m.ramTotalGb + 'G', a: '#00ff9d' },
+                  { l: 'DISK', p: m.diskPct, s: m.diskFreeGb + 'G free', a: '#a77bff' }
+                ];
+                const cw = (rLogicalW - 36) / 3;
+                gList.forEach((g, gi) => {
+                  drawCinemaCompactGauge(sc, 12 + gi * (cw + 6), bodyY, cw, 34, g.l, g.p, g.s, g.a);
+                });
+                bodyY += 38;
+              } else {
+                sc.fillStyle = 'rgba(123, 149, 184, 0.65)';
+                sc.font = '9.5px ui-monospace, Menlo, monospace';
+                sc.textAlign = 'left';
+                sc.fillText('TELEMETRY STANDBY...', 12, bodyY + 8);
+                bodyY += 22;
+              }
+              roundRect(sc, 12, bodyY, rLogicalW - 24, 18, 4);
+              sc.fillStyle = 'rgba(6, 13, 28, 0.72)'; sc.fill();
+              sc.strokeStyle = 'rgba(148, 163, 184, 0.22)'; sc.lineWidth = 1; sc.stroke();
+              sc.fillStyle = '#8cb2d4';
+              sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+              sc.textAlign = 'left';
+              sc.fillText('STANDBY · 0W · CLICK → SESSION', 20, bodyY + 9.5);
+            } else {
+              if (m) {
+                const hasGpu = Boolean(m.gpu);
+                const gItems = [
+                  { l: 'CPU', p: m.cpuPct, s: 'ld ' + m.load1, a: '#00f0ff' },
+                  { l: 'RAM', p: m.ramPct, s: m.ramUsedGb + '/' + m.ramTotalGb + 'G', a: '#00ff9d' },
+                  { l: 'DISK', p: m.diskPct, s: m.diskFreeGb + 'G free', a: '#a77bff' }
+                ];
+                if (hasGpu) {
+                  const vramPct = m.gpu.vramTotalMiB > 0 ? Math.round((m.gpu.vramUsedMiB / m.gpu.vramTotalMiB) * 100) : 0;
+                  gItems.push(
+                    { l: m.gpu.name || 'GPU', p: m.gpu.utilPct, s: m.gpu.tempC + '°C · ' + m.gpu.powerW + 'W', a: '#ffb800' },
+                    { l: 'VRAM', p: vramPct, s: m.gpu.vramUsedMiB + 'M/' + Math.round((m.gpu.vramTotalMiB || 0) / 1024) + 'G', a: '#ff2a85' }
+                  );
+                }
+                const gCount = gItems.length;
+                const cellW = (rLogicalW - 24 - (gCount - 1) * 6) / gCount;
+                gItems.forEach((g, gi) => {
+                  const gx = 12 + gi * (cellW + 6);
+                  roundRect(sc, gx, bodyY, cellW, 68, 5);
+                  sc.fillStyle = 'rgba(5, 13, 24, 0.90)'; sc.fill();
+                  sc.strokeStyle = 'rgba(0, 255, 136, 0.20)'; sc.lineWidth = 1; sc.stroke();
+                  drawCinemaGauge(sc, gx + cellW / 2, bodyY + 25, 19, g.l, g.p, g.s, g.a, 1);
+                });
+                bodyY += 72;
+                const hist = metricHist.get(h.id) || { cpu: [m.cpuPct, m.cpuPct, m.cpuPct], gpu: m.gpu ? [m.gpu.utilPct, m.gpu.utilPct, m.gpu.utilPct] : [] };
+                drawCinemaSparkline(sc, 12, bodyY, rLogicalW - 24, 22, hist.cpu, hist.gpu);
+                bodyY += 26;
+              } else {
+                sc.fillStyle = 'rgba(123, 149, 184, 0.65)';
+                sc.font = '9.5px ui-monospace, Menlo, monospace';
+                sc.textAlign = 'left';
+                sc.fillText('TELEMETRY STANDBY...', 12, bodyY + 10);
+                bodyY += 24;
+              }
+
+              // Hosted Workers Dock
+              const dockH = (ry + entry.totalH) - bodyY - 6;
+              roundRect(sc, 12, bodyY, rLogicalW - 24, dockH, 6);
+              sc.fillStyle = 'rgba(4, 8, 16, 0.78)'; sc.fill();
+              sc.strokeStyle = 'rgba(148, 163, 184, 0.20)'; sc.lineWidth = 1; sc.stroke();
+              // Left host guide inside workers dock
+              sc.fillStyle = 'rgba(' + hostMeta.rgb + ',0.38)';
+              sc.fillRect(17, bodyY + 6, 2, Math.max(8, dockH - 12));
+
+              sc.fillStyle = '#8cb2d4';
+              sc.font = 'bold 9px ui-monospace, Menlo, monospace';
+              sc.textAlign = 'left';
+              sc.fillText('HOSTED WORKERS (' + hostWorkers.length + ')', 24, bodyY + 10);
+              sc.textAlign = 'right';
+              sc.fillText('CLICK → SESSION', rLogicalW - 20, bodyY + 10);
+
+              let wy = bodyY + 18;
+              if (visibleWorkers.length > 0) {
+                for (const wk of visibleWorkers) {
+                  const hasProg = typeof wk.progressPct === 'number' && Number.isFinite(wk.progressPct) && wk.progressPct >= 0 && wk.progressPct <= 100;
+                  const wh = hasProg ? 56 : 44;
+                  const wx = 24;
+                  const ww = rLogicalW - 42;
+                  const isW = wk.state === 'working';
+                  const isPerm = wk.state === 'permission';
+                  const isFail = wk.state === 'failed';
+                  roundRect(sc, wx, wy, ww, wh, 4);
+                  sc.fillStyle = isPerm ? 'rgba(38, 28, 8, 0.94)' : isW ? 'rgba(38, 12, 32, 0.94)' : isFail ? 'rgba(42, 10, 18, 0.94)' : 'rgba(9, 18, 37, 0.94)';
+                  sc.fill();
+                  sc.strokeStyle = isPerm ? 'rgba(255, 184, 0, 0.72)' : isW ? 'rgba(255, 42, 133, 0.62)' : isFail ? 'rgba(255, 77, 109, 0.72)' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.40)' : 'rgba(0, 240, 255, 0.22)';
+                  sc.lineWidth = (isPerm || isW || isFail) ? 1.4 : 1;
+                  sc.stroke();
+                  sc.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : isFail ? '#ff4d6d' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
+                  sc.fillRect(wx, wy, 3, wh);
+
+                  const stateLbl = isPerm ? 'NEED YOU' : String(wk.state || 'idle').toUpperCase();
+                  const stBadgeW = Math.max(54, stateLbl.length * 6.4 + 12);
+                  roundRect(sc, wx + ww - 8 - stBadgeW, wy + 5, stBadgeW, 14, 7);
+                  sc.fillStyle = isPerm ? '#ffb800' : isW ? 'rgba(255, 42, 133, 0.85)' : isFail ? 'rgba(255, 42, 95, 0.88)' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.12)' : 'rgba(6, 15, 32, 0.85)';
+                  sc.fill();
+                  sc.strokeStyle = isPerm ? '#ffe28a' : isW ? '#ff2a85' : isFail ? '#ff6b8b' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.45)' : 'rgba(0, 240, 255, 0.35)';
+                  sc.stroke();
+                  sc.fillStyle = isPerm ? '#081220' : (isW || isFail) ? '#ffffff' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
+                  sc.font = 'bold 8.5px ui-monospace, Menlo, monospace';
+                  sc.textAlign = 'center';
+                  sc.fillText(stateLbl, wx + ww - 8 - stBadgeW / 2, wy + 12);
+
+                  let rightEdge = wx + ww - 14 - stBadgeW;
+                  if (wk.stalled) {
+                    const stallTxt = 'STALLED' + (wk.lastActivityAt ? (' ' + fmtDurationShort(Date.now() - wk.lastActivityAt)) : '');
+                    const stallW = stallTxt.length * 6.2 + 10;
+                    rightEdge -= stallW;
+                    roundRect(sc, rightEdge, wy + 5, stallW, 14, 7);
+                    sc.fillStyle = '#ff9f1c'; sc.fill();
+                    sc.fillStyle = '#081220';
+                    sc.fillText(stallTxt, rightEdge + stallW / 2, wy + 12);
+                    rightEdge -= 6;
+                  }
+
+                  sc.fillStyle = '#eef9ff';
+                  sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+                  sc.textAlign = 'left';
+                  sc.fillText(truncText(wk.title || wk.id, Math.max(20, Math.floor((rightEdge - (wx + 12)) / 6.7))), wx + 12, wy + 12);
+
+                  const wAg = formatAgentBadge(wk.agent);
+                  const matchedBot = wk.bot ? cinBotMap.get(wk.bot) : null;
+                  const viaStr = wk.bot ? ('via ' + (matchedBot?.shortName || wk.bot)) : ('@ ' + hostShort(wk.host));
+                  sc.fillStyle = '#90d5ff';
+                  sc.font = '9.5px ui-monospace, Menlo, monospace';
+                  sc.fillText(viaStr, wx + 12, wy + 25);
+                  sc.fillStyle = wAg.color;
+                  sc.textAlign = 'right';
+                  sc.fillText('[' + wAg.label + ']  ↗ SESSION', wx + ww - 10, wy + 25);
+
+                  const wTask = (wk.activeToolName ? ('[' + wk.activeToolName + '] ') : '') + (wk.sessionTitle || (wk.branch ? ('branch: ' + wk.branch) : (wk.workspacePath || '')));
+                  sc.fillStyle = '#b8d3ee';
+                  sc.font = '9.5px ui-monospace, Menlo, monospace';
+                  sc.textAlign = 'left';
+                  sc.fillText(truncText(wTask, Math.max(30, Math.floor((ww - 24) / 5.8))), wx + 12, wy + 37);
+
+                  if (hasProg) {
+                    drawCinemaProgressBar(sc, wx + 12, wy + 42, ww - 24, wk.progressPct);
+                  }
+
+                  // Worker portIn dot
+                  const wpLocal = { x: wx + 3, y: wy + wh / 2 };
+                  sc.beginPath(); sc.arc(wpLocal.x, wpLocal.y, 3.6, 0, Math.PI * 2);
+                  sc.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : '#061224'; sc.fill();
+                  sc.strokeStyle = (isPerm || isW) ? '#ffffff' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
+                  sc.lineWidth = 1.4; sc.stroke();
+
+                  workerBoxes.set(wk.id, {
+                    worker: wk,
+                    portIn: { x: rContentX + wpLocal.x * rightScale, y: rContentY + wpLocal.y * rightScale }
+                  });
+                  wy += wh + 4;
+                }
+              } else if (!isFoldedMode || doneWorkers.length === 0) {
+                sc.fillStyle = 'rgba(123, 149, 184, 0.68)';
+                sc.font = '9.5px ui-monospace, Menlo, monospace';
+                sc.textAlign = 'left';
+                sc.fillText('STANDBY · NO ACTIVE WORKERS ON ' + truncText(h.label, 28), 24, wy + 10);
+                wy += 22;
+              }
+
+              if (isFoldedMode && doneWorkers.length > 0) {
+                const foldTxt = isDoneExpanded
+                  ? ('✓ HIDE ' + doneWorkers.length + ' COMPLETED / IDLE ▴')
+                  : ('✓ ' + doneWorkers.length + ' COMPLETED / IDLE · SHOW ▾');
+                roundRect(sc, 24, wy, rLogicalW - 42, 18, 4);
+                sc.fillStyle = isDoneExpanded ? 'rgba(0, 255, 157, 0.12)' : 'rgba(6, 13, 28, 0.86)';
+                sc.fill();
+                sc.strokeStyle = isDoneExpanded ? 'rgba(0, 255, 157, 0.48)' : 'rgba(0, 240, 255, 0.25)';
+                sc.lineWidth = 1;
+                sc.stroke();
+                sc.fillStyle = '#00ff9d';
+                sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+                sc.textAlign = 'center';
+                sc.fillText(foldTxt, 24 + (rLogicalW - 42) / 2, wy + 9.5);
+              }
+            }
+            ry += entry.totalH + 10;
+          }
+        }
+        sc.restore();
       }
+
+      // =====================================================================
+      // CENTER CORRIDOR STATIC RADAR & TRANSPONDERS
+      // =====================================================================
+      const rcx = corridorBox.x + corridorBox.w / 2;
+      const rcy = corridorBox.y + corridorBox.h / 2 - 12;
+      const rMax = Math.min(185, Math.floor((corridorBox.h - 140) * 0.36));
+
+      // Top & bottom mesh transponder pills
+      roundRect(sc, rcx - 88, corridorBox.y + 8, 176, 24, 12);
+      sc.fillStyle = 'rgba(3, 12, 18, 0.90)'; sc.fill();
+      sc.strokeStyle = 'rgba(0, 255, 136, 0.42)'; sc.lineWidth = 1.1; sc.stroke();
+      sc.fillStyle = '#9effd1';
+      sc.font = 'bold 10.5px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'center'; sc.textBaseline = 'middle';
+      sc.fillText('TAILSCALE MESH', rcx, corridorBox.y + 20.5);
+
+      const meshStatTxt = cinNyCount > 0
+        ? ('! ' + cinNyCount + ' NEED YOU')
+        : ((data.summary.activeWorkers || 0) > 0 ? ((data.summary.activeWorkers || 0) + ' LIVE FLOWS') : 'MESH READY');
+      roundRect(sc, rcx - 88, corridorBox.y + corridorBox.h - 32, 176, 24, 12);
+      sc.fillStyle = 'rgba(3, 12, 18, 0.90)'; sc.fill();
+      sc.strokeStyle = cinNyCount > 0 ? 'rgba(255, 184, 0, 0.55)' : 'rgba(0, 255, 136, 0.42)'; sc.stroke();
+      sc.fillStyle = cinNyCount > 0 ? '#ffd975' : '#9effd1';
+      sc.fillText(meshStatTxt, rcx, corridorBox.y + corridorBox.h - 19.5);
+
+      // Static 4 radar rings + N/E/S/W crosshair reticle
+      for (let i = 1; i <= 4; i++) {
+        const rr = (rMax / 4) * i;
+        sc.beginPath();
+        sc.arc(rcx, rcy, rr, 0, Math.PI * 2);
+        if (i === 4 && cinNyCount > 0) {
+          sc.strokeStyle = 'rgba(255, 184, 0, 0.62)';
+          sc.lineWidth = 1.6;
+        } else {
+          sc.strokeStyle = i === 4 ? 'rgba(0, 255, 136, 0.30)' : i === 2 ? 'rgba(0, 240, 255, 0.18)' : 'rgba(0, 255, 136, 0.12)';
+          sc.lineWidth = 1.1;
+        }
+        if (i === 2 || i === 3) sc.setLineDash([5, 6]);
+        else sc.setLineDash([]);
+        sc.stroke();
+      }
+      sc.setLineDash([]);
+
+      sc.beginPath();
+      sc.moveTo(rcx - rMax - 8, rcy); sc.lineTo(rcx - rMax * 0.25, rcy);
+      sc.moveTo(rcx + rMax * 0.25, rcy); sc.lineTo(rcx + rMax + 8, rcy);
+      sc.moveTo(rcx, rcy - rMax - 8); sc.lineTo(rcx, rcy - rMax * 0.25);
+      sc.moveTo(rcx, rcy + rMax * 0.25); sc.lineTo(rcx, rcy + rMax + 8);
+      sc.strokeStyle = 'rgba(0, 255, 136, 0.20)';
+      sc.lineWidth = 1.1;
+      sc.stroke();
+
+      sc.font = 'bold 10.5px ui-monospace, Menlo, monospace';
+      sc.fillStyle = cinNyCount > 0 ? 'rgba(255, 184, 0, 0.85)' : 'rgba(0, 255, 136, 0.65)';
+      sc.textAlign = 'center'; sc.textBaseline = 'middle';
+      sc.fillText('N', rcx, rcy - rMax - 15);
+      sc.fillText('S', rcx, rcy + rMax + 15);
+      sc.fillText('W', rcx - rMax - 15, rcy);
+      sc.fillText('E', rcx + rMax + 15, rcy);
+
+      // Static status readout below radar
+      const radarReadout = cinNyCount > 0
+        ? ('ALERT // ' + cinNyCount + ' NEED ME')
+        : (data.summary.activeWorkers || 0) > 0
+          ? ('MATRIX SYNC // ' + (data.summary.activeWorkers || 0) + ' ACTIVE')
+          : 'NEURAL CORRIDOR // STANDBY';
+      sc.fillStyle = cinNyCount > 0 ? 'rgba(255, 184, 0, 0.82)' : (data.summary.activeWorkers || 0) > 0 ? 'rgba(0, 255, 136, 0.78)' : 'rgba(140, 178, 212, 0.66)';
+      sc.font = 'bold 10px ui-monospace, Menlo, monospace';
+      sc.fillText(radarReadout, rcx, rcy + rMax + 32);
+
+      // 6. Bottom Telemetry Ticker (y=1028, h=40)
+      roundRect(sc, 20, 1028, 1880, 40, 8);
+      sc.fillStyle = 'rgba(4, 11, 22, 0.95)';
+      sc.fill();
+      sc.strokeStyle = 'rgba(0, 240, 255, 0.26)';
+      sc.lineWidth = 1;
+      sc.stroke();
+
+      sc.fillStyle = '#00f0ff';
+      sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'left'; sc.textBaseline = 'middle';
+      sc.fillText('// LIVE TELEMETRY STREAM', 34, 1041);
+      sc.fillStyle = '#8cb2d4';
+      sc.textAlign = 'right';
+      sc.fillText((data.workers || []).length + ' WORKERS TRACKED', 1886, 1041);
+
+      const ev0 = (data.events && data.events[0]) ? ('[' + fmtTime(data.events[0].ts) + '] ' + data.events[0].message) : 'CYBER HQ RADAR · ALL SYSTEMS NOMINAL';
+      sc.fillStyle = '#c8e3ff';
+      sc.font = '11px ui-monospace, Menlo, monospace';
+      sc.textAlign = 'left';
+      sc.fillText(truncText(ev0, 145), 34, 1058);
+
+      // =====================================================================
+      // PRE-BAKE CONDUITS (Path2D + FOCUS HIGHLIGHTING) & RADAR SWEEP GRADIENT
+      // =====================================================================
+      const cinemaConduits = [];
+      const curFocus = activeFocus();
+      const layerOrder = { standby: 0, history: 1, 'worker-recent': 2, 'needs-you': 3, 'bot-live': 3, 'worker-live': 4 };
+
+      if (activeCmdTab === 'jobs') {
+        const visibleCinemaBotHostWorkers = new Set();
+        for (const wk of data.workers || []) {
+          if (wk.bot && workerBoxes.has(wk.id)) {
+            visibleCinemaBotHostWorkers.add(wk.bot + '::' + wk.host);
+          }
+        }
+        const seenBotHost = new Set();
+        for (const b of orderedVisibleBots) {
+          const sb = botBoxes.get(b.name);
+          if (!sb) continue;
+          const ownHost = b.botHost || 'local';
+          const activeSet = new Set(Array.isArray(b.activeHosts) ? b.activeHosts : []);
+          const targets = botTargetHosts(b);
+          if (ownHost && !targets.includes(ownHost)) targets.unshift(ownHost);
+          for (const th of targets) {
+            const hb = hostBoxes.get(th);
+            if (!hb) continue;
+            const isOwnHost = th === ownHost;
+            if (!isOwnHost && visibleCinemaBotHostWorkers.has(b.name + '::' + th)) continue;
+            let kind = 'standby';
+            let color = squadColor(b.squad);
+            if (isOwnHost) {
+              if ((b.needsYouCount || 0) > 0) { kind = 'needs-you'; color = '#ffb800'; }
+              else {
+                const isBotLive = b.state === 'working';
+                kind = isBotLive ? 'bot-live' : 'standby';
+                color = isBotLive ? '#ff2a85' : squadColor(b.squad);
+              }
+            } else if (activeSet.has(th)) {
+              kind = 'bot-live'; color = '#ff2a85';
+            } else {
+              kind = 'history'; color = squadColor(b.squad);
+            }
+            const dedupKey = sb.portOut.x.toFixed(1) + ',' + sb.portOut.y.toFixed(1) + '->' + hb.portIn.x.toFixed(1) + ',' + hb.portIn.y.toFixed(1) + ':' + kind;
+            if (seenBotHost.has(dedupKey)) continue;
+            seenBotHost.add(dedupKey);
+            const hi = curFocus
+              ? ((curFocus.kind === 'bot' && b.name === curFocus.botName) || (curFocus.kind === 'host' && th === curFocus.hostId))
+              : false;
+            cinemaConduits.push({ src: sb.portOut, dst: hb.portIn, color, kind, highlighted: hi });
+          }
+        }
+        for (const w of data.workers || []) {
+          if (!w.bot) continue;
+          const wb = workerBoxes.get(w.id);
+          const sb = botBoxes.get(w.bot);
+          if (!wb || !sb) continue;
+          const hi = curFocus
+            ? ((curFocus.kind === 'worker' && w.id === curFocus.id) || (curFocus.kind === 'bot' && w.bot === curFocus.botName) || (curFocus.kind === 'host' && w.host === curFocus.hostId))
+            : false;
+          cinemaConduits.push({
+            src: sb.portOut,
+            dst: wb.portIn,
+            color: w.state === 'permission' ? '#ffb800' : w.state === 'working' ? '#ff2a85' : w.state === 'succeeded' ? '#00ff9d' : squadColor(w.squad),
+            kind: w.state === 'permission' ? 'needs-you' : w.state === 'working' ? 'worker-live' : 'worker-recent',
+            highlighted: hi
+          });
+        }
+        cinemaConduits.sort((a, b) => (layerOrder[a.kind] || 0) - (layerOrder[b.kind] || 0));
+        for (const cd of cinemaConduits) {
+          const dx = Math.max(48, Math.abs(cd.dst.x - cd.src.x) * 0.52);
+          cd.c1x = cd.src.x + dx;
+          cd.c1y = cd.src.y;
+          cd.c2x = cd.dst.x - dx;
+          cd.c2y = cd.dst.y;
+          const p = new Path2D();
+          p.moveTo(cd.src.x, cd.src.y);
+          p.bezierCurveTo(cd.c1x, cd.c1y, cd.c2x, cd.c2y, cd.dst.x, cd.dst.y);
+          cd.path = p;
+        }
+      }
+
+      const liveConduits = cinemaConduits.filter((x) => x.kind === 'worker-live' || x.kind === 'bot-live' || x.kind === 'needs-you');
+      const recentConduits = cinemaConduits.filter((x) => x.kind === 'worker-recent');
+      const standbyConduits = cinemaConduits.filter((x) => x.kind === 'standby');
+
+      // Cache radar radial sweep gradient at (0, 0) once
+      const sweepGrad = c.createRadialGradient(0, 0, 3, 0, 0, rMax);
+      sweepGrad.addColorStop(0, 'rgba(0, 255, 136, 0.26)');
+      sweepGrad.addColorStop(0.55, 'rgba(0, 240, 255, 0.13)');
+      sweepGrad.addColorStop(1, 'rgba(0, 240, 255, 0)');
 
       const cinPackets = [];
       const cinRipples = [];
-      const cinMatrixCols = Array.from({ length: 28 }, (_, i) => ({
-        x: 500 + i * 22,
-        y0: ((i * 53) % 700),
+      let spawnAccum = 0;
+      let spawnCursor = 0;
+      const cinMatrixCols = Array.from({ length: 30 }, (_, i) => ({
+        x: corridorBox.x + 14 + i * 20,
+        y0: (i * 53) % 700,
         speed: 85 + (i % 5) * 28,
         len: 10 + (i % 6),
         seed: i * 19 + 7
       }));
 
-      let frameIdx = 0;
+      function stepCinemaSim(dt) {
+        spawnAccum += dt;
+        while (spawnAccum >= 0.11) {
+          spawnAccum -= 0.11;
+          spawnCursor++;
+          if (liveConduits.length) {
+            const pick = liveConduits[spawnCursor % liveConduits.length];
+            cinPackets.push({ c: pick, t: 0, speedPerSec: 0.72 + (spawnCursor % 4) * 0.09, color: pick.color, hot: true });
+          } else if (recentConduits.length && spawnCursor % 3 === 0) {
+            const pick = recentConduits[spawnCursor % recentConduits.length];
+            cinPackets.push({ c: pick, t: 0, speedPerSec: 0.48, color: pick.color, hot: false });
+          } else if (standbyConduits.length && spawnCursor % 6 === 0) {
+            const pick = standbyConduits[spawnCursor % standbyConduits.length];
+            cinPackets.push({ c: pick, t: 0, speedPerSec: 0.36, color: '#00f0ff', hot: false });
+          }
+          if (cinPackets.length > 36) cinPackets.shift();
+        }
+        for (let i = cinPackets.length - 1; i >= 0; i--) {
+          const p = cinPackets[i];
+          p.t += p.speedPerSec * dt;
+          if (p.t >= 1) {
+            if (p.hot) cinRipples.push({ x: p.c.dst.x, y: p.c.dst.y, r: 3.5, maxR: 22, alpha: 0.85, color: p.color });
+            cinPackets.splice(i, 1);
+          }
+        }
+        for (let i = cinRipples.length - 1; i >= 0; i--) {
+          const rp = cinRipples[i];
+          rp.r += 34 * dt;
+          rp.alpha -= 1.35 * dt;
+          if (rp.alpha <= 0 || rp.r >= rp.maxR) cinRipples.splice(i, 1);
+        }
+      }
 
       function renderCinemaAt(elapsed) {
         const remSec = Math.max(0, Math.ceil((DURATION_MS - elapsed) / 1000));
         recBtn.textContent = '● REC ' + remSec + 's';
-
-        const introEase = 1 - Math.pow(1 - Math.min(1, elapsed / 1100), 3);
         const tSec = elapsed / 1000;
 
-        // Background nebula + cyber grid
-        const bg = c.createLinearGradient(0, 0, 0, H);
-        bg.addColorStop(0, '#02060f');
-        bg.addColorStop(1, '#071024');
-        c.fillStyle = bg;
-        c.fillRect(0, 0, W, H);
+        // 1. Blit pre-rendered static 1080p cockpit layer in a single drawImage call
+        c.drawImage(staticCanvas, 0, 0);
 
-        const glow1 = c.createRadialGradient(340, 180, 10, 340, 180, 560);
-        glow1.addColorStop(0, 'rgba(0, 240, 255, 0.14)');
-        glow1.addColorStop(1, 'rgba(0, 240, 255, 0)');
-        c.fillStyle = glow1;
-        c.fillRect(0, 0, W, H);
-
-        const glow2 = c.createRadialGradient(1560, 420, 10, 1560, 420, 620);
-        glow2.addColorStop(0, 'rgba(255, 42, 133, 0.13)');
-        glow2.addColorStop(1, 'rgba(255, 42, 133, 0)');
-        c.fillStyle = glow2;
-        c.fillRect(0, 0, W, H);
-
-        // Subtle cyber grid
-        c.strokeStyle = 'rgba(0, 240, 255, 0.04)';
-        c.lineWidth = 1;
-        for (let gx = 0; gx < W; gx += 40) {
-          c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, H); c.stroke();
-        }
-        for (let gy = 0; gy < H; gy += 40) {
-          c.beginPath(); c.moveTo(0, gy); c.lineTo(W, gy); c.stroke();
+        // 2. Working Bot laser sweeps (zero shadowBlur)
+        for (let wi = 0; wi < workingSweepRects.length; wi++) {
+          const wr = workingSweepRects[wi];
+          c.save();
+          roundRect(c, wr.x, wr.y, wr.w, wr.h, wr.r);
+          c.clip();
+          const lx = wr.x - 100 + ((tSec * 240) % (wr.w + 200));
+          c.fillStyle = 'rgba(255, 42, 133, 0.16)';
+          c.fillRect(lx, wr.y, 90, wr.h);
+          c.fillStyle = 'rgba(0, 240, 255, 0.14)';
+          c.fillRect(lx + 42, wr.y, 18, wr.h);
+          c.restore();
         }
 
-        // Top Cinema Command Header
-        roundRect(c, 36, 18, W - 72, 70, 12);
-        c.fillStyle = 'rgba(8, 16, 34, 0.92)';
-        c.fill();
-        c.strokeStyle = 'rgba(0, 240, 255, 0.34)';
-        c.lineWidth = 1.5;
-        c.stroke();
+        // 3. Left Spine Spark (dual-circle halo, zero shadowBlur)
+        const sparkY = spine.top + ((tSec * 0.25) % 1) * Math.max(10, spine.bot - spine.top);
+        c.beginPath(); c.arc(spine.x, sparkY, 6, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(0, 240, 255, 0.24)'; c.fill();
+        c.beginPath(); c.arc(spine.x, sparkY, 2.6, 0, Math.PI * 2);
+        c.fillStyle = '#00f0ff'; c.fill();
 
+        // 4. Center Corridor Dynamic Elements (clipped strictly to corridor + grid bounds)
         c.save();
         c.beginPath();
-        c.arc(70, 53, 8, 0, Math.PI * 2);
-        c.fillStyle = '#00f0ff';
-        c.shadowColor = '#00f0ff';
-        c.shadowBlur = 18;
-        c.fill();
-        c.restore();
+        c.rect(corridorBox.x, corridorBox.y + 34, corridorBox.w, corridorBox.h - 68);
+        c.clip();
 
-        c.fillStyle = '#00f0ff';
-        c.font = 'bold 23px ui-monospace, Menlo, monospace';
-        c.textAlign = 'left';
-        c.fillText('CYBER HQ // ALL-IN-ONE FLEET COMMAND WALL', 94, 49);
-        c.fillStyle = '#7b95b8';
-        c.font = '12.5px ui-monospace, Menlo, monospace';
-        const ctrlLbl = botHostCount > 1 ? ('MULTI-HOST · ' + botHostCount + ' CTRL') : ('@' + (data.controlHostLabel || 'CONTROL'));
-        c.fillText('LIVE MULTI-HOST TOPOLOGY · BOT BRAINS (' + ctrlLbl + ') → ORCA MESH → COMPUTE MACHINES & WORKERS', 94, 72);
-
-        // Right KPI chips + REC timecode
-        const recBlink = Math.floor(tSec * 2) % 2 === 0;
-        const cinNyCount = typeof data.summary?.needsYouCount === 'number'
-          ? data.summary.needsYouCount
-          : (Array.isArray(data.needsYou) ? data.needsYou.length : 0);
-        const kpis = [
-          ...(cinNyCount > 0 ? [{ l: 'NEED ME', v: '! ' + cinNyCount, col: '#ffb800', alert: true }] : []),
-          { l: 'BOTS', v: data.summary.workingBots + '/' + data.summary.totalBots, col: '#00f0ff', alert: false },
-          { l: 'NODES', v: data.summary.onlineHosts + '/' + data.hosts.length, col: '#00ff9d', alert: false },
-          { l: 'ACTIVE', v: String(data.summary.activeWorkers), col: '#ff2a85', alert: false }
-        ];
-        const kpiW = kpis.length > 3 ? 124 : 126;
-        const kpiStep = kpis.length > 3 ? 134 : 138;
-        let kx = kpis.length > 3 ? 1196 : 1320;
-        for (const kp of kpis) {
-          roundRect(c, kx, 31, kpiW, 44, 8);
-          c.fillStyle = kp.alert ? 'rgba(255, 184, 0, 0.18)' : 'rgba(11, 22, 46, 0.95)';
-          c.fill();
-          c.strokeStyle = kp.alert ? '#ffb800' : 'rgba(0, 240, 255, 0.25)';
-          c.stroke();
-          c.fillStyle = kp.alert ? '#ffd975' : '#7b95b8';
-          c.font = '11px ui-monospace, Menlo, monospace';
-          c.fillText(kp.l, kx + 12, 49);
-          c.fillStyle = kp.col;
-          c.font = 'bold 18px ui-monospace, Menlo, monospace';
-          c.fillText(kp.v, kx + 12, 68);
-          kx += kpiStep;
-        }
-        // REC timecode badge
-        roundRect(c, 1742, 31, 124, 44, 8);
-        c.fillStyle = 'rgba(255, 42, 133, 0.16)';
-        c.fill();
-        c.strokeStyle = '#ff2a85';
-        c.stroke();
-        c.beginPath();
-        c.arc(1760, 53, 5, 0, Math.PI * 2);
-        c.fillStyle = recBlink ? '#ff2a85' : 'rgba(255, 42, 133, 0.3)';
-        c.fill();
-        c.fillStyle = '#fff';
-        c.font = 'bold 14px ui-monospace, Menlo, monospace';
-        c.fillText('00:0' + Math.min(8, Math.floor(tSec)) + '.' + Math.floor((tSec % 1) * 10), 1774, 58);
-
-        // Engine Mix Bar Strip (matching live panel)
-        roundRect(c, 36, 96, W - 72, 32, 7);
-        c.fillStyle = 'rgba(7, 15, 32, 0.92)';
-        c.fill();
-        c.strokeStyle = 'rgba(0, 240, 255, 0.22)';
-        c.lineWidth = 1;
-        c.stroke();
-        c.fillStyle = '#7b95b8';
-        c.font = 'bold 11px ui-monospace, Menlo, monospace';
-        c.textAlign = 'left';
-        c.fillText('ENGINE MIX', 52, 116);
-        let segX = 148;
-        const barW = 980;
-        for (const eg of engineList) {
-          const sw = Math.max(24, Math.round(((eg.bots + eg.workers) / engineTotal) * barW));
-          roundRect(c, segX, 107, Math.min(sw - 3, 148 + barW - segX), 10, 5);
-          c.fillStyle = eg.color;
-          c.fill();
-          segX += sw;
-        }
-        let chipX = 1152;
-        for (const eg of engineList.slice(0, 5)) {
-          const lbl = eg.name + ' ' + eg.bots + 'B·' + eg.workers + 'W';
-          c.fillStyle = eg.color;
-          c.font = 'bold 11px ui-monospace, Menlo, monospace';
-          c.fillText('● ' + lbl, chipX, 116);
-          chipX += Math.max(122, lbl.length * 7.8 + 26);
-          if (chipX > W - 120) break;
-        }
-
-        // Center Arena: Deterministic Matrix Phosphor Columns + Triple Counter-Rotating Holographic Radar + Oscilloscope
-        const rcx = 810, rcy = 510, rMax = 215;
-        c.save();
-        c.font = 'bold 13px ui-monospace, Menlo, monospace';
-        c.textAlign = 'center';
-        c.textBaseline = 'top';
-        const cinBucket = Math.floor(tSec * 7);
-        for (let ci = 0; ci < cinMatrixCols.length; ci++) {
-          const col = cinMatrixCols[ci];
-          const headY = 128 + ((col.y0 + tSec * col.speed) % 860);
-          for (let st = 0; st <= col.len; st++) {
-            const py = headY - st * 15;
-            if (py < 128 || py > 980) continue;
-            const gIdx = Math.abs(col.seed + Math.floor(py / 15) * 5 + (st === 0 ? cinBucket : 0)) % MATRIX_GLYPHS.length;
-            const isGlitch = (data.summary.activeWorkers || 0) > 0 && ((ci + st + cinBucket) % 11 === 0) && st <= 1;
-            if (st === 0) {
-              c.globalAlpha = 0.72;
-              c.fillStyle = isGlitch ? '#00f0ff' : '#e9fff4';
-            } else {
-              const frac = 1 - st / (col.len + 1);
-              c.globalAlpha = 0.09 + frac * 0.36;
-              c.fillStyle = isGlitch ? '#ff2a85' : frac > 0.55 ? '#00ff88' : '#008c4a';
+        // Matrix Phosphor Digital Rain inside Center Corridor (zero shadowBlur)
+        if (matrixRainEnabled) {
+          c.font = 'bold 12px ui-monospace, Menlo, monospace';
+          c.textAlign = 'center';
+          c.textBaseline = 'top';
+          const cinBucket = Math.floor(tSec * 7);
+          const speedMult = (data.summary.activeWorkers || 0) > 0 ? 1.25 : 1.0;
+          for (let ci = 0; ci < cinMatrixCols.length; ci++) {
+            const col = cinMatrixCols[ci];
+            const headY = corridorBox.y + 34 + ((col.y0 + tSec * col.speed * speedMult) % (corridorBox.h - 40));
+            for (let st = 0; st <= col.len; st++) {
+              const py = headY - st * 14;
+              if (py < corridorBox.y + 34 || py > corridorBox.y + corridorBox.h - 36) continue;
+              const gIdx = Math.abs(col.seed + Math.floor(py / 14) * 5 + (st === 0 ? cinBucket : 0)) % MATRIX_GLYPHS.length;
+              const isGlitch = (data.summary.activeWorkers || 0) > 0 && ((ci + st + cinBucket) % 11 === 0) && st <= 1;
+              if (st === 0) {
+                c.globalAlpha = 0.72;
+                c.fillStyle = isGlitch ? '#00f0ff' : '#e9fff4';
+              } else {
+                const frac = 1 - st / (col.len + 1);
+                c.globalAlpha = 0.08 + frac * 0.36;
+                c.fillStyle = isGlitch ? '#ff2a85' : frac > 0.55 ? '#00ff88' : '#008c4a';
+              }
+              c.fillText(MATRIX_GLYPHS[gIdx], col.x, py);
             }
-            c.fillText(MATRIX_GLYPHS[gIdx], col.x, py);
           }
+          c.globalAlpha = 1;
         }
-        c.restore();
 
-        c.save();
-        for (let i = 1; i <= 4; i++) {
-          const rr = (rMax / 4) * i;
-          c.beginPath();
-          c.arc(rcx, rcy, rr, 0, Math.PI * 2);
-          c.strokeStyle = i === 4 ? 'rgba(0, 240, 255, 0.24)' : 'rgba(0, 240, 255, 0.11)';
-          c.lineWidth = 1.4;
-          if (i === 2 || i === 3) c.setLineDash([7, 8]);
-          else c.setLineDash([]);
-          c.stroke();
-        }
-        c.setLineDash([]);
+        // Counter-rotating 24 radar degree hash marks
         c.save();
         c.translate(rcx, rcy);
         c.rotate(-tSec * 0.45);
+        c.beginPath();
         for (let k = 0; k < 24; k++) {
           const a = (k / 24) * Math.PI * 2;
-          c.beginPath();
-          c.moveTo(Math.cos(a) * (rMax - 8), Math.sin(a) * (rMax - 8));
-          c.lineTo(Math.cos(a) * (rMax + 6), Math.sin(a) * (rMax + 6));
-          c.strokeStyle = k % 2 === 0 ? 'rgba(0, 240, 255, 0.4)' : 'rgba(0, 240, 255, 0.18)';
-          c.lineWidth = k % 2 === 0 ? 2 : 1;
-          c.stroke();
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const inner = k % 2 === 0 ? rMax - 7 : rMax - 4;
+          const outer = k % 2 === 0 ? rMax + 5 : rMax + 2;
+          c.moveTo(ca * inner, sa * inner);
+          c.lineTo(ca * outer, sa * outer);
         }
-        c.restore();
-
-        const swA = (tSec * 1.45) % (Math.PI * 2);
-        const rg = c.createRadialGradient(rcx, rcy, 4, rcx, rcy, rMax);
-        rg.addColorStop(0, 'rgba(0, 240, 255, 0.30)');
-        rg.addColorStop(0.65, 'rgba(0, 240, 255, 0.10)');
-        rg.addColorStop(1, 'rgba(0, 240, 255, 0)');
-        c.beginPath();
-        c.moveTo(rcx, rcy);
-        c.arc(rcx, rcy, rMax, swA - 0.72, swA);
-        c.closePath();
-        c.fillStyle = rg;
-        c.fill();
-
-        c.beginPath();
-        c.arc(rcx, rcy, 7, 0, Math.PI * 2);
-        c.fillStyle = '#00f0ff';
-        c.shadowColor = '#00f0ff';
-        c.shadowBlur = 18;
-        c.fill();
-        c.restore();
-
-        // Tailscale Mesh Label & Live Oscilloscope
-        roundRect(c, rcx - 98, 128, 196, 28, 14);
-        c.fillStyle = 'rgba(5, 13, 30, 0.85)';
-        c.fill();
-        c.strokeStyle = 'rgba(0, 240, 255, 0.38)';
+        c.strokeStyle = cinNyCount > 0 ? 'rgba(255, 184, 0, 0.40)' : 'rgba(0, 240, 255, 0.34)';
+        c.lineWidth = 1.3;
         c.stroke();
-        c.fillStyle = '#00f0ff';
-        c.font = 'bold 12px ui-monospace, Menlo, monospace';
-        c.textAlign = 'center';
-        c.fillText('TAILSCALE WARP MESH', rcx, 146);
+        c.restore();
 
-        // Oscilloscope wave
-        const ow = 360, ox = rcx - ow / 2, oy = 930;
-        const amp = 12 + Math.min(18, (data.summary.activeWorkers || 0) * 6);
+        // Cached-gradient dual-color sweep sector
+        const swA = (tSec * 1.45) % (Math.PI * 2);
+        c.save();
+        c.translate(rcx, rcy);
+        c.rotate(swA);
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.arc(0, 0, rMax, -0.72, 0);
+        c.closePath();
+        c.fillStyle = sweepGrad;
+        c.fill();
+        c.restore();
+
+        // Expanding center pulse ping
+        const pingFrac = (tSec * 0.55) % 1;
+        const pingR = 10 + pingFrac * Math.max(16, rMax - 12);
+        c.beginPath();
+        c.arc(rcx, rcy, pingR, 0, Math.PI * 2);
+        c.strokeStyle = cinNyCount > 0
+          ? ('rgba(255, 184, 0, ' + (0.44 * (1 - pingFrac)).toFixed(3) + ')')
+          : ('rgba(0, 255, 136, ' + (0.40 * (1 - pingFrac)).toFixed(3) + ')');
+        c.lineWidth = 1.4;
+        c.stroke();
+
+        // Central core halo (dual circle, zero shadowBlur)
+        c.beginPath(); c.arc(rcx, rcy, 11, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(0, 255, 136, 0.22)'; c.fill();
+        c.beginPath(); c.arc(rcx, rcy, 4.5, 0, Math.PI * 2);
+        c.fillStyle = '#00ff88'; c.fill();
+
+        // Dual-pass oscilloscope heartbeat wave (zero shadowBlur)
+        const ow = 340, ox = rcx - ow / 2, oy = corridorBox.y + corridorBox.h - 54;
+        const amp = 7 + Math.min(12, (data.summary.activeWorkers || 0) * 4);
+        const oscCol = (data.summary.activeWorkers || 0) > 0 ? '#ff2a85' : '#00f0ff';
+        c.beginPath();
+        for (let i = 0; i <= 54; i++) {
+          const frac = i / 54;
+          const env = Math.sin(frac * Math.PI);
+          const py = oy + Math.sin(i * 0.48 - tSec * 7) * amp * env + Math.cos(i * 1.15 + tSec * 11) * amp * 0.35 * env;
+          if (i === 0) c.moveTo(ox + frac * ow, py);
+          else c.lineTo(ox + frac * ow, py);
+        }
+        c.strokeStyle = oscCol;
+        c.globalAlpha = 0.22;
+        c.lineWidth = 4.2;
+        c.stroke();
+        c.globalAlpha = 0.80;
+        c.lineWidth = 1.6;
+        c.stroke();
+        c.globalAlpha = 1;
+        c.restore();
+
+        // 5. Dual-Pass Neon Conduits + dt-driven Packets & Ripples (clipped to deck grid)
         c.save();
         c.beginPath();
-        for (let i = 0; i <= 72; i++) {
-          const px = ox + (i / 72) * ow;
-          const env = Math.sin((i / 72) * Math.PI);
-          const py = oy + Math.sin(i * 0.45 - tSec * 7) * amp * env + Math.cos(i * 1.1 + tSec * 11) * amp * 0.35 * env;
-          if (i === 0) c.moveTo(px, py);
-          else c.lineTo(px, py);
-        }
-        c.strokeStyle = (data.summary.activeWorkers || 0) > 0 ? '#ff2a85' : '#00f0ff';
-        c.lineWidth = 2.2;
-        c.shadowColor = c.strokeStyle;
-        c.shadowBlur = 12;
-        c.stroke();
-        c.restore();
+        c.rect(leftBay.x + leftBay.w - 4, gridTop, (rightBay.x - (leftBay.x + leftBay.w)) + 8, gridH);
+        c.clip();
 
-        // Draw Conduits
-        const orderMap = { standby: 0, history: 1, 'worker-recent': 2, 'needs-you': 3, 'bot-live': 3, 'worker-live': 4 };
-        const sortedC = [...cinemaConduits].sort((a, b) => (orderMap[a.kind] || 0) - (orderMap[b.kind] || 0));
-        for (const cd of sortedC) {
+        const hasFocus = Boolean(curFocus);
+        for (let i = 0; i < cinemaConduits.length; i++) {
+          const cd = cinemaConduits[i];
           const isLive = cd.kind === 'worker-live' || cd.kind === 'bot-live' || cd.kind === 'needs-you';
           const isHistory = cd.kind === 'history';
-          const dx = Math.max(120, Math.abs(cd.dst.x - cd.src.x) * 0.48);
-          c.save();
-          c.beginPath();
-          c.moveTo(cd.src.x, cd.src.y);
-          c.bezierCurveTo(cd.src.x + dx, cd.src.y, cd.dst.x - dx, cd.dst.y, cd.dst.x, cd.dst.y);
-          c.strokeStyle = cd.color;
-          c.globalAlpha = cd.kind === 'standby' ? 0.16 : isHistory ? 0.24 : cd.kind === 'worker-recent' ? 0.46 : 0.92;
-          c.lineWidth = isLive ? 3.2 : cd.kind === 'worker-recent' ? 2.0 : isHistory ? 1.3 : 1.2;
-          if (isLive) { c.shadowColor = cd.color; c.shadowBlur = 16; }
+          const dimmed = hasFocus && !cd.highlighted;
+          let alpha = cd.kind === 'standby' ? 0.14 : isHistory ? 0.24 : cd.kind === 'worker-recent' ? 0.44 : 0.90;
+          if (cd.highlighted) alpha = isHistory ? 0.58 : 0.96;
+          else if (dimmed) alpha = 0.05;
+          const lw = isHistory ? (cd.highlighted ? 1.6 : 1.1) : (cd.highlighted ? 2.5 : isLive ? 2.2 : cd.kind === 'worker-recent' ? 1.5 : 1.0);
+
+          if ((isLive || (cd.highlighted && !isHistory)) && !dimmed) {
+            c.setLineDash([]);
+            c.strokeStyle = cd.color;
+            c.globalAlpha = cd.highlighted ? 0.24 : 0.18;
+            c.lineWidth = lw * 3.2;
+            c.stroke(cd.path);
+          }
           if (isHistory) c.setLineDash([4, 7]);
-          else if (cd.kind === 'standby') c.setLineDash([5, 7]);
-          c.stroke();
-          c.restore();
+          else if (cd.kind === 'standby' && !cd.highlighted) c.setLineDash([3, 4]);
+          else c.setLineDash([]);
+          c.strokeStyle = cd.color;
+          c.globalAlpha = alpha;
+          c.lineWidth = lw;
+          c.stroke(cd.path);
+        }
+        c.setLineDash([]);
+        c.globalAlpha = 1;
+
+        for (let i = 0; i < cinPackets.length; i++) {
+          const p = cinPackets[i];
+          for (let k = 3; k >= 1; k--) {
+            const tp = cubicPointFast(p.c, Math.max(0, p.t - k * 0.024));
+            c.globalAlpha = (p.hot ? 0.52 : 0.26) * (1 - k * 0.24);
+            c.fillStyle = p.color;
+            c.beginPath();
+            c.arc(tp.x, tp.y, (p.hot ? 3.2 : 2.1) * (1 - k * 0.20), 0, Math.PI * 2);
+            c.fill();
+          }
+          const hd = cubicPointFast(p.c, p.t);
+          if (p.hot) {
+            c.globalAlpha = 0.28;
+            c.fillStyle = p.color;
+            c.beginPath();
+            c.arc(hd.x, hd.y, 8, 0, Math.PI * 2);
+            c.fill();
+          }
+          c.globalAlpha = 1;
+          c.fillStyle = p.hot ? '#ffffff' : p.color;
+          c.beginPath();
+          c.arc(hd.x, hd.y, p.hot ? 3.5 : 2.3, 0, Math.PI * 2);
+          c.fill();
         }
 
-        // Cinema Packets + Comet Trails + Ripples
-        const liveC = sortedC.filter((x) => x.kind === 'worker-live' || x.kind === 'bot-live' || x.kind === 'needs-you');
-        const recC = sortedC.filter((x) => x.kind === 'worker-recent');
-        if (liveC.length && frameIdx % 4 === 0) {
-          const pick = liveC[(frameIdx / 4) % liveC.length | 0];
-          cinPackets.push({ src: pick.src, dst: pick.dst, t: 0, speed: 0.024, color: pick.color, hot: true });
-        }
-        if (recC.length && frameIdx % 14 === 0) {
-          const pick = recC[(frameIdx / 14) % recC.length | 0];
-          cinPackets.push({ src: pick.src, dst: pick.dst, t: 0, speed: 0.016, color: pick.color, hot: false });
-        }
-        for (let i = cinPackets.length - 1; i >= 0; i--) {
-          const p = cinPackets[i];
-          p.t += p.speed;
-          if (p.t >= 1) {
-            if (p.hot) cinRipples.push({ x: p.dst.x, y: p.dst.y, r: 4, maxR: 28, alpha: 0.9, color: p.color });
-            cinPackets.splice(i, 1);
-            continue;
-          }
-          const ptAt = (tt) => {
-            const dx = Math.max(120, Math.abs(p.dst.x - p.src.x) * 0.48);
-            const c1x = p.src.x + dx, c1y = p.src.y, c2x = p.dst.x - dx, c2y = p.dst.y;
-            const it = 1 - tt;
-            return {
-              x: it*it*it*p.src.x + 3*it*it*tt*c1x + 3*it*tt*tt*c2x + tt*tt*tt*p.dst.x,
-              y: it*it*it*p.src.y + 3*it*it*tt*c1y + 3*it*tt*tt*c2y + tt*tt*tt*p.dst.y
-            };
-          };
-          for (let k = 4; k >= 1; k--) {
-            const tp = ptAt(Math.max(0, p.t - k * 0.022));
-            c.save();
-            c.beginPath();
-            c.arc(tp.x, tp.y, (p.hot ? 4.5 : 2.8) * (1 - k * 0.18), 0, Math.PI * 2);
-            c.fillStyle = p.color;
-            c.globalAlpha = (p.hot ? 0.6 : 0.35) * (1 - k * 0.2);
-            c.fill();
-            c.restore();
-          }
-          const hd = ptAt(p.t);
-          c.save();
-          c.beginPath();
-          c.arc(hd.x, hd.y, p.hot ? 5.5 : 3.2, 0, Math.PI * 2);
-          c.fillStyle = p.hot ? '#ffffff' : p.color;
-          c.shadowColor = p.color;
-          c.shadowBlur = p.hot ? 20 : 10;
-          c.fill();
-          c.restore();
-        }
-        for (let i = cinRipples.length - 1; i >= 0; i--) {
+        for (let i = 0; i < cinRipples.length; i++) {
           const rp = cinRipples[i];
-          rp.r += 1.1; rp.alpha -= 0.04;
-          if (rp.alpha <= 0 || rp.r >= rp.maxR) { cinRipples.splice(i, 1); continue; }
-          c.save();
+          c.globalAlpha = Math.max(0, rp.alpha);
+          c.strokeStyle = rp.color;
+          c.lineWidth = 1.6;
           c.beginPath();
           c.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
-          c.strokeStyle = rp.color;
-          c.globalAlpha = rp.alpha;
-          c.lineWidth = 2.2;
           c.stroke();
-          c.restore();
         }
-
-        // Left Bay Frame: BOT BRAINS
-        roundRect(c, 36, 138, 470, 852, 12);
-        c.fillStyle = 'rgba(6, 12, 26, 0.88)';
-        c.fill();
-        c.strokeStyle = 'rgba(0, 240, 255, 0.30)';
-        c.lineWidth = 1.5;
-        c.stroke();
-
-        roundRect(c, 50, 148, 442, 26, 6);
-        c.fillStyle = 'rgba(0, 240, 255, 0.11)';
-        c.fill();
-        c.fillStyle = '#00f0ff';
-        c.font = 'bold 12px ui-monospace, Menlo, monospace';
-        c.textAlign = 'left';
-        c.fillText('BOT BRAINS · ' + ctrlLbl + ' (' + orderedBots.length + ' BOTS)', 62, 165);
-
-        // Vertical Command Spine + moving spark
-        c.save();
-        c.beginPath(); c.moveTo(46, 184); c.lineTo(46, 976);
-        c.strokeStyle = 'rgba(0, 240, 255, 0.45)';
-        c.lineWidth = 2.2;
-        c.stroke();
-        const sy = 184 + ((tSec * 0.25) % 1) * 792;
-        c.beginPath(); c.arc(46, sy, 4, 0, Math.PI * 2);
-        c.fillStyle = '#00f0ff'; c.shadowColor = '#00f0ff'; c.shadowBlur = 12; c.fill();
+        c.globalAlpha = 1;
         c.restore();
 
-        for (const box of botBoxes.values()) {
-          const b = box.bot;
-          const isNeed = (b.needsYouCount || 0) > 0;
-          const isW = b.state === 'working';
-          const isU = b.state === 'unread';
-          const compactRow = box.h < 42;
-          roundRect(c, box.x, box.y, box.w, box.h, 7);
-          c.fillStyle = isNeed ? 'rgba(255, 184, 0, 0.16)' : isW ? 'rgba(255, 42, 133, 0.14)' : 'rgba(10, 19, 39, 0.94)';
-          c.fill();
-          c.strokeStyle = isNeed ? '#ffb800' : isW ? '#ff2a85' : isU ? '#ffb800' : b.squad === 'command' ? '#00f0ff' : 'rgba(120, 144, 178, 0.28)';
-          c.lineWidth = (isNeed || isW) ? 2 : 1.1;
-          c.stroke();
-
-          if (isW) {
-            c.save();
-            roundRect(c, box.x, box.y, box.w, box.h, 7);
-            c.clip();
-            const lx = box.x - 120 + ((tSec * 240) % (box.w + 240));
-            const lg = c.createLinearGradient(lx, 0, lx + 120, 0);
-            lg.addColorStop(0, 'rgba(255,42,133,0)');
-            lg.addColorStop(0.5, 'rgba(255,42,133,0.28)');
-            lg.addColorStop(1, 'rgba(0,240,255,0)');
-            c.fillStyle = lg;
-            c.fillRect(lx, box.y, 120, box.h);
-            c.restore();
-          }
-
-          const topY = compactRow ? (box.y + box.h / 2) : (box.y + 17);
-          c.beginPath();
-          c.arc(box.x + 15, topY, 4.2, 0, Math.PI * 2);
-          c.fillStyle = isNeed ? '#ffb800' : isW ? '#ff2a85' : isU ? '#ffb800' : '#00f0ff';
-          c.fill();
-
-          c.fillStyle = '#eef7ff';
-          c.font = compactRow ? 'bold 12.5px -apple-system, sans-serif' : 'bold 13.5px -apple-system, sans-serif';
-          c.textAlign = 'left';
-          c.fillText(truncText(b.shortName || b.name, 20), box.x + 27, topY + 4);
-
-          const ag = formatAgentBadge(b.agent);
-          const rt = routeBadgeForBot(b);
-          c.fillStyle = rt.cls === 'need' ? '#ffb800' : isW ? '#ff2a85' : rt.cls === 'gpu' ? '#ffb800' : rt.cls === 'qa' ? '#a77bff' : '#7b95b8';
-          c.font = 'bold 10.5px ui-monospace, Menlo, monospace';
-          c.textAlign = 'right';
-          c.fillText(rt.text, box.x + box.w - 12, topY + 3.5);
-
-          c.fillStyle = ag.color;
-          c.fillText('[' + ag.label + ']', box.x + box.w - (isNeed ? 96 : 76), topY + 3.5);
-
-          if (!compactRow && (isNeed || b.activeSessionTitle || isW)) {
-            const tStr = isNeed
-              ? ('[! NEED ME] ' + (b.needsYouSummary || 'Needs decision'))
-              : ((b.activeToolName ? '[' + b.activeToolName + '] ' : '') + (b.activeSessionTitle || 'Active session'));
-            c.fillStyle = isNeed ? '#ffd975' : isW ? '#ff9ccc' : '#8cbce0';
-            c.font = '11px ui-monospace, Menlo, monospace';
-            c.textAlign = 'left';
-            c.fillText(truncText(tStr, 46), box.x + 14, box.y + box.h - 9);
-          }
-
-          c.beginPath();
-          c.arc(box.portOut.x, box.portOut.y, 4.5, 0, Math.PI * 2);
-          c.fillStyle = isNeed ? '#ffb800' : isW ? '#ff2a85' : '#071326';
-          c.fill();
-          c.strokeStyle = (isNeed || isW) ? '#fff' : '#00f0ff';
-          c.lineWidth = 1.6;
-          c.stroke();
-        }
-
-        // Right Bay: Dynamic Compute Machine Pods + Live Arc Gauges + Nested Hosted Workers
-        for (const hb of hostBoxes.values()) {
-          const h = hb.host;
-          const isAct = h.activeWorkers > 0;
-          roundRect(c, hb.x, hb.y, hb.w, hb.h, 12);
-          c.fillStyle = 'rgba(6, 13, 28, 0.92)';
-          c.fill();
-          c.strokeStyle = isAct ? 'rgba(255, 42, 133, 0.78)' : 'rgba(0, 240, 255, 0.30)';
-          c.lineWidth = isAct ? 2 : 1.4;
-          c.stroke();
-
-          c.fillStyle = '#f2f9ff';
-          c.font = 'bold 15px ui-monospace, Menlo, monospace';
-          c.textAlign = 'left';
-          c.fillText(truncText(h.label + '  (' + h.specs + ')', 46), hb.x + 16, hb.y + 24);
-
-          c.fillStyle = h.online ? '#00ff9d' : '#ff2a85';
-          c.font = 'bold 11.5px ui-monospace, Menlo, monospace';
-          c.textAlign = 'right';
-          c.fillText(h.online ? ('ONLINE · ' + h.activeWorkers + 'W') : 'OFFLINE', hb.x + hb.w - 16, hb.y + 24);
-
-          const owner = hostOwnerInfo(h, data.bots || [], data.workers || []);
-          c.fillStyle = owner.cls === 'gpu' ? '#ffd46b' : owner.cls === 'qa' ? '#cbb2ff' : '#00f0ff';
-          c.font = '10px ui-monospace, Menlo, monospace';
-          c.textAlign = 'left';
-          c.fillText(truncText(owner.text + '  ·  ' + h.endpoint.replace(/^ws:\/\//, ''), 76), hb.x + 16, hb.y + 40);
-
-          const m = h.metrics;
-          // Explicit Full Machine Load Strip (CPU / Load / RAM / Disk / GPU / VRAM)
-          const loadLine = m
-            ? (
-                'CPU ' + m.cpuPct + '% (LD ' + m.load1 + ')  ·  RAM ' + m.ramUsedGb + '/' + m.ramTotalGb + 'G (' + m.ramPct + '%)  ·  DISK ' + m.diskPct + '% (' + m.diskFreeGb + 'G FREE)' +
-                (m.gpu ? ('  ·  ' + (m.gpu.name || 'GPU') + ' ' + m.gpu.utilPct + '% (' + m.gpu.tempC + '°C · ' + m.gpu.powerW + 'W)') : '')
-              )
-            : 'TELEMETRY STANDBY · NO HARDWARE METRICS YET';
-          c.fillStyle = m ? '#9ad8ff' : '#7b95b8';
-          c.font = 'bold 10px ui-monospace, Menlo, monospace';
-          c.textAlign = 'left';
-          c.fillText(truncText(loadLine, 94), hb.x + 16, hb.y + 55);
-
-          if (m) {
-            const wobble = Math.sin(tSec * 2.4 + hb.y) * 1.2;
-            const gr = hb.gaugeR || 26;
-            const gcy = hb.y + (hb.gaugeCy || 92);
-            if (m.gpu) {
-              const vramPct = m.gpu.vramTotalMiB > 0 ? Math.round((m.gpu.vramUsedMiB / m.gpu.vramTotalMiB) * 100) : 0;
-              const vramGb = Math.max(1, Math.round((m.gpu.vramTotalMiB || 0) / 1024));
-              const gList = [
-                { l: 'CPU', p: Math.max(0, m.cpuPct + wobble), s: 'ld ' + m.load1, a: '#00f0ff' },
-                { l: 'RAM', p: m.ramPct, s: m.ramUsedGb + '/' + m.ramTotalGb + 'G', a: '#00ff9d' },
-                { l: 'DISK', p: m.diskPct, s: m.diskFreeGb + 'G free', a: '#a77bff' },
-                { l: m.gpu.name || 'GPU', p: m.gpu.utilPct, s: m.gpu.tempC + '°C · ' + m.gpu.powerW + 'W', a: '#ffb800' },
-                { l: 'VRAM', p: vramPct, s: m.gpu.vramUsedMiB + 'M/' + vramGb + 'G', a: '#ff2a85' }
-              ];
-              gList.forEach((g, gi) => {
-                drawCinemaGauge(c, hb.x + 82 + gi * 146, gcy, gr, g.l, g.p, g.s, g.a, introEase);
-              });
-            } else {
-              const gList = [
-                { l: 'CPU', p: Math.max(0, m.cpuPct + wobble), s: 'load ' + m.load1, a: '#00f0ff' },
-                { l: 'RAM', p: m.ramPct, s: m.ramUsedGb + '/' + m.ramTotalGb + 'G', a: '#00ff9d' },
-                { l: 'DISK', p: m.diskPct, s: m.diskFreeGb + 'G free', a: '#a77bff' }
-              ];
-              gList.forEach((g, gi) => {
-                drawCinemaGauge(c, hb.x + 135 + gi * 238, gcy, gr, g.l, g.p, g.s, g.a, introEase);
-              });
-            }
-          }
-
-          for (const wk of hb.workers) {
-            const wb = workerBoxes.get(wk.id);
-            if (!wb) continue;
-            const isW = wk.state === 'working';
-            const isPerm = wk.state === 'permission';
-            const compactWk = wb.h < 33;
-            roundRect(c, wb.x, wb.y, wb.w, wb.h, 6);
-            c.fillStyle = isPerm ? 'rgba(255, 184, 0, 0.16)' : isW ? 'rgba(255, 42, 133, 0.16)' : 'rgba(10, 20, 42, 0.94)';
-            c.fill();
-            c.strokeStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.45)' : 'rgba(0, 240, 255, 0.25)';
-            c.lineWidth = (isPerm || isW) ? 1.8 : 1.1;
-            c.stroke();
-
-            const wAg = formatAgentBadge(wk.agent);
-            c.fillStyle = '#f2f9ff';
-            c.font = compactWk ? 'bold 11.5px ui-monospace, Menlo, monospace' : 'bold 12.5px ui-monospace, Menlo, monospace';
-            c.textAlign = 'left';
-            c.fillText(truncText(wk.title, compactWk ? 26 : 34), wb.x + 12, compactWk ? (wb.y + 18) : (wb.y + 15));
-
-            if (!compactWk) {
-              const metaTxt = '[' + wAg.label + '] ' + (wk.bot ? ('via ' + wk.bot) : ('@ ' + wk.host)) + ' · ' + (wk.sessionTitle || wk.workspacePath || '');
-              c.fillStyle = isPerm ? '#ffd975' : isW ? '#ff9ccc' : '#8cbce0';
-              c.font = '10.5px ui-monospace, Menlo, monospace';
-              c.fillText(truncText(metaTxt, 68), wb.x + 12, wb.y + 30);
-            } else {
-              const metaTxt = '[' + wAg.label + '] ' + (wk.bot ? ('via ' + wk.bot) : ('@ ' + wk.host));
-              c.fillStyle = '#8cbce0';
-              c.font = '10.5px ui-monospace, Menlo, monospace';
-              c.fillText(truncText(metaTxt, 34), wb.x + 230, wb.y + 18);
-            }
-
-            c.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
-            c.font = 'bold 10.5px ui-monospace, Menlo, monospace';
-            c.textAlign = 'right';
-            c.fillText(isPerm ? 'NEED YOU' : wk.state.toUpperCase(), wb.x + wb.w - 12, compactWk ? (wb.y + 18) : (wb.y + 15));
-
-            c.beginPath();
-            c.arc(wb.portIn.x, wb.portIn.y, 4.5, 0, Math.PI * 2);
-            c.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : '#071326';
-            c.fill();
-            c.strokeStyle = (isPerm || isW) ? '#fff' : '#00ff9d';
-            c.stroke();
-          }
-        }
-
-        // Bottom Cinema Telemetry Bar
-        roundRect(c, 36, 1004, W - 72, 48, 8);
-        c.fillStyle = 'rgba(7, 15, 32, 0.94)';
+        // 6. Topbar REC Blink Dot + Live 00:0X.X Timecode
+        const recBlink = Math.floor(tSec * 2) % 2 === 0;
+        c.beginPath();
+        c.arc(recBox.x + 17, recBox.y + recBox.h / 2, 4.8, 0, Math.PI * 2);
+        c.fillStyle = recBlink ? '#ff2a85' : 'rgba(255, 42, 133, 0.30)';
         c.fill();
-        c.strokeStyle = 'rgba(0, 240, 255, 0.26)';
-        c.stroke();
-        const latestEv = (data.events && data.events[0]) ? data.events[0].message : 'CYBER HQ RADAR · ALL SYSTEMS NOMINAL';
-        c.fillStyle = '#00f0ff';
-        c.font = 'bold 12.5px ui-monospace, Menlo, monospace';
+        c.fillStyle = '#ffffff';
+        c.font = 'bold 13.5px ui-monospace, Menlo, monospace';
         c.textAlign = 'left';
-        c.fillText('// LIVE TELEMETRY:', 54, 1033);
-        c.fillStyle = '#c8e3ff';
-        c.fillText(truncText(latestEv, 110), 212, 1033);
-
-        // Subtle CRT scanline sheen
-        c.fillStyle = 'rgba(0, 240, 255, 0.015)';
-        for (let sy2 = 0; sy2 < H; sy2 += 4) c.fillRect(0, sy2, W, 1);
-
-        frameIdx++;
+        c.textBaseline = 'middle';
+        c.fillText('00:0' + Math.min(8, Math.floor(tSec)) + '.' + Math.floor((tSec % 1) * 10), recBox.x + 29, recBox.y + recBox.h / 2 + 0.5);
       }
 
       async function recordOnce(mimeType) {
-        const stream = off.captureStream(FPS);
+        let stream = null;
+        let track = null;
+        let hasManualFrame = false;
+        try {
+          stream = off.captureStream(0);
+          track = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks()[0] : null;
+          hasManualFrame = Boolean(track && typeof track.requestFrame === 'function');
+        } catch {
+          stream = null;
+        }
+        if (!stream || !hasManualFrame) {
+          if (stream) stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+          stream = off.captureStream(FPS);
+          track = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks()[0] : null;
+          hasManualFrame = false;
+        }
+
         const chunks = [];
-        let tickTimer = null;
+        let activeRaf = 0;
         let safetyTimer = null;
         try {
-          const opts = { videoBitsPerSecond: 3400000 };
-          if (mimeType) opts.mimeType = mimeType;
-          const recorder = new MediaRecorder(stream, opts);
+          let recorder;
+          try {
+            const opts = { videoBitsPerSecond: 5200000 };
+            if (mimeType) opts.mimeType = mimeType;
+            recorder = new MediaRecorder(stream, opts);
+          } catch {
+            recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          }
           recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
 
           const blob = await new Promise((resolve, reject) => {
@@ -7607,7 +8813,7 @@
             const finish = (err, outBlob) => {
               if (settled) return;
               settled = true;
-              if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+              if (activeRaf) { cancelAnimationFrame(activeRaf); activeRaf = 0; }
               if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
               if (err) reject(err);
               else resolve(outBlob);
@@ -7620,23 +8826,52 @@
               finish(null, new Blob(chunks, { type: finalMime }));
             };
 
-            frameIdx = 0;
+            cinPackets.length = 0;
+            cinRipples.length = 0;
+            spawnAccum = 0;
+            spawnCursor = 0;
+            stepCinemaSim(1 / FPS);
             renderCinemaAt(0);
+            if (hasManualFrame) {
+              try { track.requestFrame(); } catch {}
+            }
             recorder.start(250);
+
+            const FRAME_MS = 1000 / FPS;
             const startMs = performance.now();
-            tickTimer = setInterval(() => {
-              const elapsed = performance.now() - startMs;
-              renderCinemaAt(Math.min(DURATION_MS, elapsed));
+            let prevSimMs = startMs;
+            let lastEmitMs = startMs;
+
+            const stepFrame = (nowMs) => {
+              if (settled) return;
+              const elapsed = nowMs - startMs;
+              const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevSimMs) / 1000));
+              prevSimMs = nowMs;
+              stepCinemaSim(dt);
+
               if (elapsed >= DURATION_MS) {
-                clearInterval(tickTimer);
-                tickTimer = null;
+                renderCinemaAt(DURATION_MS);
+                if (hasManualFrame) {
+                  try { track.requestFrame(); } catch {}
+                }
                 try {
                   if (recorder.state !== 'inactive') recorder.stop();
                 } catch (stopErr) {
                   finish(stopErr);
                 }
+                return;
               }
-            }, Math.round(1000 / FPS));
+
+              if (nowMs - lastEmitMs >= FRAME_MS - 1.5) {
+                lastEmitMs = nowMs;
+                renderCinemaAt(elapsed);
+                if (hasManualFrame) {
+                  try { track.requestFrame(); } catch {}
+                }
+              }
+              activeRaf = requestAnimationFrame(stepFrame);
+            };
+            activeRaf = requestAnimationFrame(stepFrame);
 
             safetyTimer = setTimeout(() => {
               try {
@@ -7653,7 +8888,7 @@
           }
           return blob;
         } finally {
-          if (tickTimer) clearInterval(tickTimer);
+          if (activeRaf) { cancelAnimationFrame(activeRaf); activeRaf = 0; }
           if (safetyTimer) clearTimeout(safetyTimer);
           stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
         }
@@ -7706,6 +8941,7 @@
       recBtn.disabled = false;
       recBtn.classList.remove('recording');
       recBtn.textContent = '● REC 1080P';
+      if (!isStackedLayout()) startLoop();
     }
   }
 

@@ -8106,3 +8106,341 @@ test('v0.6.4 R1: native orca://bot/<uuid>?botItem=<n> deep-link jump, relay botI
     await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ layout, pauses/resumes live meshCanvas, uses zero shadowBlur, and exports valid Blob', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.6.6 video export CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const videoSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'HUB-CTRL',
+    summary: { totalBots: 6, workingBots: 2, onlineHosts: 3, activeWorkers: 2, recentWorkers: 2, needsYouCount: 1 },
+    hosts: [
+      {
+        id: 'local', label: 'HUB-CTRL', role: 'LOCAL CONTROL PLANE', specs: '10C · 32GB · macOS',
+        endpoint: 'ws://100.64.0.1:6768', online: true, offlineSince: null, isControlPlane: true,
+        activeWorkers: 1, totalWorkspaces: 2,
+        metrics: { cpuPct: 24, ramPct: 48, ramUsedGb: 15.4, ramTotalGb: 32, diskPct: 52, diskFreeGb: 240, load1: 1.4, cores: 10, osName: 'macOS', gpu: null }
+      },
+      {
+        id: 'gpu-1', label: 'GPU-BOX', role: 'GPU COMPUTE NODE', specs: '32C · 128GB · Ubuntu',
+        endpoint: 'ws://100.64.0.10:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 2,
+        metrics: {
+          cpuPct: 44, ramPct: 62, ramUsedGb: 79.4, ramTotalGb: 128, diskPct: 41, diskFreeGb: 900, load1: 4.2, cores: 32, osName: 'Linux',
+          gpu: { name: 'RTX 4090', utilPct: 78, tempC: 67, powerW: 315, vramUsedMiB: 16384, vramTotalMiB: 24576 }
+        }
+      },
+      {
+        id: 'standby-1', label: 'QA-STANDBY', role: 'QA NODE', specs: '8C · 16GB · Linux',
+        endpoint: 'ws://100.64.0.20:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 0, totalWorkspaces: 0,
+        metrics: { cpuPct: 5, ramPct: 28, ramUsedGb: 4.5, ramTotalGb: 16, diskPct: 33, diskFreeGb: 180, load1: 0.2, cores: 8, osName: 'Linux', gpu: null }
+      }
+    ],
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'antigravity/gemini-4-neon', state: 'working', chatsCount: 3, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 1, activeSessionTitle: 'Coordinate v0.6.6 video export',
+        activeToolName: 'edit_file', lastActivityAt: now - 1000, needsYouCount: 0, needsYouSummary: null, progressPct: 72
+      },
+      {
+        id: 'b2', name: 'Alpha Delivery', shortName: 'AlphaDel', role: 'delivery', squad: 'alpha',
+        botHost: 'local', primaryHost: 'gpu-1', secondaryHost: null, targetHosts: ['local', 'gpu-1'],
+        agent: 'codex', state: 'working', chatsCount: 5, workspaceId: 'ws-b2',
+        workspacePath: '/bots/alpha', activeDispatchCount: 1, activeSessionTitle: 'Train vision encoder',
+        activeToolName: 'run_command', lastActivityAt: now - 2000, needsYouCount: 0, needsYouSummary: null, progressPct: 54
+      },
+      {
+        id: 'b3', name: 'Alpha QA', shortName: 'AlphaQA', role: 'qa', squad: 'alpha',
+        botHost: 'local', primaryHost: 'gpu-1', secondaryHost: null, targetHosts: ['local', 'gpu-1'],
+        agent: 'claude', state: 'unread', chatsCount: 2, workspaceId: 'ws-b3',
+        workspacePath: '/bots/qa', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 3000, needsYouCount: 1, needsYouSummary: 'Approve benchmark run'
+      },
+      {
+        id: 'b4', name: 'Beta Researcher', shortName: 'BetaRes', role: 'product', squad: 'beta',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'opencode', state: 'working', chatsCount: 2, workspaceId: 'ws-b4',
+        workspacePath: '/bots/beta1', activeDispatchCount: 0, activeSessionTitle: 'Analyze telemetry stream',
+        activeToolName: null, lastActivityAt: now - 4000, needsYouCount: 0, needsYouSummary: null, progressPct: 40
+      },
+      {
+        id: 'b5', name: 'Beta Writer', shortName: 'BetaWrt', role: 'delivery', squad: 'beta',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'cursor', state: 'idle', chatsCount: 1, workspaceId: 'ws-b5',
+        workspacePath: '/bots/beta2', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 8000, needsYouCount: 0, needsYouSummary: null, progressPct: 80
+      },
+      {
+        id: 'b6', name: 'Solo Scout', shortName: 'SoloScout', role: 'other', squad: 'fleet',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'codex', state: 'idle', chatsCount: 1, workspaceId: 'ws-b6',
+        workspacePath: '/bots/solo', activeDispatchCount: 0, activeSessionTitle: 'Idle standby check',
+        activeToolName: null, lastActivityAt: now - 9000, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [
+      {
+        id: 'w1', title: 'feat-v066-video-export', branch: 'feat/v066', bot: 'Orion Copilot', host: 'local',
+        agent: 'antigravity/gemini-4-neon', state: 'working', sessionTitle: 'Refactor cinema renderer',
+        activeToolName: 'edit_file', workspaceId: 'ws-w1', workspacePath: '/ws/w1', lastActivityAt: now - 500,
+        stalled: false, progressPct: 68
+      },
+      {
+        id: 'w2', title: 'train-gpu-batch', branch: 'feat/gpu', bot: 'Alpha Delivery', host: 'gpu-1',
+        agent: 'codex', state: 'working', sessionTitle: 'Running CUDA pipeline',
+        activeToolName: 'run_command', workspaceId: 'ws-w2', workspacePath: '/ws/w2', lastActivityAt: now - 700,
+        stalled: false, progressPct: 85
+      },
+      {
+        id: 'w3', title: 'smoke-check-done', branch: 'main', bot: 'Alpha QA', host: 'gpu-1',
+        agent: 'claude', state: 'succeeded', sessionTitle: 'Completed regression suite',
+        activeToolName: null, workspaceId: 'ws-w3', workspacePath: '/ws/w3', lastActivityAt: now - 120000,
+        stalled: false, progressPct: 100
+      },
+      {
+        id: 'w4', title: 'lint-idle-done', branch: 'main', bot: 'Orion Copilot', host: 'local',
+        agent: 'codex', state: 'idle', sessionTitle: 'Ready for next task',
+        activeToolName: null, workspaceId: 'ws-w4', workspacePath: '/ws/w4', lastActivityAt: now - 150000,
+        stalled: false
+      }
+    ],
+    needsYou: [
+      {
+        id: 'ny-1', kind: 'item', number: 101, bot: 'Alpha QA', botId: 'b3', host: 'gpu-1',
+        title: 'Approve benchmark run', question: 'Launch GPU stress test?', replyCount: 2,
+        chatId: 'c1', chatTitle: 'QA Thread', workspaceId: 'ws-b3', workspacePath: '/bots/qa', updatedAt: now - 3000
+      }
+    ],
+    events: [{ ts: now - 500, message: 'Orion Copilot dispatched feat-v066-video-export on HUB-CTRL' }],
+    opsFeed: [{ id: 'op1', ts: now - 500, severity: 'ok', message: 'GPU-BOX online · RTX 4090 ready', host: 'gpu-1' }],
+    layout: {
+      version: 1,
+      sfxEnabled: false,
+      squads: [
+        { id: 'sq-alpha', name: 'ALPHA SQUAD', color: 'magenta', collapsed: false, botKeys: ['Alpha Delivery', 'Alpha QA'] },
+        { id: 'sq-beta', name: 'BETA SQUAD', color: 'emerald', collapsed: true, botKeys: ['Beta Researcher', 'Beta Writer'] }
+      ],
+      items: [
+        { kind: 'bot', botKey: 'Orion Copilot' },
+        { kind: 'squad', squadId: 'sq-alpha' },
+        { kind: 'squad', squadId: 'sq-beta' },
+        { kind: 'bot', botKey: 'Solo Scout' }
+      ]
+    }
+  }
+
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(videoSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v066-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__cinFillTexts = [];
+        window.__cinShadowBlurs = [];
+        window.__meshClearsBefore = 0;
+        window.__meshClearsDuring = 0;
+        window.__meshClearsAfter = 0;
+        window.__cinExportStarted = false;
+        window.__cinExportFinished = false;
+        window.__savedVideoPayload = null;
+
+        const origFillText = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function(txt, ...rest) {
+          if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+            window.__cinFillTexts.push(String(txt));
+          }
+          return origFillText.call(this, txt, ...rest);
+        };
+
+        const origClearRect = CanvasRenderingContext2D.prototype.clearRect;
+        CanvasRenderingContext2D.prototype.clearRect = function(...args) {
+          if (this.canvas && this.canvas.id === 'meshCanvas') {
+            const btn = document.getElementById('recBtn');
+            const isRec = Boolean(btn && btn.classList.contains('recording'));
+            if (!window.__cinExportStarted) window.__meshClearsBefore++;
+            else if (isRec) window.__meshClearsDuring++;
+            else if (window.__cinExportFinished) window.__meshClearsAfter++;
+          }
+          return origClearRect.apply(this, args);
+        };
+
+        const sbDesc = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'shadowBlur');
+        if (sbDesc && sbDesc.set) {
+          Object.defineProperty(CanvasRenderingContext2D.prototype, 'shadowBlur', {
+            configurable: true,
+            get: sbDesc.get,
+            set(val) {
+              if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+                window.__cinShadowBlurs.push(Number(val));
+              }
+              return sbDesc.set.call(this, val);
+            }
+          });
+        }
+
+        window.orca = {
+          plugin: {
+            on() {},
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              if (name === 'hq.getSaveEndpoint') return null;
+              if (name === 'hq.saveVideo') {
+                window.__savedVideoPayload = payload;
+                return { saved: true, path: '/tmp/v066-test.webm', bytes: (payload.base64 || '').length };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 3) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 250))
+
+    await cdp('Runtime.evaluate', {
+      expression: `(() => {
+        window.__cinExportStarted = true;
+        document.getElementById('recBtn').click();
+      })()`
+    })
+
+    let exportDone = false
+    for (let i = 0; i < 180; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      const chk = await cdp('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => {
+          const btn = document.getElementById('recBtn');
+          return Boolean(btn && !btn.disabled && !btn.classList.contains('recording') && btn.textContent === '● REC 1080P' && window.__savedVideoPayload);
+        })()`
+      })
+      if ((chk.result as { value?: boolean })?.value) {
+        exportDone = true
+        break
+      }
+    }
+    assert.equal(exportDone, true, '1080p cinema export must finish and restore #recBtn cleanly')
+
+    await cdp('Runtime.evaluate', { expression: `window.__cinExportFinished = true;` })
+    await new Promise((r) => setTimeout(r, 250))
+
+    const evalRes = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const btn = document.getElementById('recBtn');
+        return {
+          btnDisabled: Boolean(btn?.disabled),
+          btnText: btn?.textContent || '',
+          btnRecordingClass: Boolean(btn?.classList.contains('recording')),
+          savedMime: window.__savedVideoPayload?.mimeType || '',
+          savedBase64Len: window.__savedVideoPayload?.base64?.length || 0,
+          beforeClears: window.__meshClearsBefore,
+          duringClears: window.__meshClearsDuring,
+          afterClears: window.__meshClearsAfter,
+          maxShadowBlur: window.__cinShadowBlurs.length ? Math.max(...window.__cinShadowBlurs) : 0,
+          uniqueTexts: [...new Set(window.__cinFillTexts)]
+        };
+      })()`
+    })
+
+    const res = (evalRes.result as {
+      value: {
+        btnDisabled: boolean
+        btnText: string
+        btnRecordingClass: boolean
+        savedMime: string
+        savedBase64Len: number
+        beforeClears: number
+        duringClears: number
+        afterClears: number
+        maxShadowBlur: number
+        uniqueTexts: string[]
+      }
+    }).value
+
+    assert.equal(res.btnDisabled, false)
+    assert.equal(res.btnText, '● REC 1080P')
+    assert.equal(res.btnRecordingClass, false)
+    assert.ok(res.savedMime.startsWith('video/'), `Expected video MIME, got ${res.savedMime}`)
+    assert.ok(res.savedBase64Len >= 1024, `Expected non-empty exported video payload, got ${res.savedBase64Len}`)
+
+    assert.ok(res.beforeClears > 0, 'Live #meshCanvas must animate before recording')
+    assert.equal(res.duringClears, 0, 'Live #meshCanvas drawFrame() must pause while recording')
+    assert.ok(res.afterClears > 0, 'Live #meshCanvas animation must resume after recording')
+    assert.equal(res.maxShadowBlur, 0, '1080p cinema renderer must never set shadowBlur > 0')
+
+    const hasText = (substr: string) => res.uniqueTexts.some((t) => t.includes(substr))
+    assert.equal(hasText('ALPHA SQUAD'), true, 'Must draw expanded Squad name')
+    assert.equal(hasText('BETA SQUAD'), true, 'Must draw collapsed Squad name')
+    assert.equal(hasText('2 BOTS'), true, 'Must draw expanded Squad bot count')
+    assert.equal(res.uniqueTexts.includes('60%'), true, 'Must draw collapsed Squad avg progressPct')
+    assert.equal(res.uniqueTexts.includes('72%'), true, 'Must draw Bot explicit progressPct')
+    assert.equal(res.uniqueTexts.includes('85%'), true, 'Must draw Worker explicit progressPct')
+    assert.equal(hasText('COMPLETED / IDLE'), true, 'Must draw folded COMPLETED / IDLE worker summary')
+    assert.equal(hasText('STANDBY · 0W'), true, 'Must draw 0W compact standby footer')
+    assert.equal(res.uniqueTexts.includes('RTX 4090') && res.uniqueTexts.includes('VRAM'), true, 'Must draw GPU 5-gauge row')
+    assert.equal(res.uniqueTexts.includes('DEFCON ALERT'), true, 'Must draw Readiness HUD pill')
+    assert.equal(res.uniqueTexts.includes('FIT SCREEN') && res.uniqueTexts.includes('ALL') && res.uniqueTexts.includes('STALLED'), true, 'Must draw Tactical Bar controls')
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})

@@ -42,13 +42,20 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 - **Session Inspector & One-Click Jump to Orca Session**: Click `(i)` on any Bot or Worker to inspect live terminal tail, recent Bot chats, and dispatch metadata in a zero-shift slide-over drawer, or click any card to jump straight into its Orca workspace/session.
 - **Engine Mix Chart**: Real-time segmented distribution bar & icon counters across all Bots and Workers (with exact sub-model tags like `AGY·4-NEON`).
 - **Fullscreen Wallboard (`⛶ FULLSCREEN`)**: Launches a dedicated loopback-only (`127.0.0.1` + random 128-bit per-session token) live SSE command wall scaled to `100vw × 100vh` for secondary monitors or TVs.
-- **One-Click 1080p Showcase Video Export (`● REC 1080P`)**: Records an 8-second `1920×1080 @ 30fps` cinema capture of your real live fleet directly to `~/Downloads`.
+- **One-Click 1080p Showcase Video Export (`● REC 1080P`)**: Records a smooth, zero-stutter 8-second `1920×1080 @ 30fps` cinema capture of your live v0.6.5+ fleet layout directly to `~/Downloads` using an offscreen `staticCanvas` layer, `dt`-driven `requestAnimationFrame` pacing, and zero `shadowBlur`.
 - **Remote Console Mode (Zero Overhead on Your Control Host)**: Install Cyber HQ Radar on a separate monitoring laptop to watch a remote Mac mini / Linux cluster over paired Orca environments + SSH or Hub Relay without adding UI rendering load to your Bot host.
 
 ---
 
 ## Release Highlights
 
+- **v0.6.6 — 1080p Video Export Layout Parity (`v0.6.5+`) & Zero-Stutter Cinema Pipeline**:
+  - Synced `● REC 1080P` (`exportCinemaVideo()`) 1:1 with the live `v0.6.5+` dashboard layout and active UI state (`activeTacFilter`, `focusedSquadId`, `searchQuery`, `FIT SCREEN` / `SCROLL 1:1`, `MATRIX ON/OFF`, `LIVE JOBS | OPS FEED | ALERT DESK`, and `expandedDoneHosts`):
+    - **Topbar, Tactical Bar & Alerts**: Renders `DEFCON ALERT` / `ACTIVE OPS` / `NOMINAL` readiness, `FLEET %` rollup, Tactical filter & density pills, `ENGINE MIX`, and `ACTION REQUIRED` alert strip.
+    - **Left Bay (`BOT BRAINS`)**: Renders Expanded Squad Boxes (12-color palette + custom hex), Collapsed Squad Cards (`2x2` status dot grid, `N RUN`, `N NEED`, avg `progressPct` bar, unified `portOut`), Standalone Bot cards (with idle compression in `FIT SCREEN` and `progressPct` bars), and per-bay vertical auto-fit scaling (`>= 0.42`).
+    - **Right Command Bay**: Honors `LIVE JOBS | OPS FEED | ALERT DESK` tabs and renders strict 1-column zero-occlusion Host Pods (`hostAccentMeta` role chips, saturation pills, 5-gauge GPU or 3-gauge CPU/RAM/DISK rows, `CPU/GPU WAVE` sparklines, `STANDBY · 0W · CLICK → SESSION` compact strips, and `✓ N COMPLETED / IDLE · SHOW` folded worker summaries with `progressPct` bars).
+    - **Center Arena**: Renders Matrix digital rain (`matrixRainEnabled`), `N/E/S/W` crosshair reticle, 24 counter-rotating degree ticks, dual-color sweep, pulse ping, dual-pass neon conduits, and `dt`-driven comet packets/ripples.
+  - Eliminated export stutter and lag: pauses the live `#meshCanvas` `drawFrame()` loop while recording (resuming cleanly in `finally`), pre-renders the entire static `1920×1080` layer onto an offscreen `staticCanvas` once, removes all `shadowBlur` calls (using dual-circle halos & dual-pass strokes), and replaces `setInterval` with a `dt`-driven `requestAnimationFrame` loop + `captureStream(0)` / `track.requestFrame()` 30fps pacing (`5.2 Mbps` with codec/bitrate fallback).
 - **v0.6.5 — Strict 1-Column Zero-Occlusion, Per-Bay CSS Zoom `FIT SCREEN` & Unified `SCROLL 1:1`**:
   - Enforced strict 1-host-per-row and 1-worker-per-row vertical stacking across all desktop widths (`960px`, `1440px`, `1920px`, `2560px`), eliminating 2-column `.host-half` / `.host-workers.two-col` conduit occlusion so every `.host-port-in` and `.w-port-in` sits unobstructed along the open left corridor.
   - Upgraded `[D]` toggle (`#densityToggleBtn`) into **`FIT SCREEN`** vs **`SCROLL 1:1`**:
