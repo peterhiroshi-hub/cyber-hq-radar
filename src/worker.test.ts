@@ -8284,12 +8284,71 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
       source: `
         window.__cinFillTexts = [];
         window.__cinShadowBlurs = [];
+        window.__cinClipRects = [];
+        window.__cinRippleArcs = [];
         window.__meshClearsBefore = 0;
         window.__meshClearsDuring = 0;
         window.__meshClearsAfter = 0;
         window.__cinExportStarted = false;
         window.__cinExportFinished = false;
-        window.__savedVideoPayload = null;
+        window.__savedVideoChunks = [];
+        window.__savedVideoMime = '';
+        window.__savedVideoTotalBase64Len = 0;
+        window.__savedVideoComplete = false;
+
+        const cinPendingRect = new WeakMap();
+        const cinActiveClips = new WeakMap();
+        const origRect = CanvasRenderingContext2D.prototype.rect;
+        CanvasRenderingContext2D.prototype.rect = function(x, y, w, h) {
+          if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+            cinPendingRect.set(this, { x: Number(x), y: Number(y), w: Number(w), h: Number(h) });
+          }
+          return origRect.call(this, x, y, w, h);
+        };
+        const origSave = CanvasRenderingContext2D.prototype.save;
+        CanvasRenderingContext2D.prototype.save = function() {
+          if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+            const stack = cinActiveClips.get(this) || [];
+            const top = stack.length ? stack[stack.length - 1] : null;
+            stack.push(top);
+            cinActiveClips.set(this, stack);
+          }
+          return origSave.call(this);
+        };
+        const origRestore = CanvasRenderingContext2D.prototype.restore;
+        CanvasRenderingContext2D.prototype.restore = function() {
+          if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+            const stack = cinActiveClips.get(this);
+            if (stack && stack.length) stack.pop();
+          }
+          return origRestore.call(this);
+        };
+        const origClip = CanvasRenderingContext2D.prototype.clip;
+        CanvasRenderingContext2D.prototype.clip = function(...args) {
+          if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+            const pr = cinPendingRect.get(this);
+            if (pr) {
+              window.__cinClipRects.push(pr);
+              const stack = cinActiveClips.get(this) || [];
+              if (stack.length) stack[stack.length - 1] = pr;
+              else stack.push(pr);
+              cinActiveClips.set(this, stack);
+              cinPendingRect.delete(this);
+            }
+          }
+          return origClip.apply(this, args);
+        };
+        const origArc = CanvasRenderingContext2D.prototype.arc;
+        CanvasRenderingContext2D.prototype.arc = function(x, y, r, ...rest) {
+          if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+            const stack = cinActiveClips.get(this);
+            const activeClip = stack && stack.length ? stack[stack.length - 1] : null;
+            if (activeClip && Number(x) >= 1130 && Number(r) >= 3.5 && Number(r) <= 22) {
+              window.__cinRippleArcs.push({ x: Number(x), y: Number(y), r: Number(r), clipX: activeClip.x, clipRight: activeClip.x + activeClip.w });
+            }
+          }
+          return origArc.call(this, x, y, r, ...rest);
+        };
 
         const origFillText = CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText = function(txt, ...rest) {
@@ -8335,8 +8394,20 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
               }
               if (name === 'hq.getSaveEndpoint') return null;
               if (name === 'hq.saveVideo') {
-                window.__savedVideoPayload = payload;
-                return { saved: true, path: '/tmp/v066-test.webm', bytes: (payload.base64 || '').length };
+                const chunk = payload || {};
+                window.__savedVideoChunks.push({
+                  chunkIndex: chunk.chunkIndex ?? null,
+                  totalChunks: chunk.totalChunks ?? null,
+                  mimeType: chunk.mimeType || '',
+                  base64Len: (chunk.base64 || '').length
+                });
+                window.__savedVideoTotalBase64Len += (chunk.base64 || '').length;
+                if (chunk.mimeType) window.__savedVideoMime = chunk.mimeType;
+                const isFinal = chunk.totalChunks == null || chunk.chunkIndex === chunk.totalChunks - 1;
+                if (isFinal) window.__savedVideoComplete = true;
+                return isFinal
+                  ? { saved: true, path: '/tmp/v066-test.webm', bytes: Math.floor((window.__savedVideoTotalBase64Len * 3) / 4) }
+                  : { chunkAccepted: true };
               }
               return { ok: true };
             }
@@ -8362,13 +8433,13 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
     })
 
     let exportDone = false
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < 250; i++) {
       await new Promise((r) => setTimeout(r, 100))
       const chk = await cdp('Runtime.evaluate', {
         returnByValue: true,
         expression: `(() => {
           const btn = document.getElementById('recBtn');
-          return Boolean(btn && !btn.disabled && !btn.classList.contains('recording') && btn.textContent === '● REC 1080P' && window.__savedVideoPayload);
+          return Boolean(btn && !btn.disabled && !btn.classList.contains('recording') && btn.textContent === '● REC 1080P' && window.__savedVideoComplete);
         })()`
       })
       if ((chk.result as { value?: boolean })?.value) {
@@ -8389,12 +8460,15 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
           btnDisabled: Boolean(btn?.disabled),
           btnText: btn?.textContent || '',
           btnRecordingClass: Boolean(btn?.classList.contains('recording')),
-          savedMime: window.__savedVideoPayload?.mimeType || '',
-          savedBase64Len: window.__savedVideoPayload?.base64?.length || 0,
+          savedMime: window.__savedVideoMime || '',
+          savedBase64Len: window.__savedVideoTotalBase64Len || 0,
+          savedChunkCount: window.__savedVideoChunks.length,
           beforeClears: window.__meshClearsBefore,
           duringClears: window.__meshClearsDuring,
           afterClears: window.__meshClearsAfter,
           maxShadowBlur: window.__cinShadowBlurs.length ? Math.max(...window.__cinShadowBlurs) : 0,
+          clipRects: window.__cinClipRects,
+          rippleArcs: window.__cinRippleArcs,
           uniqueTexts: [...new Set(window.__cinFillTexts)]
         };
       })()`
@@ -8407,10 +8481,13 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
         btnRecordingClass: boolean
         savedMime: string
         savedBase64Len: number
+        savedChunkCount: number
         beforeClears: number
         duringClears: number
         afterClears: number
         maxShadowBlur: number
+        clipRects: Array<{ x: number; y: number; w: number; h: number }>
+        rippleArcs: Array<{ x: number; y: number; r: number; clipX: number; clipRight: number }>
         uniqueTexts: string[]
       }
     }).value
@@ -8419,12 +8496,18 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
     assert.equal(res.btnText, '● REC 1080P')
     assert.equal(res.btnRecordingClass, false)
     assert.ok(res.savedMime.startsWith('video/'), `Expected video MIME, got ${res.savedMime}`)
+    assert.ok(res.savedChunkCount >= 1, 'Expected at least 1 saved video chunk')
     assert.ok(res.savedBase64Len >= 1024, `Expected non-empty exported video payload, got ${res.savedBase64Len}`)
 
     assert.ok(res.beforeClears > 0, 'Live #meshCanvas must animate before recording')
     assert.equal(res.duringClears, 0, 'Live #meshCanvas drawFrame() must pause while recording')
     assert.ok(res.afterClears > 0, 'Live #meshCanvas animation must resume after recording')
     assert.equal(res.maxShadowBlur, 0, '1080p cinema renderer must never set shadowBlur > 0')
+
+    // Gate 6: conduit & ripple clip span must cover Bot/Squad portOut on the left and Host/Worker portIn on the right
+    const hasWideConduitClip = res.clipRects.some((rc) => rc.x <= 460 && (rc.x + rc.w) >= 1160 && rc.h >= 700)
+    assert.equal(hasWideConduitClip, true, 'Conduit & ripple clip rect must span from leftBay portOut through rightBay portIn')
+    assert.ok(res.rippleArcs.some((rp) => rp.x >= 1140 && rp.clipX <= 460 && rp.clipRight >= rp.x + rp.r), 'Arrival ripples must draw unclipped over worker/host portIn')
 
     const hasText = (substr: string) => res.uniqueTexts.some((t) => t.includes(substr))
     assert.equal(hasText('ALPHA SQUAD'), true, 'Must draw expanded Squad name')

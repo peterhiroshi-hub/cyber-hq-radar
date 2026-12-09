@@ -7188,6 +7188,9 @@
       staticCanvas.width = W;
       staticCanvas.height = H;
       const sc = staticCanvas.getContext('2d');
+      if (!sc) {
+        throw new Error('Static canvas context unavailable');
+      }
 
       // 1. Background nebula + glows + grid + 270 scanlines
       const bg = sc.createLinearGradient(0, 0, 0, H);
@@ -8220,108 +8223,115 @@
               sc.fillText('CLICK → SESSION', rLogicalW - 20, bodyY + 10);
 
               let wy = bodyY + 18;
-              if (visibleWorkers.length > 0) {
-                for (const wk of visibleWorkers) {
-                  const hasProg = typeof wk.progressPct === 'number' && Number.isFinite(wk.progressPct) && wk.progressPct >= 0 && wk.progressPct <= 100;
-                  const wh = hasProg ? 56 : 44;
-                  const wx = 24;
-                  const ww = rLogicalW - 42;
-                  const isW = wk.state === 'working';
-                  const isPerm = wk.state === 'permission';
-                  const isFail = wk.state === 'failed';
-                  roundRect(sc, wx, wy, ww, wh, 4);
-                  sc.fillStyle = isPerm ? 'rgba(38, 28, 8, 0.94)' : isW ? 'rgba(38, 12, 32, 0.94)' : isFail ? 'rgba(42, 10, 18, 0.94)' : 'rgba(9, 18, 37, 0.94)';
-                  sc.fill();
-                  sc.strokeStyle = isPerm ? 'rgba(255, 184, 0, 0.72)' : isW ? 'rgba(255, 42, 133, 0.62)' : isFail ? 'rgba(255, 77, 109, 0.72)' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.40)' : 'rgba(0, 240, 255, 0.22)';
-                  sc.lineWidth = (isPerm || isW || isFail) ? 1.4 : 1;
-                  sc.stroke();
-                  sc.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : isFail ? '#ff4d6d' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
-                  sc.fillRect(wx, wy, 3, wh);
+              const drawWorkerSlotStatic = (wk) => {
+                const hasProg = typeof wk.progressPct === 'number' && Number.isFinite(wk.progressPct) && wk.progressPct >= 0 && wk.progressPct <= 100;
+                const wh = hasProg ? 56 : 44;
+                const wx = 24;
+                const ww = rLogicalW - 42;
+                const isW = wk.state === 'working';
+                const isPerm = wk.state === 'permission';
+                const isFail = wk.state === 'failed';
+                roundRect(sc, wx, wy, ww, wh, 4);
+                sc.fillStyle = isPerm ? 'rgba(38, 28, 8, 0.94)' : isW ? 'rgba(38, 12, 32, 0.94)' : isFail ? 'rgba(42, 10, 18, 0.94)' : 'rgba(9, 18, 37, 0.94)';
+                sc.fill();
+                sc.strokeStyle = isPerm ? 'rgba(255, 184, 0, 0.72)' : isW ? 'rgba(255, 42, 133, 0.62)' : isFail ? 'rgba(255, 77, 109, 0.72)' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.40)' : 'rgba(0, 240, 255, 0.22)';
+                sc.lineWidth = (isPerm || isW || isFail) ? 1.4 : 1;
+                sc.stroke();
+                sc.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : isFail ? '#ff4d6d' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
+                sc.fillRect(wx, wy, 3, wh);
 
-                  const stateLbl = isPerm ? 'NEED YOU' : String(wk.state || 'idle').toUpperCase();
-                  const stBadgeW = Math.max(54, stateLbl.length * 6.4 + 12);
-                  roundRect(sc, wx + ww - 8 - stBadgeW, wy + 5, stBadgeW, 14, 7);
-                  sc.fillStyle = isPerm ? '#ffb800' : isW ? 'rgba(255, 42, 133, 0.85)' : isFail ? 'rgba(255, 42, 95, 0.88)' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.12)' : 'rgba(6, 15, 32, 0.85)';
-                  sc.fill();
-                  sc.strokeStyle = isPerm ? '#ffe28a' : isW ? '#ff2a85' : isFail ? '#ff6b8b' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.45)' : 'rgba(0, 240, 255, 0.35)';
-                  sc.stroke();
-                  sc.fillStyle = isPerm ? '#081220' : (isW || isFail) ? '#ffffff' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
-                  sc.font = 'bold 8.5px ui-monospace, Menlo, monospace';
-                  sc.textAlign = 'center';
-                  sc.fillText(stateLbl, wx + ww - 8 - stBadgeW / 2, wy + 12);
+                const stateLbl = isPerm ? 'NEED YOU' : String(wk.state || 'idle').toUpperCase();
+                const stBadgeW = Math.max(54, stateLbl.length * 6.4 + 12);
+                roundRect(sc, wx + ww - 8 - stBadgeW, wy + 5, stBadgeW, 14, 7);
+                sc.fillStyle = isPerm ? '#ffb800' : isW ? 'rgba(255, 42, 133, 0.85)' : isFail ? 'rgba(255, 42, 95, 0.88)' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.12)' : 'rgba(6, 15, 32, 0.85)';
+                sc.fill();
+                sc.strokeStyle = isPerm ? '#ffe28a' : isW ? '#ff2a85' : isFail ? '#ff6b8b' : wk.state === 'succeeded' ? 'rgba(0, 255, 157, 0.45)' : 'rgba(0, 240, 255, 0.35)';
+                sc.stroke();
+                sc.fillStyle = isPerm ? '#081220' : (isW || isFail) ? '#ffffff' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
+                sc.font = 'bold 8.5px ui-monospace, Menlo, monospace';
+                sc.textAlign = 'center';
+                sc.fillText(stateLbl, wx + ww - 8 - stBadgeW / 2, wy + 12);
 
-                  let rightEdge = wx + ww - 14 - stBadgeW;
-                  if (wk.stalled) {
-                    const stallTxt = 'STALLED' + (wk.lastActivityAt ? (' ' + fmtDurationShort(Date.now() - wk.lastActivityAt)) : '');
-                    const stallW = stallTxt.length * 6.2 + 10;
-                    rightEdge -= stallW;
-                    roundRect(sc, rightEdge, wy + 5, stallW, 14, 7);
-                    sc.fillStyle = '#ff9f1c'; sc.fill();
-                    sc.fillStyle = '#081220';
-                    sc.fillText(stallTxt, rightEdge + stallW / 2, wy + 12);
-                    rightEdge -= 6;
-                  }
-
-                  sc.fillStyle = '#eef9ff';
-                  sc.font = 'bold 11px ui-monospace, Menlo, monospace';
-                  sc.textAlign = 'left';
-                  sc.fillText(truncText(wk.title || wk.id, Math.max(20, Math.floor((rightEdge - (wx + 12)) / 6.7))), wx + 12, wy + 12);
-
-                  const wAg = formatAgentBadge(wk.agent);
-                  const matchedBot = wk.bot ? cinBotMap.get(wk.bot) : null;
-                  const viaStr = wk.bot ? ('via ' + (matchedBot?.shortName || wk.bot)) : ('@ ' + hostShort(wk.host));
-                  sc.fillStyle = '#90d5ff';
-                  sc.font = '9.5px ui-monospace, Menlo, monospace';
-                  sc.fillText(viaStr, wx + 12, wy + 25);
-                  sc.fillStyle = wAg.color;
-                  sc.textAlign = 'right';
-                  sc.fillText('[' + wAg.label + ']  ↗ SESSION', wx + ww - 10, wy + 25);
-
-                  const wTask = (wk.activeToolName ? ('[' + wk.activeToolName + '] ') : '') + (wk.sessionTitle || (wk.branch ? ('branch: ' + wk.branch) : (wk.workspacePath || '')));
-                  sc.fillStyle = '#b8d3ee';
-                  sc.font = '9.5px ui-monospace, Menlo, monospace';
-                  sc.textAlign = 'left';
-                  sc.fillText(truncText(wTask, Math.max(30, Math.floor((ww - 24) / 5.8))), wx + 12, wy + 37);
-
-                  if (hasProg) {
-                    drawCinemaProgressBar(sc, wx + 12, wy + 42, ww - 24, wk.progressPct);
-                  }
-
-                  // Worker portIn dot
-                  const wpLocal = { x: wx + 3, y: wy + wh / 2 };
-                  sc.beginPath(); sc.arc(wpLocal.x, wpLocal.y, 3.6, 0, Math.PI * 2);
-                  sc.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : '#061224'; sc.fill();
-                  sc.strokeStyle = (isPerm || isW) ? '#ffffff' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
-                  sc.lineWidth = 1.4; sc.stroke();
-
-                  workerBoxes.set(wk.id, {
-                    worker: wk,
-                    portIn: { x: rContentX + wpLocal.x * rightScale, y: rContentY + wpLocal.y * rightScale }
-                  });
-                  wy += wh + 4;
+                let rightEdge = wx + ww - 14 - stBadgeW;
+                if (wk.stalled) {
+                  const stallTxt = 'STALLED' + (wk.lastActivityAt ? (' ' + fmtDurationShort(Date.now() - wk.lastActivityAt)) : '');
+                  const stallW = stallTxt.length * 6.2 + 10;
+                  rightEdge -= stallW;
+                  roundRect(sc, rightEdge, wy + 5, stallW, 14, 7);
+                  sc.fillStyle = '#ff9f1c'; sc.fill();
+                  sc.fillStyle = '#081220';
+                  sc.fillText(stallTxt, rightEdge + stallW / 2, wy + 12);
+                  rightEdge -= 6;
                 }
-              } else if (!isFoldedMode || doneWorkers.length === 0) {
+
+                sc.fillStyle = '#eef9ff';
+                sc.font = 'bold 11px ui-monospace, Menlo, monospace';
+                sc.textAlign = 'left';
+                sc.fillText(truncText(wk.title || wk.id, Math.max(20, Math.floor((rightEdge - (wx + 12)) / 6.7))), wx + 12, wy + 12);
+
+                const wAg = formatAgentBadge(wk.agent);
+                const matchedBot = wk.bot ? cinBotMap.get(wk.bot) : null;
+                const viaStr = wk.bot ? ('via ' + (matchedBot?.shortName || wk.bot)) : ('@ ' + hostShort(wk.host));
+                sc.fillStyle = '#90d5ff';
+                sc.font = '9.5px ui-monospace, Menlo, monospace';
+                sc.fillText(viaStr, wx + 12, wy + 25);
+                sc.fillStyle = wAg.color;
+                sc.textAlign = 'right';
+                sc.fillText('[' + wAg.label + ']  ↗ SESSION', wx + ww - 10, wy + 25);
+
+                const wTask = (wk.activeToolName ? ('[' + wk.activeToolName + '] ') : '') + (wk.sessionTitle || (wk.branch ? ('branch: ' + wk.branch) : (wk.workspacePath || '')));
+                sc.fillStyle = '#b8d3ee';
+                sc.font = '9.5px ui-monospace, Menlo, monospace';
+                sc.textAlign = 'left';
+                sc.fillText(truncText(wTask, Math.max(30, Math.floor((ww - 24) / 5.8))), wx + 12, wy + 37);
+
+                if (hasProg) {
+                  drawCinemaProgressBar(sc, wx + 12, wy + 42, ww - 24, wk.progressPct);
+                }
+
+                // Worker portIn dot
+                const wpLocal = { x: wx + 3, y: wy + wh / 2 };
+                sc.beginPath(); sc.arc(wpLocal.x, wpLocal.y, 3.6, 0, Math.PI * 2);
+                sc.fillStyle = isPerm ? '#ffb800' : isW ? '#ff2a85' : '#061224'; sc.fill();
+                sc.strokeStyle = (isPerm || isW) ? '#ffffff' : wk.state === 'succeeded' ? '#00ff9d' : '#00f0ff';
+                sc.lineWidth = 1.4; sc.stroke();
+
+                workerBoxes.set(wk.id, {
+                  worker: wk,
+                  portIn: { x: rContentX + wpLocal.x * rightScale, y: rContentY + wpLocal.y * rightScale }
+                });
+                wy += wh + 4;
+              };
+
+              if (isFoldedMode && hostWorkers.length > 0) {
+                for (const wk of entry.liveWorkers) drawWorkerSlotStatic(wk);
+                if (doneWorkers.length > 0) {
+                  const foldTxt = isDoneExpanded
+                    ? ('✓ HIDE ' + doneWorkers.length + ' COMPLETED / IDLE ▴')
+                    : ('✓ ' + doneWorkers.length + ' COMPLETED / IDLE · SHOW ▾');
+                  roundRect(sc, 24, wy, rLogicalW - 42, 18, 4);
+                  sc.fillStyle = isDoneExpanded ? 'rgba(0, 255, 157, 0.12)' : 'rgba(6, 13, 28, 0.86)';
+                  sc.fill();
+                  sc.strokeStyle = isDoneExpanded ? 'rgba(0, 255, 157, 0.48)' : 'rgba(0, 240, 255, 0.25)';
+                  sc.lineWidth = 1;
+                  sc.stroke();
+                  sc.fillStyle = '#00ff9d';
+                  sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
+                  sc.textAlign = 'center';
+                  sc.fillText(foldTxt, 24 + (rLogicalW - 42) / 2, wy + 9.5);
+                  wy += 22;
+                  if (isDoneExpanded) {
+                    for (const wk of doneWorkers) drawWorkerSlotStatic(wk);
+                  }
+                }
+              } else if (visibleWorkers.length > 0) {
+                for (const wk of visibleWorkers) drawWorkerSlotStatic(wk);
+              } else {
                 sc.fillStyle = 'rgba(123, 149, 184, 0.68)';
                 sc.font = '9.5px ui-monospace, Menlo, monospace';
                 sc.textAlign = 'left';
                 sc.fillText('STANDBY · NO ACTIVE WORKERS ON ' + truncText(h.label, 28), 24, wy + 10);
                 wy += 22;
-              }
-
-              if (isFoldedMode && doneWorkers.length > 0) {
-                const foldTxt = isDoneExpanded
-                  ? ('✓ HIDE ' + doneWorkers.length + ' COMPLETED / IDLE ▴')
-                  : ('✓ ' + doneWorkers.length + ' COMPLETED / IDLE · SHOW ▾');
-                roundRect(sc, 24, wy, rLogicalW - 42, 18, 4);
-                sc.fillStyle = isDoneExpanded ? 'rgba(0, 255, 157, 0.12)' : 'rgba(6, 13, 28, 0.86)';
-                sc.fill();
-                sc.strokeStyle = isDoneExpanded ? 'rgba(0, 255, 157, 0.48)' : 'rgba(0, 240, 255, 0.25)';
-                sc.lineWidth = 1;
-                sc.stroke();
-                sc.fillStyle = '#00ff9d';
-                sc.font = 'bold 9.5px ui-monospace, Menlo, monospace';
-                sc.textAlign = 'center';
-                sc.fillText(foldTxt, 24 + (rLogicalW - 42) / 2, wy + 9.5);
               }
             }
             ry += entry.totalH + 10;
@@ -8565,17 +8575,24 @@
         // 1. Blit pre-rendered static 1080p cockpit layer in a single drawImage call
         c.drawImage(staticCanvas, 0, 0);
 
-        // 2. Working Bot laser sweeps (zero shadowBlur)
-        for (let wi = 0; wi < workingSweepRects.length; wi++) {
-          const wr = workingSweepRects[wi];
+        // 2. Working Bot laser sweeps (clipped inside Left Bay content bounds, zero shadowBlur)
+        if (workingSweepRects.length > 0) {
           c.save();
-          roundRect(c, wr.x, wr.y, wr.w, wr.h, wr.r);
+          c.beginPath();
+          c.rect(leftBay.x + 1, lContentY, leftBay.w - 2, leftBay.y + leftBay.h - lContentY - 2);
           c.clip();
-          const lx = wr.x - 100 + ((tSec * 240) % (wr.w + 200));
-          c.fillStyle = 'rgba(255, 42, 133, 0.16)';
-          c.fillRect(lx, wr.y, 90, wr.h);
-          c.fillStyle = 'rgba(0, 240, 255, 0.14)';
-          c.fillRect(lx + 42, wr.y, 18, wr.h);
+          for (let wi = 0; wi < workingSweepRects.length; wi++) {
+            const wr = workingSweepRects[wi];
+            c.save();
+            roundRect(c, wr.x, wr.y, wr.w, wr.h, wr.r);
+            c.clip();
+            const lx = wr.x - 100 + ((tSec * 240) % (wr.w + 200));
+            c.fillStyle = 'rgba(255, 42, 133, 0.16)';
+            c.fillRect(lx, wr.y, 90, wr.h);
+            c.fillStyle = 'rgba(0, 240, 255, 0.14)';
+            c.fillRect(lx + 42, wr.y, 18, wr.h);
+            c.restore();
+          }
           c.restore();
         }
 
@@ -8691,10 +8708,10 @@
         c.globalAlpha = 1;
         c.restore();
 
-        // 5. Dual-Pass Neon Conduits + dt-driven Packets & Ripples (clipped to deck grid)
+        // 5. Dual-Pass Neon Conduits + dt-driven Packets & Ripples (span across portOut..portIn inside deck grid)
         c.save();
         c.beginPath();
-        c.rect(leftBay.x + leftBay.w - 4, gridTop, (rightBay.x - (leftBay.x + leftBay.w)) + 8, gridH);
+        c.rect(leftBay.x, gridTop, (rightBay.x + rightBay.w) - leftBay.x, gridH);
         c.clip();
 
         const hasFocus = Boolean(curFocus);
@@ -8830,12 +8847,12 @@
             cinRipples.length = 0;
             spawnAccum = 0;
             spawnCursor = 0;
+            recorder.start(250);
             stepCinemaSim(1 / FPS);
             renderCinemaAt(0);
             if (hasManualFrame) {
               try { track.requestFrame(); } catch {}
             }
-            recorder.start(250);
 
             const FRAME_MS = 1000 / FPS;
             const startMs = performance.now();

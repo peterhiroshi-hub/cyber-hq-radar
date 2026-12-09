@@ -1,7 +1,7 @@
 # Cyber HQ Radar v0.6.6 — 1080p Cinema Video Export Parity & Zero-Stutter Pipeline
 
-> **Target**: `cyber-hq-radar` `v0.6.6` (branch `PeterHiroshi/feat-v066-video-export`, base `origin/main` `45b8b16`)  
-> **Manifest Constraint**: Zero new permissions (`approval: kept`). In `orca-plugin.json`, `capabilities`, `contributes`, `commands`, `panels`, `events`, `settings`, and `statusBarItems` remain 100% unchanged; only `"version": "0.6.5"` -> `"0.6.6"` and `"description"` are updated.  
+> **Target**: `cyber-hq-radar` `v0.6.6` (branch `PeterHiroshi/feat-v066-video-export`, base `origin/main` `45b8b16`)
+> **Manifest Constraint**: Zero new permissions (`approval: kept`). In `orca-plugin.json`, `capabilities`, `contributes`, `commands`, `panels`, `events`, `settings`, and `statusBarItems` remain 100% unchanged; only `"version": "0.6.5"` -> `"0.6.6"` and `"description"` are updated.
 > **Hygiene Constraint**: Zero CJK characters and zero private hostnames, repositories, IPs, or owner names in any tracked file.
 
 ---
