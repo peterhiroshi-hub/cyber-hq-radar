@@ -4461,7 +4461,7 @@ test('v0.6.1: panel.html enforces crisp SVG squad/card controls, 12-color popove
   // Color Picker Popover & interaction lock
   assert.match(panelHtml, /id="sqColorPopover"/)
   assert.match(panelHtml, /openSquadColorPopover/)
-  assert.match(panelHtml, /isInteractionLocked\(\)\s*\{\s*return Boolean\(dragState \|\| inlineEditingSquadId \|\| isSquadModalOpen\(\) \|\| isColorPickerOpen\(\)\);/)
+  assert.match(panelHtml, /isInteractionLocked\(\)\s*\{\s*return Boolean\(isRecording \|\| dragState \|\| inlineEditingSquadId \|\| isSquadModalOpen\(\) \|\| isColorPickerOpen\(\)\);/)
 
   // Client color helper sanity + injection rejection
   const match = panelHtml.match(/const SQUAD_COLOR_MAP[\s\S]*?(?=\n  function saveClientLayout\()/)
@@ -9679,6 +9679,519 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
     assert.ok(wrap760.scrollW <= wrap760.innerW + 1, `760px must have zero horizontal overflow (${wrap760.scrollW} > ${wrap760.innerW})`)
     assert.deepEqual(wrap760.pageErrors, [], 'Zero pageErrors expected in v0.6.8 CDP suite')
     assert.deepEqual(wrap760.consoleErrors, [], 'Zero consoleErrors expected in v0.6.8 CDP suite')
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+test('v0.6.9: headless Chromium CDP verifies WebCodecs faststart CFR MP4 (240 frames @ 30fps, 8.000s), <video> seek+play, and isRecording snapshot lock + deferred flush', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.6.9 CFR MP4 CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const baseSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'HUB-CTRL',
+    summary: { totalBots: 4, workingBots: 2, onlineHosts: 2, activeWorkers: 2, recentWorkers: 2, needsYouCount: 0 },
+    hosts: [
+      {
+        id: 'local', label: 'HUB-CTRL', role: 'LOCAL CONTROL PLANE', specs: '10C · 32GB · Linux',
+        endpoint: 'ws://100.64.0.1:6768', online: true, offlineSince: null, isControlPlane: true,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 26, ramPct: 45, ramUsedGb: 14.4, ramTotalGb: 32, diskPct: 48, diskFreeGb: 260, load1: 1.2, cores: 10, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'gpu-1', label: 'GPU-BOX', role: 'GPU COMPUTE NODE', specs: '32C · 128GB · Ubuntu',
+        endpoint: 'ws://100.64.0.10:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: {
+          cpuPct: 48, ramPct: 60, ramUsedGb: 76.8, ramTotalGb: 128, diskPct: 39, diskFreeGb: 920, load1: 3.8, cores: 32, osName: 'Linux',
+          gpu: { name: 'RTX 4090', utilPct: 74, tempC: 65, powerW: 300, vramUsedMiB: 15360, vramTotalMiB: 24576 }
+        }
+      }
+    ],
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'antigravity/gemini-4-neon', state: 'working', chatsCount: 3, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 1, activeSessionTitle: 'Export CFR 1080p MP4',
+        activeToolName: 'edit_file', lastActivityAt: now - 1000, needsYouCount: 0, needsYouSummary: null, progressPct: 78
+      },
+      {
+        id: 'b2', name: 'Alpha Delivery', shortName: 'AlphaDel', role: 'delivery', squad: 'alpha',
+        botHost: 'local', primaryHost: 'gpu-1', secondaryHost: null, targetHosts: ['local', 'gpu-1'],
+        agent: 'codex', state: 'working', chatsCount: 4, workspaceId: 'ws-b2',
+        workspacePath: '/bots/alpha', activeDispatchCount: 1, activeSessionTitle: 'Mux faststart ISO-BMFF',
+        activeToolName: 'run_command', lastActivityAt: now - 2000, needsYouCount: 0, needsYouSummary: null, progressPct: 64
+      },
+      {
+        id: 'b3', name: 'Beta Researcher', shortName: 'BetaRes', role: 'product', squad: 'alpha',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'claude', state: 'idle', chatsCount: 1, workspaceId: 'ws-b3',
+        workspacePath: '/bots/beta', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 5000, needsYouCount: 0, needsYouSummary: null, progressPct: 100
+      },
+      {
+        id: 'b4', name: 'Solo Scout', shortName: 'SoloScout', role: 'other', squad: 'fleet',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'opencode', state: 'idle', chatsCount: 1, workspaceId: 'ws-b4',
+        workspacePath: '/bots/solo', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 9000, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [
+      {
+        id: 'w1', title: 'feat-v069-cfr-video-export', branch: 'feat/v069', bot: 'Orion Copilot', host: 'local',
+        agent: 'antigravity/gemini-4-neon', state: 'working', sessionTitle: 'Deterministic WebCodecs CFR',
+        activeToolName: 'edit_file', workspaceId: 'ws-w1', workspacePath: '/ws/w1', lastActivityAt: now - 400,
+        stalled: false, progressPct: 82
+      },
+      {
+        id: 'w2', title: 'gpu-verify-batch', branch: 'feat/gpu', bot: 'Alpha Delivery', host: 'gpu-1',
+        agent: 'codex', state: 'working', sessionTitle: 'Running ISO-BMFF check',
+        activeToolName: 'run_command', workspaceId: 'ws-w2', workspacePath: '/ws/w2', lastActivityAt: now - 600,
+        stalled: false, progressPct: 90
+      }
+    ],
+    needsYou: [],
+    events: [{ ts: now - 400, message: 'Orion Copilot started v0.6.9 CFR MP4 export' }],
+    opsFeed: [{ id: 'op1', ts: now - 400, severity: 'ok', message: 'GPU-BOX ready', host: 'gpu-1' }],
+    layout: {
+      version: 1,
+      sfxEnabled: false,
+      squads: [{ id: 'sq-alpha', name: 'ALPHA SQUAD', color: 'magenta', collapsed: false, botKeys: ['Alpha Delivery', 'Beta Researcher'] }],
+      items: [
+        { kind: 'bot', botKey: 'Orion Copilot' },
+        { kind: 'squad', squadId: 'sq-alpha' },
+        { kind: 'bot', botKey: 'Solo Scout' }
+      ]
+    }
+  }
+
+  const midRecSnap = JSON.parse(JSON.stringify(baseSnap))
+  midRecSnap.generatedAt = now + 1000
+  midRecSnap.hosts[0].label = 'HUB-UPDATED'
+  midRecSnap.summary.totalBots = 5
+  midRecSnap.bots.push({
+    id: 'b5', name: 'MidRec GuardBot', shortName: 'GuardBot', role: 'qa', squad: 'fleet',
+    botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+    agent: 'codex', state: 'idle', chatsCount: 1, workspaceId: 'ws-b5',
+    workspacePath: '/bots/guard', activeDispatchCount: 0, activeSessionTitle: 'Deferred flush sentinel',
+    activeToolName: null, lastActivityAt: now - 100, needsYouCount: 0, needsYouSummary: null
+  })
+  midRecSnap.layout.items.push({ kind: 'bot', botKey: 'MidRec GuardBot' })
+
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(baseSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v069-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
+        window.addEventListener('unhandledrejection', (e) => window.__pageErrors.push(String(e.reason || e)));
+        const origErr = console.error;
+        console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); return origErr.apply(console, args); };
+
+        window.__hqOnHandlers = {};
+        window.__savedVideoChunks = [];
+        window.__savedVideoMime = '';
+        window.__savedVideoComplete = false;
+        window.__midRecSnap = ${JSON.stringify(midRecSnap)};
+        window.__midRecInjected = false;
+        window.__midRecDomMutated = false;
+        window.__midRecMutationCount = 0;
+        window.__midRecGuardVisibleDuringRec = false;
+        window.__midRecDrawCount = 0;
+
+        const origDrawImage = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage = function(...args) {
+          if (this.canvas && this.canvas.width === 1920 && this.canvas.height === 1080) {
+            window.__midRecDrawCount++;
+            if (window.__midRecDrawCount === 12 && !window.__midRecInjected) {
+              window.__midRecInjected = true;
+              const bb = document.getElementById('brainBay');
+              const cb = document.getElementById('computeBay');
+              const obs = new MutationObserver((muts) => {
+                const btn = document.getElementById('recBtn');
+                if (btn && btn.classList.contains('recording')) {
+                  window.__midRecDomMutated = true;
+                  window.__midRecMutationCount += muts.length;
+                }
+              });
+              if (bb) obs.observe(bb, { childList: true, subtree: true, characterData: true });
+              if (cb) obs.observe(cb, { childList: true, subtree: true, characterData: true });
+              const recBtnObs = new MutationObserver(() => {
+                const btn = document.getElementById('recBtn');
+                if (btn && !btn.classList.contains('recording')) {
+                  obs.disconnect();
+                  recBtnObs.disconnect();
+                }
+              });
+              const rBtn = document.getElementById('recBtn');
+              if (rBtn) recBtnObs.observe(rBtn, { attributes: true, attributeFilter: ['class'] });
+
+              if (typeof window.__hqOnHandlers['hq.snapshot'] === 'function') {
+                window.__hqOnHandlers['hq.snapshot'](window.__midRecSnap);
+              }
+              window.__midRecGuardVisibleDuringRec = Boolean(bb && (bb.querySelector('[data-bot-name="MidRec GuardBot"]') || (bb.textContent && bb.textContent.includes('GuardBot'))));
+            }
+          }
+          return origDrawImage.apply(this, args);
+        };
+
+        window.orca = {
+          plugin: {
+            on(ev, fn) { window.__hqOnHandlers[ev] = fn; },
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              if (name === 'hq.getSaveEndpoint') return null;
+              if (name === 'hq.saveVideo') {
+                const chunk = payload || {};
+                window.__savedVideoChunks.push(chunk.base64 || '');
+                if (chunk.mimeType) window.__savedVideoMime = chunk.mimeType;
+                const isFinal = chunk.totalChunks == null || chunk.chunkIndex === chunk.totalChunks - 1;
+                if (isFinal) window.__savedVideoComplete = true;
+                return isFinal
+                  ? { saved: true, path: '/tmp/v069-cfr-test.mp4', bytes: window.__savedVideoChunks.reduce((a, b) => a + b.length, 0) }
+                  : { chunkAccepted: true };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 2) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 200))
+
+    // Verify WebCodecs H.264 support in this Chromium instance
+    const wcProbe = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        if (typeof VideoEncoder !== 'function' || typeof VideoEncoder.isConfigSupported !== 'function') return { available: false };
+        for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.42E028']) {
+          const s = await VideoEncoder.isConfigSupported({ codec, width: 1920, height: 1080, bitrate: 6000000, framerate: 30, avc: { format: 'avc' }, latencyMode: 'realtime' });
+          if (s && s.supported) return { available: true, codec };
+        }
+        return { available: false };
+      })()`
+    })).result as { value: { available: boolean; codec?: string } }).value
+    assert.equal(wcProbe.available, true, 'Headless Chromium 146 must support WebCodecs H.264 VideoEncoder')
+
+    await cdp('Runtime.evaluate', { expression: `document.getElementById('recBtn').click();` })
+
+    let exportDone = false
+    for (let i = 0; i < 250; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      const chk = await cdp('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => {
+          const btn = document.getElementById('recBtn');
+          return Boolean(btn && !btn.disabled && !btn.classList.contains('recording') && btn.textContent === '● REC 1080P' && window.__savedVideoComplete);
+        })()`
+      })
+      if ((chk.result as { value?: boolean })?.value) {
+        exportDone = true
+        break
+      }
+    }
+    assert.equal(exportDone, true, 'v0.6.9 WebCodecs CFR MP4 export must complete and restore #recBtn cleanly')
+    await new Promise((r) => setTimeout(r, 100))
+
+    const exportMeta = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => ({
+        mime: window.__savedVideoMime || '',
+        chunkCount: window.__savedVideoChunks.length,
+        midRecInjected: window.__midRecInjected,
+        midRecDomMutated: window.__midRecDomMutated,
+        midRecMutationCount: window.__midRecMutationCount,
+        midRecGuardVisibleDuringRec: window.__midRecGuardVisibleDuringRec,
+        afterFlushHasGuardBot: Boolean(document.getElementById('brainBay')?.querySelector('[data-bot-name="MidRec GuardBot"]') && document.getElementById('brainBay')?.textContent?.includes('GuardBot')),
+        afterFlushHasUpdatedHost: Boolean(document.getElementById('computeBay')?.textContent?.includes('HUB-UPDATED')),
+        recBtnText: document.getElementById('recBtn')?.textContent || '',
+        pageErrors: window.__pageErrors || [],
+        consoleErrors: window.__consoleErrors || []
+      }))()`
+    })).result as { value: any }).value
+
+    assert.equal(exportMeta.mime, 'video/mp4', `Expected WebCodecs faststart MP4 MIME, got ${exportMeta.mime}`)
+    assert.equal(exportMeta.midRecInjected, true, 'Mid-recording snapshot must be injected while 1920x1080 export is running')
+    assert.equal(exportMeta.midRecDomMutated, false, `DOM must NOT reflow during isRecording (mutations=${exportMeta.midRecMutationCount})`)
+    assert.equal(exportMeta.midRecGuardVisibleDuringRec, false, 'Deferred MidRec GuardBot must NOT appear during recording')
+    assert.equal(exportMeta.afterFlushHasGuardBot, true, 'Pending snapshot must flush into #brainBay after export finishes')
+    assert.equal(exportMeta.afterFlushHasUpdatedHost, true, 'Pending snapshot must flush updated host into #computeBay after export finishes')
+    assert.equal(exportMeta.recBtnText, '● REC 1080P')
+    assert.deepEqual(exportMeta.pageErrors, [], 'Zero pageErrors expected during v0.6.9 CFR export')
+    assert.deepEqual(exportMeta.consoleErrors, [], 'Zero consoleErrors expected during v0.6.9 CFR export')
+
+    // Reassemble real exported MP4 binary and inspect ISO-BMFF boxes
+    const chunksMeta = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `window.__savedVideoChunks.join('')`
+    })).result as { value: string }).value
+    const mp4Buf = Buffer.from(chunksMeta, 'base64')
+    assert.ok(mp4Buf.byteLength > 8192, `Expected non-trivial MP4 payload, got ${mp4Buf.byteLength} bytes`)
+
+    type IsoBox = { type: string; start: number; size: number; payloadStart: number; payloadEnd: number }
+    const readBoxes = (buf: Buffer, start: number, end: number): IsoBox[] => {
+      const boxes: IsoBox[] = []
+      let pos = start
+      while (pos + 8 <= end) {
+        let size = buf.readUInt32BE(pos)
+        const type = buf.toString('ascii', pos + 4, pos + 8)
+        let hdr = 8
+        if (size === 1) {
+          size = Number(buf.readBigUInt64BE(pos + 8))
+          hdr = 16
+        } else if (size === 0) {
+          size = end - pos
+        }
+        assert.ok(size >= hdr && pos + size <= end, `Invalid ISO-BMFF box ${type} at ${pos} size=${size}`)
+        boxes.push({ type, start: pos, size, payloadStart: pos + hdr, payloadEnd: pos + size })
+        pos += size
+      }
+      assert.equal(pos, end, 'ISO-BMFF boxes must tile container cleanly without trailing garbage')
+      return boxes
+    }
+    const findBox = (boxes: IsoBox[], type: string): IsoBox => {
+      const found = boxes.find((b) => b.type === type)
+      assert.ok(found, `Missing required ISO-BMFF box: ${type}`)
+      return found
+    }
+
+    const topBoxes = readBoxes(mp4Buf, 0, mp4Buf.byteLength)
+    assert.deepEqual(topBoxes.map((b) => b.type), ['ftyp', 'moov', 'mdat'], 'Faststart MP4 must have exact top-level box order ftyp -> moov -> mdat')
+
+    const ftypBox = topBoxes[0]
+    const moovBox = topBoxes[1]
+    const mdatBox = topBoxes[2]
+    assert.equal(mp4Buf.toString('ascii', ftypBox.payloadStart, ftypBox.payloadStart + 4), 'isom')
+
+    const moovChildren = readBoxes(mp4Buf, moovBox.payloadStart, moovBox.payloadEnd)
+    const mvhdBox = findBox(moovChildren, 'mvhd')
+    const mvhdTimescale = mp4Buf.readUInt32BE(mvhdBox.payloadStart + 12)
+    const mvhdDuration = mp4Buf.readUInt32BE(mvhdBox.payloadStart + 16)
+    assert.equal(mvhdTimescale, 90000, 'mvhd.timescale must be 90000')
+    assert.equal(mvhdDuration, 720000, 'mvhd.duration must be 720000 (8.000s)')
+
+    const trakBox = findBox(moovChildren, 'trak')
+    const trakChildren = readBoxes(mp4Buf, trakBox.payloadStart, trakBox.payloadEnd)
+    const tkhdBox = findBox(trakChildren, 'tkhd')
+    assert.equal(mp4Buf.readUInt32BE(tkhdBox.payloadStart) & 0x00ffffff, 3, 'tkhd flags must be 3 (enabled + in_movie)')
+    assert.equal(mp4Buf.readUInt32BE(tkhdBox.payloadEnd - 8) >>> 16, 1920, 'tkhd width must be 1920')
+    assert.equal(mp4Buf.readUInt32BE(tkhdBox.payloadEnd - 4) >>> 16, 1080, 'tkhd height must be 1080')
+
+    const mdiaBox = findBox(trakChildren, 'mdia')
+    const mdiaChildren = readBoxes(mp4Buf, mdiaBox.payloadStart, mdiaBox.payloadEnd)
+    const mdhdBox = findBox(mdiaChildren, 'mdhd')
+    const mdhdTimescale = mp4Buf.readUInt32BE(mdhdBox.payloadStart + 12)
+    const mdhdDuration = mp4Buf.readUInt32BE(mdhdBox.payloadStart + 16)
+    assert.equal(mdhdTimescale, 90000, 'mdhd.timescale must be 90000')
+    assert.equal(mdhdDuration, 720000, 'mdhd.duration must be 720000 (8.000s)')
+
+    const minfBox = findBox(mdiaChildren, 'minf')
+    const minfChildren = readBoxes(mp4Buf, minfBox.payloadStart, minfBox.payloadEnd)
+    const stblBox = findBox(minfChildren, 'stbl')
+    const stblChildren = readBoxes(mp4Buf, stblBox.payloadStart, stblBox.payloadEnd)
+
+    // Verify stsd -> avc1 -> avcC + colr
+    const stsdBox = findBox(stblChildren, 'stsd')
+    assert.equal(mp4Buf.readUInt32BE(stsdBox.payloadStart + 4), 1, 'stsd entry count must be 1')
+    const stsdEntries = readBoxes(mp4Buf, stsdBox.payloadStart + 8, stsdBox.payloadEnd)
+    const avc1Box = findBox(stsdEntries, 'avc1')
+    assert.equal(mp4Buf.readUInt16BE(avc1Box.payloadStart + 24), 1920, 'avc1 width must be 1920')
+    assert.equal(mp4Buf.readUInt16BE(avc1Box.payloadStart + 26), 1080, 'avc1 height must be 1080')
+    const avc1Sub = readBoxes(mp4Buf, avc1Box.payloadStart + 78, avc1Box.payloadEnd)
+    const avcCBox = findBox(avc1Sub, 'avcC')
+    const colrBox = findBox(avc1Sub, 'colr')
+    assert.equal(mp4Buf.readUInt8(avcCBox.payloadStart), 1, 'avcC configurationVersion must be 1')
+    assert.ok(avcCBox.payloadEnd - avcCBox.payloadStart >= 7, 'avcC record must be valid')
+    assert.equal(mp4Buf.toString('ascii', colrBox.payloadStart, colrBox.payloadStart + 4), 'nclx', 'colr must be nclx BT.709')
+    assert.equal(mp4Buf.readUInt16BE(colrBox.payloadStart + 4), 1)
+    assert.equal(mp4Buf.readUInt16BE(colrBox.payloadStart + 6), 1)
+    assert.equal(mp4Buf.readUInt16BE(colrBox.payloadStart + 8), 1)
+
+    // Verify stts strict CFR: 240 samples, delta === 3000, maxGapMs <= 34, 8.000s total
+    const sttsBox = findBox(stblChildren, 'stts')
+    const sttsEntries = mp4Buf.readUInt32BE(sttsBox.payloadStart + 4)
+    assert.equal(sttsEntries, 1, 'stts must have 1 constant entry for strict CFR')
+    let totalSamples = 0
+    const deltas: number[] = []
+    for (let i = 0; i < sttsEntries; i++) {
+      const cnt = mp4Buf.readUInt32BE(sttsBox.payloadStart + 8 + i * 8)
+      const delta = mp4Buf.readUInt32BE(sttsBox.payloadStart + 12 + i * 8)
+      totalSamples += cnt
+      deltas.push(delta)
+      assert.equal(delta, 3000, `Expected stts sample_delta === 3000, got ${delta}`)
+    }
+    const maxGapMs = (Math.max(...deltas) * 1000) / mdhdTimescale
+    assert.equal(totalSamples, 240, 'Must export all 240 CFR frames (0 dropped)')
+    assert.ok(maxGapMs <= 34, `Max frame gap must be <= 34ms (got ${maxGapMs.toFixed(2)}ms)`)
+
+    // Verify stss, stsz, stco
+    const stssBox = findBox(stblChildren, 'stss')
+    const keyCount = mp4Buf.readUInt32BE(stssBox.payloadStart + 4)
+    assert.ok(keyCount >= 4, `Expected >= 4 sync keyframes in stss, got ${keyCount}`)
+    const keyIndices: number[] = []
+    for (let i = 0; i < keyCount; i++) keyIndices.push(mp4Buf.readUInt32BE(stssBox.payloadStart + 8 + i * 4))
+
+    const stszBox = findBox(stblChildren, 'stsz')
+    assert.equal(mp4Buf.readUInt32BE(stszBox.payloadStart + 4), 0, 'stsz uniform sample_size must be 0')
+    assert.equal(mp4Buf.readUInt32BE(stszBox.payloadStart + 8), 240, 'stsz sample_count must be 240')
+    const sampleSizes: number[] = []
+    for (let i = 0; i < 240; i++) sampleSizes.push(mp4Buf.readUInt32BE(stszBox.payloadStart + 12 + i * 4))
+
+    const stcoBox = findBox(stblChildren, 'stco')
+    assert.equal(mp4Buf.readUInt32BE(stcoBox.payloadStart + 4), 1)
+    const stcoOffset0 = mp4Buf.readUInt32BE(stcoBox.payloadStart + 8)
+    assert.equal(stcoOffset0, mdatBox.start + 8, `stco[0] (${stcoOffset0}) must equal mdatStart + 8 (${mdatBox.start + 8})`)
+    assert.ok(keyIndices.length >= 4 && keyIndices[0] === 1, 'stss must start at sample 1 and include periodic keyframes')
+    assert.equal(sampleSizes.reduce((a, b) => a + b, 0), mdatBox.size - 8, 'stsz sizes must sum exactly to mdat payload size')
+
+    const sampleInfo = (idx: number) => {
+      let off = stcoOffset0
+      for (let i = 0; i < idx; i++) off += sampleSizes[i]
+      const sz = sampleSizes[idx]
+      const nalus: string[] = []
+      let p = 0
+      while (p + 4 <= sz) {
+        const nlen = mp4Buf.readUInt32BE(off + p)
+        const ntype = p + 4 < sz ? (mp4Buf.readUInt8(off + p + 4) & 0x1f) : -1
+        nalus.push(`t${ntype}:${nlen}`)
+        if (nlen <= 0 || p + 4 + nlen > sz) { nalus.push('BAD_LEN'); break }
+        p += 4 + nlen
+      }
+      return { idx, sz, pMatch: p === sz, nalus }
+    }
+    // Also verify every sample in mdat has valid AVCC NALU framing (no 00 00 01 length-prefix collision)
+    for (let i = 0; i < 240; i++) {
+      const info = sampleInfo(i)
+      assert.equal(info.pMatch, true, `Sample ${i} AVCC NALU lengths must tile sample exactly`)
+      assert.ok(info.nalus.every((n) => n.startsWith('t1:') || n.startsWith('t5:')), `Sample ${i} unexpected NALU types: ${info.nalus.join(',')}`)
+    }
+
+    // Feed real exported MP4 Blob into HTML <video> inside Chromium and verify decode, seek, and play()
+    const videoEval = await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const b64 = window.__savedVideoChunks.join('');
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:180px;';
+        document.body.appendChild(v);
+        try {
+          await new Promise((resolve, reject) => {
+            v.onloadeddata = () => resolve();
+            v.onerror = () => reject(new Error('video load error code ' + (v.error?.code || 'unknown') + ' ' + (v.error?.message || '')));
+            v.src = url;
+          });
+          const meta = {
+            videoWidth: v.videoWidth,
+            videoHeight: v.videoHeight,
+            duration: v.duration,
+            hasError: Boolean(v.error)
+          };
+          await new Promise((resolve, reject) => {
+            v.onseeked = () => resolve();
+            v.onerror = () => reject(new Error('video seek error ' + (v.error?.code || '') + ': ' + (v.error?.message || '')));
+            v.currentTime = 4.0;
+          });
+          const tAfterSeek = v.currentTime;
+          await v.play();
+          await new Promise((r) => setTimeout(r, 350));
+          const tAfterPlay = v.currentTime;
+          v.pause();
+          return { ...meta, tAfterSeek, tAfterPlay, paused: false, errAfterPlay: Boolean(v.error), exception: null };
+        } catch (err) {
+          return {
+            exception: String(err && err.message ? err.message : err),
+            canPlayH264: v.canPlayType('video/mp4; codecs="avc1.640028"'),
+            readyState: v.readyState,
+            networkState: v.networkState
+          };
+        } finally {
+          v.remove();
+          URL.revokeObjectURL(url);
+        }
+      })()`
+    })
+    const videoRes = ((videoEval.result as { value?: any })?.value) || { exception: JSON.stringify(videoEval) }
+
+    assert.equal(videoRes.exception, null, `Unexpected <video> playback error: ${videoRes.exception} (canPlayH264=${videoRes.canPlayH264})`)
+    assert.equal(videoRes.hasError, false, '<video> must decode exported MP4 without error')
+    assert.equal(videoRes.errAfterPlay, false, '<video> must play without error')
+    assert.equal(videoRes.videoWidth, 1920, 'Exported MP4 videoWidth must be 1920')
+    assert.equal(videoRes.videoHeight, 1080, 'Exported MP4 videoHeight must be 1080')
+    assert.ok(Math.abs(videoRes.duration - 8.0) < 0.05, `Exported MP4 duration must be ~8.0s (got ${videoRes.duration})`)
+    assert.ok(Math.abs(videoRes.tAfterSeek - 4.0) < 0.2, `Seek to 4.0s failed (got ${videoRes.tAfterSeek})`)
+    assert.ok(videoRes.tAfterPlay > videoRes.tAfterSeek + 0.05, `play() must advance currentTime cleanly (${videoRes.tAfterSeek} -> ${videoRes.tAfterPlay})`)
   } finally {
     await sess.close()
     srv.close()

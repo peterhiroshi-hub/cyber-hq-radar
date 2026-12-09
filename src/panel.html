@@ -3618,7 +3618,7 @@
   }
 
   function isInteractionLocked() {
-    return Boolean(dragState || inlineEditingSquadId || isSquadModalOpen() || isColorPickerOpen());
+    return Boolean(isRecording || dragState || inlineEditingSquadId || isSquadModalOpen() || isColorPickerOpen());
   }
 
   function clientReorderInSquad(layout, squadId, sourceBotKey, targetBotKey, pos) {
@@ -7847,11 +7847,328 @@
     }
   }
 
+  function toUint8Bytes(input) {
+    if (!input) return null;
+    if (input instanceof Uint8Array) return input;
+    if (input instanceof ArrayBuffer) return new Uint8Array(input);
+    if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    return null;
+  }
+
+  function findAnnexBStartCode(bytes, from) {
+    if (!bytes) return null;
+    for (let i = from; i <= bytes.length - 3; i++) {
+      if (bytes[i] === 0 && bytes[i + 1] === 0) {
+        if (bytes[i + 2] === 1) return { idx: i, len: 3 };
+        if (i <= bytes.length - 4 && bytes[i + 2] === 0 && bytes[i + 3] === 1) return { idx: i, len: 4 };
+      }
+    }
+    return null;
+  }
+
+  function isAnnexBBytes(bytes) {
+    if (!bytes || bytes.length < 4) return false;
+    return (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1) ||
+      (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0 && bytes[3] === 1);
+  }
+
+  function splitAnnexBNalus(bytes) {
+    const nalus = [];
+    if (!bytes || bytes.length < 3) return nalus;
+    let sc = findAnnexBStartCode(bytes, 0);
+    while (sc) {
+      const start = sc.idx + sc.len;
+      const next = findAnnexBStartCode(bytes, start);
+      const end = next ? next.idx : bytes.length;
+      if (end > start) nalus.push(bytes.subarray(start, end));
+      sc = next;
+    }
+    return nalus;
+  }
+
+  function isValidAvccSample(bytes) {
+    if (!bytes || bytes.byteLength < 5) return false;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pos = 0;
+    while (pos + 4 <= bytes.byteLength) {
+      const len = dv.getUint32(pos, false);
+      if (len < 1 || pos + 4 + len > bytes.byteLength) return false;
+      pos += 4 + len;
+    }
+    return pos === bytes.byteLength;
+  }
+
+  function annexBChunkToAvcc(bytes) {
+    const nalus = splitAnnexBNalus(bytes);
+    if (!nalus.length) return bytes;
+    const nonParam = nalus.filter((n) => {
+      const t = n[0] & 0x1f;
+      return t !== 7 && t !== 8;
+    });
+    const list = nonParam.length > 0 ? nonParam : nalus;
+    let total = 0;
+    for (let i = 0; i < list.length; i++) total += 4 + list[i].byteLength;
+    const out = new Uint8Array(total);
+    const dv = new DataView(out.buffer);
+    let pos = 0;
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i];
+      dv.setUint32(pos, n.byteLength, false);
+      out.set(n, pos + 4);
+      pos += 4 + n.byteLength;
+    }
+    return out;
+  }
+
+  function normalizeAvcDecoderConfigRecord(rawDesc, chunks) {
+    const descBytes = toUint8Bytes(rawDesc);
+    if (descBytes && descBytes.byteLength >= 7 && descBytes[0] === 1) {
+      return new Uint8Array(descBytes);
+    }
+
+    const spsList = [];
+    const ppsList = [];
+    const pushUnique = (arr, item) => {
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i].length === item.length) {
+          let same = true;
+          for (let j = 0; j < item.length; j++) {
+            if (arr[i][j] !== item[j]) { same = false; break; }
+          }
+          if (same) return;
+        }
+      }
+      arr.push(new Uint8Array(item));
+    };
+
+    const collectFromAnnexB = (bytes) => {
+      if (!bytes || !isAnnexBBytes(bytes)) return;
+      const nalus = splitAnnexBNalus(bytes);
+      for (let i = 0; i < nalus.length; i++) {
+        const n = nalus[i];
+        const t = n[0] & 0x1f;
+        if (t === 7) pushUnique(spsList, n);
+        else if (t === 8) pushUnique(ppsList, n);
+      }
+    };
+
+    collectFromAnnexB(descBytes);
+    if (Array.isArray(chunks)) {
+      for (let i = 0; i < chunks.length && (!spsList.length || !ppsList.length); i++) {
+        const cb = toUint8Bytes(chunks[i] && chunks[i].data);
+        if (cb) collectFromAnnexB(cb);
+      }
+    }
+
+    if (!spsList.length || !ppsList.length || spsList[0].length < 4) {
+      throw new Error('Missing H.264 SPS/PPS for avcC decoder record');
+    }
+
+    const sps0 = spsList[0];
+    const spsCount = Math.min(31, spsList.length);
+    const ppsCount = Math.min(255, ppsList.length);
+    const out = [
+      1,
+      sps0[1],
+      sps0[2],
+      sps0[3],
+      0xff,
+      0xe0 | spsCount
+    ];
+    for (let i = 0; i < spsCount; i++) {
+      const s = spsList[i];
+      out.push((s.length >> 8) & 0xff, s.length & 0xff);
+      for (let j = 0; j < s.length; j++) out.push(s[j]);
+    }
+    out.push(ppsCount);
+    for (let i = 0; i < ppsCount; i++) {
+      const p = ppsList[i];
+      out.push((p.length >> 8) & 0xff, p.length & 0xff);
+      for (let j = 0; j < p.length; j++) out.push(p[j]);
+    }
+    if (sps0[1] === 100 || sps0[1] === 110 || sps0[1] === 122 || sps0[1] === 244) {
+      out.push(0xfd, 0xf8, 0xf8, 0x00);
+    }
+    return new Uint8Array(out);
+  }
+
+  function muxAvcChunksToMp4(chunks, rawAvcDesc, width, height, fps) {
+    if (!Array.isArray(chunks) || !chunks.length) {
+      throw new Error('Cannot mux empty H.264 chunk list');
+    }
+    const W = Math.max(2, Math.round(width || 1920));
+    const H = Math.max(2, Math.round(height || 1080));
+    const F = Math.max(1, Math.round(fps || 30));
+    const timescale = 90000;
+    const sampleDelta = Math.round(timescale / F);
+    const totalDuration = chunks.length * sampleDelta;
+
+    const descBytes = toUint8Bytes(rawAvcDesc);
+    const hasAvccDesc = Boolean(descBytes && descBytes.byteLength >= 7 && descBytes[0] === 1);
+    const avcCBytes = normalizeAvcDecoderConfigRecord(rawAvcDesc, chunks);
+    const sampleBuffers = new Array(chunks.length);
+    const keyIndices = [];
+    let totalMdatBytes = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const raw = toUint8Bytes(chunks[i] && chunks[i].data);
+      if (!raw || !raw.byteLength) throw new Error('Empty encoded H.264 sample at index ' + i);
+      const useRawAvcc = isValidAvccSample(raw) && (hasAvccDesc || !isAnnexBBytes(raw));
+      const norm = useRawAvcc ? raw : (isAnnexBBytes(raw) ? annexBChunkToAvcc(raw) : raw);
+      sampleBuffers[i] = norm;
+      totalMdatBytes += norm.byteLength;
+      if (chunks[i].isKey) keyIndices.push(i + 1);
+    }
+    if (!keyIndices.length) keyIndices.push(1);
+
+    const u16 = (v) => new Uint8Array([(v >>> 8) & 0xff, v & 0xff]);
+    const u32 = (v) => new Uint8Array([(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff]);
+    const fourcc = (s) => new Uint8Array([s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2), s.charCodeAt(3)]);
+    const zeros = (n) => new Uint8Array(n);
+    const concat = (parts) => {
+      let len = 0;
+      for (let i = 0; i < parts.length; i++) len += parts[i].byteLength;
+      const out = new Uint8Array(len);
+      let off = 0;
+      for (let i = 0; i < parts.length; i++) {
+        out.set(parts[i], off);
+        off += parts[i].byteLength;
+      }
+      return out;
+    };
+    const box = (type, parts) => {
+      const body = concat(parts);
+      return concat([u32(8 + body.byteLength), fourcc(type), body]);
+    };
+    const fullBox = (type, version, flags, parts) => {
+      const vf = new Uint8Array([version & 0xff, (flags >>> 16) & 0xff, (flags >>> 8) & 0xff, flags & 0xff]);
+      return box(type, [vf, ...parts]);
+    };
+
+    const unityMatrix = concat([
+      u32(0x00010000), u32(0), u32(0),
+      u32(0), u32(0x00010000), u32(0),
+      u32(0), u32(0), u32(0x40000000)
+    ]);
+
+    const ftyp = box('ftyp', [
+      fourcc('isom'),
+      u32(512),
+      fourcc('isom'),
+      fourcc('iso2'),
+      fourcc('avc1'),
+      fourcc('mp41')
+    ]);
+
+    const mvhd = fullBox('mvhd', 0, 0, [
+      u32(0), u32(0),
+      u32(timescale),
+      u32(totalDuration),
+      u32(0x00010000),
+      u16(0x0100),
+      zeros(10),
+      unityMatrix,
+      zeros(24),
+      u32(2)
+    ]);
+
+    const tkhd = fullBox('tkhd', 0, 3, [
+      u32(0), u32(0),
+      u32(1),
+      u32(0),
+      u32(totalDuration),
+      zeros(8),
+      u16(0), u16(0), u16(0), u16(0),
+      unityMatrix,
+      u32((W & 0xffff) << 16),
+      u32((H & 0xffff) << 16)
+    ]);
+
+    const mdhd = fullBox('mdhd', 0, 0, [
+      u32(0), u32(0),
+      u32(timescale),
+      u32(totalDuration),
+      u16(0x55c4),
+      u16(0)
+    ]);
+
+    const hdlrName = new Uint8Array([86, 105, 100, 101, 111, 72, 97, 110, 100, 108, 101, 114, 0]); // "VideoHandler\0"
+    const hdlr = fullBox('hdlr', 0, 0, [
+      u32(0),
+      fourcc('vide'),
+      zeros(12),
+      hdlrName
+    ]);
+
+    const vmhd = fullBox('vmhd', 0, 1, [u16(0), u16(0), u16(0), u16(0)]);
+    const urlBox = fullBox('url ', 0, 1, []);
+    const dref = fullBox('dref', 0, 0, [u32(1), urlBox]);
+    const dinf = box('dinf', [dref]);
+
+    const compName = new Uint8Array(32);
+    const compLabel = 'Cyber HQ Radar OS';
+    compName[0] = compLabel.length;
+    for (let i = 0; i < compLabel.length; i++) compName[1 + i] = compLabel.charCodeAt(i);
+
+    const avcC = box('avcC', [avcCBytes]);
+    const colr = box('colr', [fourcc('nclx'), u16(1), u16(1), u16(1), new Uint8Array([0])]);
+    const avc1 = box('avc1', [
+      zeros(6),
+      u16(1),
+      zeros(16),
+      u16(W),
+      u16(H),
+      u32(0x00480000),
+      u32(0x00480000),
+      u32(0),
+      u16(1),
+      compName,
+      u16(24),
+      u16(0xffff),
+      avcC,
+      colr
+    ]);
+    const stsd = fullBox('stsd', 0, 0, [u32(1), avc1]);
+    const stts = fullBox('stts', 0, 0, [u32(1), u32(chunks.length), u32(sampleDelta)]);
+
+    const stssBuf = new Uint8Array(4 + keyIndices.length * 4);
+    const stssDv = new DataView(stssBuf.buffer);
+    stssDv.setUint32(0, keyIndices.length, false);
+    for (let i = 0; i < keyIndices.length; i++) stssDv.setUint32(4 + i * 4, keyIndices[i], false);
+    const stss = fullBox('stss', 0, 0, [stssBuf]);
+
+    const stsc = fullBox('stsc', 0, 0, [u32(1), u32(1), u32(chunks.length), u32(1)]);
+
+    const stszBuf = new Uint8Array(8 + sampleBuffers.length * 4);
+    const stszDv = new DataView(stszBuf.buffer);
+    stszDv.setUint32(0, 0, false);
+    stszDv.setUint32(4, sampleBuffers.length, false);
+    for (let i = 0; i < sampleBuffers.length; i++) {
+      stszDv.setUint32(8 + i * 4, sampleBuffers[i].byteLength, false);
+    }
+    const stsz = fullBox('stsz', 0, 0, [stszBuf]);
+
+    const buildMoov = (chunkOffset) => {
+      const stco = fullBox('stco', 0, 0, [u32(1), u32(chunkOffset)]);
+      const stbl = box('stbl', [stsd, stts, stss, stsc, stsz, stco]);
+      const minf = box('minf', [vmhd, dinf, stbl]);
+      const mdia = box('mdia', [mdhd, hdlr, minf]);
+      const trak = box('trak', [tkhd, mdia]);
+      return box('moov', [mvhd, trak]);
+    };
+
+    const moovPass1 = buildMoov(0);
+    const mdatPayloadOffset = ftyp.byteLength + moovPass1.byteLength + 8;
+    const moov = buildMoov(mdatPayloadOffset);
+    const mdatHeader = concat([u32(8 + totalMdatBytes), fourcc('mdat')]);
+    return new Blob([ftyp, moov, mdatHeader, ...sampleBuffers], { type: 'video/mp4' });
+  }
+
   async function exportCinemaVideo() {
     if (isRecording || !snap) return;
+    const canUseWebCodecs = typeof VideoEncoder === 'function' && typeof VideoFrame === 'function' && typeof VideoEncoder.isConfigSupported === 'function';
     const mimeCandidates = pickRecorderMimes();
-    if (!mimeCandidates.length) {
-      showToast('! MediaRecorder is unavailable in this environment');
+    if (!canUseWebCodecs && !mimeCandidates.length) {
+      showToast('! Video recording is unavailable in this environment');
       return;
     }
 
@@ -7871,8 +8188,8 @@
       off.width = W;
       off.height = H;
       const c = off.getContext('2d');
-      if (!c || typeof off.captureStream !== 'function') {
-        throw new Error('Canvas captureStream unavailable');
+      if (!c) {
+        throw new Error('Canvas 2D context unavailable');
       }
 
       // Ensure latest live metrics across all hosts before recording
@@ -9723,7 +10040,103 @@
         c.fillText('00:0' + Math.min(8, Math.floor(tSec)) + '.' + Math.floor((tSec % 1) * 10), recBox.x + 29, recBox.y + recBox.h / 2 + 0.5);
       }
 
-      async function recordOnce(mimeType) {
+      async function recordOnceWebCodecs(width, height, fps, durationMs) {
+        if (!canUseWebCodecs) return null;
+        const candidates = [
+          { codec: 'avc1.640028', width, height, bitrate: 6_000_000, framerate: fps, avc: { format: 'avc' }, latencyMode: 'realtime' },
+          { codec: 'avc1.4D4028', width, height, bitrate: 6_000_000, framerate: fps, avc: { format: 'avc' }, latencyMode: 'realtime' },
+          { codec: 'avc1.42E028', width, height, bitrate: 5_500_000, framerate: fps, avc: { format: 'avc' }, latencyMode: 'realtime' },
+          { codec: 'avc1.42E028', width, height, bitrate: 5_500_000, framerate: fps, avc: { format: 'avc' } },
+          { codec: 'avc1.42E028', width, height, bitrate: 5_500_000, framerate: fps, latencyMode: 'realtime' }
+        ];
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const totalFrames = Math.round((durationMs / 1000) * fps);
+        const frameDurUs = Math.round(1_000_000 / fps);
+        let lastErr = null;
+
+        for (let ci = 0; ci < candidates.length; ci++) {
+          let support = null;
+          try {
+            support = await VideoEncoder.isConfigSupported(candidates[ci]);
+          } catch {
+            support = null;
+          }
+          if (!support || !support.supported) continue;
+
+          const activeCfg = support.config || candidates[ci];
+          const chunks = [];
+          let rawAvcDesc = null;
+          let encErr = null;
+          let lastTs = -1;
+          let nonMonotonic = false;
+
+          cinPackets.length = 0;
+          cinRipples.length = 0;
+          spawnAccum = 0;
+          spawnCursor = 0;
+
+          const encoder = new VideoEncoder({
+            output(chunk, meta) {
+              if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+                rawAvcDesc = meta.decoderConfig.description;
+              }
+              const ts = Number(chunk.timestamp);
+              if (!(ts > lastTs)) nonMonotonic = true;
+              lastTs = ts;
+              const buf = new Uint8Array(chunk.byteLength);
+              chunk.copyTo(buf);
+              chunks.push({ data: buf, isKey: chunk.type === 'key', ptsUs: ts });
+            },
+            error(err) {
+              encErr = err instanceof Error ? err : new Error(String(err || 'VideoEncoder error'));
+            }
+          });
+
+          try {
+            encoder.configure(activeCfg);
+            for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+              if (encErr || nonMonotonic) break;
+              stepCinemaSim(1 / fps);
+              const elapsedMs = (frameIdx * 1000) / fps;
+              renderCinemaAt(elapsedMs);
+              recBtn.textContent = 'RENDER ' + Math.round(((frameIdx + 1) / totalFrames) * 100) + '%';
+              const vf = new VideoFrame(off, {
+                timestamp: Math.round((frameIdx * 1_000_000) / fps),
+                duration: frameDurUs
+              });
+              try {
+                encoder.encode(vf, { keyFrame: frameIdx % (fps * 2) === 0 });
+              } finally {
+                vf.close();
+              }
+              if (frameIdx % 4 === 3) await sleep(0);
+              while (encoder.encodeQueueSize > 8 && !encErr && !nonMonotonic) {
+                await sleep(4);
+              }
+            }
+            if (encErr) throw encErr;
+            if (nonMonotonic) throw new Error('Non-monotonic H.264 timestamps detected');
+            await encoder.flush();
+            if (encErr) throw encErr;
+            if (nonMonotonic) throw new Error('Non-monotonic H.264 timestamps detected');
+            if (chunks.length !== totalFrames) {
+              throw new Error('Encoded frame count mismatch: ' + chunks.length + ' vs ' + totalFrames);
+            }
+            const mp4Blob = muxAvcChunksToMp4(chunks, rawAvcDesc, width, height, fps);
+            if (mp4Blob && mp4Blob.size >= 1024) return mp4Blob;
+          } catch (cfgErr) {
+            lastErr = cfgErr;
+          } finally {
+            try {
+              if (encoder.state !== 'closed') encoder.close();
+            } catch {}
+          }
+        }
+        if (lastErr) throw lastErr;
+        return null;
+      }
+
+      async function recordOnceMediaRecorder(mimeType) {
         let stream = null;
         let track = null;
         let hasManualFrame = false;
@@ -9773,52 +10186,60 @@
               finish(null, new Blob(chunks, { type: finalMime }));
             };
 
-            cinPackets.length = 0;
-            cinRipples.length = 0;
-            spawnAccum = 0;
-            spawnCursor = 0;
-            recorder.start(250);
-            stepCinemaSim(1 / FPS);
-            renderCinemaAt(0);
-            if (hasManualFrame) {
-              try { track.requestFrame(); } catch {}
-            }
-
             const FRAME_MS = 1000 / FPS;
-            const startMs = performance.now();
-            let prevSimMs = startMs;
-            let lastEmitMs = startMs;
-
-            const stepFrame = (nowMs) => {
+            activeRaf = requestAnimationFrame(() => {
               if (settled) return;
-              const elapsed = nowMs - startMs;
-              const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevSimMs) / 1000));
-              prevSimMs = nowMs;
-              stepCinemaSim(dt);
-
-              if (elapsed >= DURATION_MS) {
-                renderCinemaAt(DURATION_MS);
-                if (hasManualFrame) {
-                  try { track.requestFrame(); } catch {}
-                }
-                try {
-                  if (recorder.state !== 'inactive') recorder.stop();
-                } catch (stopErr) {
-                  finish(stopErr);
-                }
+              cinPackets.length = 0;
+              cinRipples.length = 0;
+              spawnAccum = 0;
+              spawnCursor = 0;
+              try {
+                recorder.start();
+              } catch (startErr) {
+                finish(startErr);
                 return;
               }
-
-              if (nowMs - lastEmitMs >= FRAME_MS - 1.5) {
-                lastEmitMs = nowMs;
-                renderCinemaAt(elapsed);
-                if (hasManualFrame) {
-                  try { track.requestFrame(); } catch {}
-                }
+              stepCinemaSim(1 / FPS);
+              renderCinemaAt(0);
+              if (hasManualFrame) {
+                try { track.requestFrame(); } catch {}
               }
+
+              const startMs = performance.now();
+              let prevSimMs = startMs;
+              let lastEmitMs = startMs;
+
+              const stepFrame = (nowMs) => {
+                if (settled) return;
+                const elapsed = nowMs - startMs;
+                const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevSimMs) / 1000));
+                prevSimMs = nowMs;
+                stepCinemaSim(dt);
+
+                if (elapsed >= DURATION_MS) {
+                  renderCinemaAt(DURATION_MS);
+                  if (hasManualFrame) {
+                    try { track.requestFrame(); } catch {}
+                  }
+                  try {
+                    if (recorder.state !== 'inactive') recorder.stop();
+                  } catch (stopErr) {
+                    finish(stopErr);
+                  }
+                  return;
+                }
+
+                if (nowMs - lastEmitMs >= FRAME_MS - 1.5) {
+                  lastEmitMs = nowMs;
+                  renderCinemaAt(elapsed);
+                  if (hasManualFrame) {
+                    try { track.requestFrame(); } catch {}
+                  }
+                }
+                activeRaf = requestAnimationFrame(stepFrame);
+              };
               activeRaf = requestAnimationFrame(stepFrame);
-            };
-            activeRaf = requestAnimationFrame(stepFrame);
+            });
 
             safetyTimer = setTimeout(() => {
               try {
@@ -9843,16 +10264,29 @@
 
       let blob = null;
       let lastRecErr = null;
-      for (const candidateMime of mimeCandidates) {
+      if (canUseWebCodecs) {
         try {
-          blob = await recordOnce(candidateMime);
-          if (blob && blob.size >= 1024) break;
-        } catch (recErr) {
-          lastRecErr = recErr;
+          blob = await recordOnceWebCodecs(W, H, FPS, DURATION_MS);
+        } catch (wcErr) {
+          lastRecErr = wcErr;
+          blob = null;
         }
       }
       if (!blob) {
-        throw lastRecErr || new Error('All MediaRecorder codecs failed');
+        if (typeof off.captureStream !== 'function') {
+          throw lastRecErr || new Error('Canvas captureStream unavailable');
+        }
+        for (const candidateMime of mimeCandidates) {
+          try {
+            blob = await recordOnceMediaRecorder(candidateMime);
+            if (blob && blob.size >= 1024) break;
+          } catch (recErr) {
+            lastRecErr = recErr;
+          }
+        }
+      }
+      if (!blob) {
+        throw lastRecErr || new Error('All video encoders failed');
       }
 
       recBtn.textContent = 'SAVING...';
@@ -9888,6 +10322,7 @@
       recBtn.disabled = false;
       recBtn.classList.remove('recording');
       recBtn.textContent = '● REC 1080P';
+      flushPendingSnapshot();
       if (!isStackedLayout()) startLoop();
     }
   }
