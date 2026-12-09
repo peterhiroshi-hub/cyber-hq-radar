@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "cyber-hq-radar",
   "name": "Cyber HQ Radar",
-  "version": "0.6.9",
-  "description": "All-in-one Cyberpunk x Matrix x Gundam/EVA MAGI Central Command OS dashboard for Orca: toggleable [H] MAGI Consensus Triad, AT-Field hexagonal radar, NERV Pattern Amber hazard chevrons, target-lock reticles, flicker-free Synchro oscilloscope, one-click [F] AUTO adaptive screen resolution (65%-180%), strict 1-column zero-occlusion layout, multi-modal UI zoom (0.50x-2.00x), [D] FIT SCREEN / SCROLL 1:1, smart worker folding, Matrix digital rain, flat Squad drag-and-drop, DEFCON Readiness HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host gauges, wallboard, and deterministic zero-stutter WebCodecs CFR MP4 1080p cinema export.",
+  "version": "0.6.10",
+  "description": "All-in-one Cyberpunk x Matrix x Gundam/EVA MAGI Command OS for Orca: 3-core MAGI Triad, AT-Field hex radar, flicker-free Synchro oscilloscope, Matrix rain, [F] AUTO resolution fit & [D] FIT SCREEN / SCROLL 1:1, 12-color flat Squads, DEFCON HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host GPU gauges, wallboard & deterministic WebCodecs CFR MP4 1080p export.",
   "author": {
     "name": "peterhiroshi-hub",
     "url": "https://github.com/peterhiroshi-hub"
@@ -13,20 +13,38 @@
   "license": "MIT",
   "icon": "assets/icon.png",
   "cover": {
-    "path": "assets/cover.png",
-    "alt": "Cyber HQ Radar dashboard showing live Orca Bots, 5 AI engine icons, animated mesh conduits, and host CPU/RAM/Disk/GPU gauges"
+    "path": "assets/cover.webp",
+    "alt": "Cyber HQ Radar cockpit showing Gundam EVA MAGI Triad, AT-Field hex radar, Matrix rain, flat Squads, and 1-col GPU Host Pods"
   },
   "screenshots": [
     {
-      "path": "assets/cover.png",
-      "alt": "All-in-one 3-layer live fleet topology with Bot brains, Engine Mix chart, and real-time host gauges",
-      "caption": "All-in-One Fleet Command Wall: Bot Brains -> Mesh Radar -> Compute Machines & Hosted Workers",
+      "path": "assets/cover.webp",
+      "alt": "All-in-one 3-layer command wall with MAGI Consensus Triad, Engine Mix bar, Matrix rain, and 1-column GPU host gauges",
+      "caption": "MAGI Command OS cockpit with FIT SCREEN scaling, 3-core consensus triad, AT-Field radar & RTX 4090 gauges",
       "theme": "dark"
     },
     {
-      "path": "assets/screenshot-spotlight.png",
-      "alt": "Interactive spotlight mode pinning a GPU node to isolate its dispatching Bots and active worker conduits",
-      "caption": "Interactive Spotlight Mode: pin any machine to trace its exact Bot-to-Worker dispatch conduits",
+      "path": "assets/screenshot-wallboard-active.webp",
+      "alt": "Steady-state ACTIVE OPS fullscreen wallboard showing emerald cyan holographic radar, Synchro oscilloscope and live conduits",
+      "caption": "Fullscreen Wallboard (ACTIVE OPS): 60fps zero-blur holographic mesh conduits & Synchro oscilloscope",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-spotlight.webp",
+      "alt": "Interactive host spotlight pinning a GPU node to isolate its dispatching Bots and active CUDA worker conduits",
+      "caption": "Host Spotlight Mode: click any compute node to isolate dispatching Bots and active conduits",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-alert-inspector.webp",
+      "alt": "Alert Desk tab and slide-over Session Inspector showing live terminal tail, Needs You question options, and Bot chats",
+      "caption": "Session Inspector & Alert Desk: triage Needs You approvals with live terminal tail and quick replies",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-ops-squad-colors.webp",
+      "alt": "Live Ops Feed state transition stream alongside anchored 12-color tactical Squad color palette and hex picker popover",
+      "caption": "Ops Feed & 12-Color Squad Popover: live transition stream with custom hex tactical palette",
       "theme": "dark"
     }
   ],
@@ -109,16 +127,32 @@
       }
     ],
     "events": [
-      { "on": "agent.status.changed" },
-      { "on": "workspace.created" },
-      { "on": "workspace.removed" }
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      }
     ]
   },
   "capabilities": [
-    { "kind": "workspace:read" },
-    { "kind": "workspace:write" },
-    { "kind": "agent:read" },
-    { "kind": "storage:own" },
-    { "kind": "settings:own" }
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    }
   ]
 }

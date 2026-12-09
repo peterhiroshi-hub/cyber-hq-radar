@@ -6,12 +6,22 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-00f0ff.svg)](./LICENSE)
 [![Orca Plugin](https://img.shields.io/badge/Orca%20Plugin-%3E%3D1.4.274-ff2a85.svg)](https://github.com/stablyai/orca)
 
-![Cyber HQ Radar — All-in-One Fleet Command Wall](./assets/cover.png)
+![Cyber HQ Radar v0.6.9+ — Gundam × EVA MAGI Command OS Cockpit](./assets/cover.webp)
 
 <details>
-<summary>Interactive Spotlight Mode (Click any Compute Machine to Isolate Its Bot-to-Worker Conduits)</summary>
+<summary>Visual Showcase: Wallboard ACTIVE OPS, GPU Host Spotlight, Session Inspector & 12-Color Squad Popover</summary>
 
-![Cyber HQ Radar — Spotlight Mode](./assets/screenshot-spotlight.png)
+#### Fullscreen Wallboard (`ACTIVE OPS`)
+![Cyber HQ Radar — Fullscreen Wallboard ACTIVE OPS](./assets/screenshot-wallboard-active.webp)
+
+#### Interactive Host Spotlight (`Click any Host Pod to Isolate Its Bot-to-Worker Conduits`)
+![Cyber HQ Radar — Interactive Host Spotlight Mode](./assets/screenshot-spotlight.webp)
+
+#### Alert Desk & Session Inspector (`Live Terminal Tail, Quick-Reply Options & Bot Chats`)
+![Cyber HQ Radar — Session Inspector Drawer](./assets/screenshot-alert-inspector.webp)
+
+#### Live Ops Feed & 12-Color Squad Custom Hex Popover
+![Cyber HQ Radar — Ops Feed & Squad Color Picker](./assets/screenshot-ops-squad-colors.webp)
 
 </details>
 
@@ -51,6 +61,9 @@ Huge thanks to the **Orca** builders for shipping such a clean, hackable plugin 
 
 ## Release Highlights
 
+- **v0.6.10 — Updated Plugin Marketplace Showcase & Gallery Refresh**:
+  - Replaced legacy v0.1 preview images with five fresh `1600×1000` (`16:10`) captures of the current cockpit (`assets/cover.webp`, `screenshot-wallboard-active.webp`, `screenshot-spotlight.webp`, `screenshot-alert-inspector.webp`, and `screenshot-ops-squad-colors.webp`), showcasing the Gundam × EVA MAGI Consensus Triad, AT-Field hex radar, Matrix digital rain, strict 1-column Host Pods, Session Inspector, Ops Feed, and 12-color Squad custom hex picker.
+  - Refreshed `orca-plugin.json` marketplace description, captions, and `README.md` gallery while preserving `capabilities` and `contributes` unchanged (`approval: kept`).
 - **v0.6.9 — Zero-Stutter Deterministic CFR MP4 Export (`● REC 1080P`)**:
   - **Deterministic WebCodecs H.264 + Pure-JS Faststart CFR MP4 Muxer**: Replaces wall-clock VFR `MediaRecorder` capture as the primary pipeline with `VideoEncoder` (`avc1.640028` / `avc1.4D4028` / `avc1.42E028`, `latencyMode: 'realtime'`) + `muxAvcChunksToMp4()` + `normalizeAvcDecoderConfigRecord()`, emitting an exact 240-frame (`8.000s @ 30.000fps`, `timescale = 90000`, `stts sample_delta = 3000`, BT.709 `colr` `nclx`, `ftyp` + `moov` + `mdat` faststart) MP4 with zero frame drops or startup freezes.
   - **Recording Snapshot Lock (`isInteractionLocked`)**: Locks incoming SSE/poll `applyIncomingSnapshot()` updates into `pendingSnapshot` while `isRecording` is true and calls `flushPendingSnapshot()` in `exportCinemaVideo()`'s `finally` block so background DOM reflows never contend with encoding.
