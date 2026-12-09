@@ -44,12 +44,12 @@ Cyber HQ Radar `v0.6.8` layers a toggleable **Gundam x EVA NERV MAGI Central Com
 | # | Item | Target | Verdict |
 | --- | --- | --- | --- |
 | 1 | Gate 1 architecture doc & scope ledger (including `AUTO` / `[F]` addendum) | `docs/design-v068-mecha-command-os.md` | Done |
-| 2 | `MAGI ON` button (`#hudOsToggleBtn`), `hqRadarHudOs` persistence, `[H]` hotkey + guards | `src/panel.html` | Pending |
-| 3 | One-click adaptive screen resolution `#zoomAutoBtn` (`AUTO`), `computeOptimalResolutionZoom`, `applyAutoScreenFit`, `[F]` hotkey, `fit-screen-res` CSS | `src/panel.html` | Pending |
-| 4 | `body.hud-os-on` CSS chrome: NERV chevrons, inline SVG hex lattice, 4-corner Gundam reticles, `#deckOsBadge`, zero port clipping | `src/panel.html` | Pending |
-| 5 | Shared Canvas helpers (`computeMagiConsensus`, `drawMagiTriadHud`, `drawMechaRadarOverlay`, `drawTargetLockReticles`, `drawEvaSynchroOscilloscope`) wired into `drawFrame()`, `exportCinemaVideo()`, and `__hqLayoutMetrics()` | `src/panel.html` | Pending |
-| 6 | Non-regression of `v0.6.5` (strict 1-col zero-occlusion, `FIT SCREEN`, `SCROLL 1:1`), `v0.6.6` (`REC 1080P`), `v0.6.7` (`0.50x-2.00x` zoom) | `src/panel.html` | Pending |
-| 7 | Headless Chromium CDP test for `v0.6.8` (MAGI OS + multi-res `AUTO` / `[F]`) + manifest/README updates + hygiene & validation | `src/worker.test.ts`, `orca-plugin.json`, `README.md` | Pending |
+| 2 | `MAGI ON` button (`#hudOsToggleBtn`), `hqRadarHudOs` persistence, `[H]` hotkey + guards | `src/panel.html` | Done |
+| 3 | One-click adaptive screen resolution `#zoomAutoBtn` (`AUTO`), `computeOptimalResolutionZoom`, `applyAutoScreenFit`, `[F]` hotkey, `fit-screen-res` CSS, and `SCROLL 1:1` exit state normalization (R1) | `src/panel.html` | Done |
+| 4 | `body.hud-os-on` CSS chrome: NERV chevrons, inline SVG hex lattice, 4-corner Gundam reticles, `#deckOsBadge` (`<= 1120px` hidden), `0px` `box-shadow` `.readiness-pill` brackets (R1), dead `#deckOsChip` cleanup (R1) | `src/panel.html` | Done |
+| 5 | Shared Canvas helpers (`computeMagiConsensus` via `hostMaxSaturation()`, `drawMagiTriadHud`, `drawMechaRadarOverlay`, `drawTargetLockReticles`, `drawEvaSynchroOscilloscope`) wired into `drawFrame()`, `exportCinemaVideo()` (including nominal/caution topbar rail parity, R1), and `__hqLayoutMetrics()` | `src/panel.html` | Done |
+| 6 | Non-regression of `v0.6.5` (`960x1080` single-row `.topbar` / `.deck-head`, strict 1-col zero-occlusion, `FIT SCREEN`, `SCROLL 1:1`), `v0.6.6` (`REC 1080P`), `v0.6.7` (`0.50x-2.00x` zoom) | `src/panel.html` | Done |
+| 7 | Headless Chromium CDP test for `v0.6.8` (MAGI OS + multi-res `AUTO` / `[F]` / `SCROLL 1:1` / `960x1080` / Y-axis alignment / GPU & RAM saturation `WARN`) + manifest/README updates + hygiene & validation | `src/worker.test.ts`, `orca-plugin.json`, `README.md` | Done |
 
 ---
 

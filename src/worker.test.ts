@@ -8684,9 +8684,10 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
         window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
         const origErr = console.error;
         console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.__hqListeners = {};
         window.orca = {
           plugin: {
-            on() {},
+            on(ev, fn) { window.__hqListeners[ev] = fn; },
             async request(name) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
@@ -9078,6 +9079,7 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
   const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
   assert.ok(/exportCinemaVideo[\s\S]*drawMagiTriadHud/.test(panelHtml), 'exportCinemaVideo must call drawMagiTriadHud')
   assert.ok(/exportCinemaVideo[\s\S]*drawMechaRadarOverlay/.test(panelHtml), 'exportCinemaVideo must call drawMechaRadarOverlay')
+  assert.ok(/exportCinemaVideo[\s\S]*drawTargetLockReticles/.test(panelHtml), 'exportCinemaVideo must call drawTargetLockReticles')
   assert.ok(/exportCinemaVideo[\s\S]*drawEvaSynchroOscilloscope/.test(panelHtml), 'exportCinemaVideo must call drawEvaSynchroOscilloscope')
 
   const now = Date.now()
@@ -9216,9 +9218,10 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
         window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
         const origErr = console.error;
         console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.__hqListeners = {};
         window.orca = {
           plugin: {
-            on() {},
+            on(ev, fn) { window.__hqListeners[ev] = fn; },
             async request(name) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
@@ -9259,11 +9262,18 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
         const cr = canvas.getBoundingClientRect();
         const botPort = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .port-out');
         const hostPort = document.querySelector('.host-pod[data-host-pod="local"] .host-port-in');
+        const workerPort = document.querySelector('.worker-slot[data-worker-id="w1"] .w-port-in');
         const bpr = botPort ? botPort.getBoundingClientRect() : null;
         const hpr = hostPort ? hostPort.getBoundingClientRect() : null;
+        const wpr = workerPort ? workerPort.getBoundingClientRect() : null;
         const botC = m?.conduits?.find((c) => c.uid === 'bot::Orion Copilot::local') || null;
+        const wkC = m?.conduits?.find((c) => c.uid === 'wk::w1') || null;
         const portDriftX = (bpr && botC) ? Math.abs(botC.src.x - (bpr.left - cr.left + bpr.width / 2)) : 999;
+        const portDriftY = (bpr && botC) ? Math.abs(botC.src.y - (bpr.top - cr.top + bpr.height / 2)) : 999;
         const hostDriftX = (hpr && botC) ? Math.abs(botC.dst.x - (hpr.left - cr.left + hpr.width / 2)) : 999;
+        const hostDriftY = (hpr && botC) ? Math.abs(botC.dst.y - (hpr.top - cr.top + hpr.height / 2)) : 999;
+        const wkDriftY = (wpr && wkC) ? Math.abs(wkC.dst.y - (wpr.top - cr.top + wpr.height / 2)) : 999;
+        const maxDstYDrift = Math.max(hostDriftY, wkDriftY);
         return {
           btnText: btn?.textContent?.trim(),
           hudOsOn: document.body.classList.contains('hud-os-on'),
@@ -9283,7 +9293,9 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
           conduitCount: m?.conduitCount ?? 0,
           clampedCount: m?.clampedCount ?? 0,
           portDriftX,
+          portDriftY,
           hostDriftX,
+          maxDstYDrift,
           autoBtnPresent: Boolean(autoBtn)
         };
       })()`
@@ -9311,7 +9323,9 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
     assert.ok(mi.conduitCount > 0)
     assert.equal(mi.clampedCount, 0)
     assert.ok(mi.portDriftX <= 1.5, `Bot port drift ${mi.portDriftX} > 1.5px`)
+    assert.ok(mi.portDriftY <= 2.0, `Bot port Y drift ${mi.portDriftY} > 2.0px`)
     assert.ok(mi.hostDriftX <= 1.5, `Host port drift ${mi.hostDriftX} > 1.5px`)
+    assert.ok(mi.maxDstYDrift <= 2.0, `Max dst Y drift ${mi.maxDstYDrift} > 2.0px`)
 
     // 2. Toggle [H] hotkey -> MAGI OFF -> verify real #meshCanvas pixel diff > 0 -> toggle [H] back to MAGI ON
     const toggleEval = await cdp('Runtime.evaluate', {
@@ -9406,9 +9420,18 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
         const canvas = document.getElementById('meshCanvas');
         const cr = canvas.getBoundingClientRect();
         const botPort = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .port-out');
+        const hostPort = document.querySelector('.host-pod[data-host-pod="local"] .host-port-in');
+        const workerPort = document.querySelector('.worker-slot[data-worker-id="w1"] .w-port-in');
         const bpr = botPort ? botPort.getBoundingClientRect() : null;
+        const hpr = hostPort ? hostPort.getBoundingClientRect() : null;
+        const wpr = workerPort ? workerPort.getBoundingClientRect() : null;
         const botC = m?.conduits?.find((c) => c.uid === 'bot::Orion Copilot::local') || null;
+        const wkC = m?.conduits?.find((c) => c.uid === 'wk::w1') || null;
         const driftX = (bpr && botC) ? Math.abs(botC.src.x - (bpr.left - cr.left + bpr.width / 2) / m.userZoom) : 999;
+        const driftY = (bpr && botC) ? Math.abs(botC.src.y - (bpr.top - cr.top + bpr.height / 2) / m.userZoom) : 999;
+        const hostDriftY = (hpr && botC) ? Math.abs(botC.dst.y - (hpr.top - cr.top + hpr.height / 2) / m.userZoom) : 999;
+        const wkDriftY = (wpr && wkC) ? Math.abs(wkC.dst.y - (wpr.top - cr.top + wpr.height / 2) / m.userZoom) : 999;
+        const maxDstYDrift = Math.max(hostDriftY, wkDriftY);
         return {
           fitResActive: m.fitResActive,
           userZoom: m.userZoom,
@@ -9419,7 +9442,9 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
           innerW: window.innerWidth,
           brainScrollable: m.brainScrollable,
           computeScrollable: m.computeScrollable,
-          driftX
+          driftX,
+          driftY,
+          maxDstYDrift
         };
       })()`
     })).result as { value: any }).value
@@ -9431,29 +9456,39 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
     assert.equal(auto4k.brainScrollable, false)
     assert.equal(auto4k.computeScrollable, false)
     assert.ok(auto4k.driftX <= 1.5, `4K AUTO #meshCanvas port drift ${auto4k.driftX} > 1.5px`)
+    assert.ok(auto4k.driftY <= 2.0, `4K AUTO #meshCanvas port Y drift ${auto4k.driftY} > 2.0px`)
+    assert.ok(auto4k.maxDstYDrift <= 2.0, `4K AUTO #meshCanvas maxDstYDrift ${auto4k.maxDstYDrift} > 2.0px`)
 
-    for (const [rw, rh, cmp] of [[2560, 1440, 'gt125'], [1440, 900, 'lt1'], [1280, 720, 'lt1']] as Array<[number, number, string]>) {
+    for (const [rw, rh, cmp] of [[2560, 1440, 'gt125'], [2560, 1080, 'eq100'], [1440, 900, 'lt1'], [1280, 720, 'lt1']] as Array<[number, number, string]>) {
       await cdp('Emulation.setDeviceMetricsOverride', { width: rw, height: rh, deviceScaleFactor: 1, mobile: false })
       await new Promise((r) => setTimeout(r, 100))
       const resM = ((await cdp('Runtime.evaluate', {
         returnByValue: true,
         expression: `(() => {
           const m = window.__hqLayoutMetrics();
+          const tacRects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+          const tacTops = tacRects.map((r) => Math.round(r.top));
           return {
             fitResActive: m.fitResActive,
             userZoom: m.userZoom,
+            resetLabel: document.getElementById('zoomResetBtn')?.textContent?.trim(),
             docSH: document.documentElement.scrollHeight,
             docSW: document.documentElement.scrollWidth,
             innerH: window.innerHeight,
             innerW: window.innerWidth,
             brainScrollable: m.brainScrollable,
-            computeScrollable: m.computeScrollable
+            computeScrollable: m.computeScrollable,
+            tacSingleRow: Math.max(...tacTops) - Math.min(...tacTops) <= 4,
+            tacRightEdge: Math.max(...tacRects.map((r) => r.right))
           };
         })()`
       })).result as { value: any }).value
       assert.equal(resM.fitResActive, true)
       if (cmp === 'gt125') {
         assert.ok(resM.userZoom > 1.25, `${rw}x${rh} AUTO resize must scale userZoom > 1.25 (got ${resM.userZoom})`)
+      } else if (cmp === 'eq100') {
+        assert.equal(resM.userZoom, 1, `${rw}x${rh} ultrawide AUTO must select 100% (got ${resM.userZoom})`)
+        assert.equal(resM.resetLabel, '100%')
       } else {
         assert.ok(resM.userZoom < 1.0 && resM.userZoom >= 0.65, `${rw}x${rh} AUTO resize must adapt userZoom < 1.0 (got ${resM.userZoom})`)
       }
@@ -9461,6 +9496,8 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
       assert.ok(resM.docSW <= resM.innerW + 1, `${rw}x${rh} AUTO must keep 0 horizontal overflow (${resM.docSW} > ${resM.innerW})`)
       assert.equal(resM.brainScrollable, false, `${rw}x${rh} brainBay must have 0 scrollbars`)
       assert.equal(resM.computeScrollable, false, `${rw}x${rh} computeBay must have 0 scrollbars`)
+      assert.equal(resM.tacSingleRow, true, `${rw}x${rh} .tac-right must stay single-row`)
+      assert.ok(resM.tacRightEdge <= resM.innerW + 1, `${rw}x${rh} .tac-right must not clip (${resM.tacRightEdge} > ${resM.innerW})`)
     }
 
     // Clicking #zoomResetBtn clears fitResActive back to 100%
@@ -9476,8 +9513,86 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
     assert.equal(resetRes.userZoom, 1)
     assert.equal(resetRes.fitResCls, false)
 
-    // 5. Verify .tac-right stays single-row at 1920x1080, 1440x900, and 960x800, and wraps cleanly at 760x800
-    for (const [vw, vh] of [[1920, 1080], [1440, 900], [960, 800]] as Array<[number, number]>) {
+    // 4b. Exiting AUTO (FIT SCREEN) -> SCROLL 1:1 via [D] clears fitResActive & .fit-screen-res and stays in SCROLL 1:1 after resize
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 80))
+    const exitAutoScrollEval = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+        const beforeExit = {
+          fitResActive: window.__hqLayoutMetrics().fitResActive,
+          densityCompact: document.body.classList.contains('density-compact'),
+          fitResCls: document.body.classList.contains('fit-screen-res')
+        };
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
+        const afterExit = {
+          fitResActive: window.__hqLayoutMetrics().fitResActive,
+          densityCompact: document.body.classList.contains('density-compact'),
+          bodyFitResCls: document.body.classList.contains('fit-screen-res'),
+          htmlFitResCls: document.documentElement.classList.contains('fit-screen-res'),
+          lsFitRes: window.localStorage.getItem('hqRadarFitRes')
+        };
+        return { beforeExit, afterExit };
+      })()`
+    })).result as { value: any }).value
+    assert.equal(exitAutoScrollEval.beforeExit.fitResActive, true)
+    assert.equal(exitAutoScrollEval.beforeExit.densityCompact, true)
+    assert.equal(exitAutoScrollEval.beforeExit.fitResCls, true)
+    assert.equal(exitAutoScrollEval.afterExit.fitResActive, false)
+    assert.equal(exitAutoScrollEval.afterExit.densityCompact, false)
+    assert.equal(exitAutoScrollEval.afterExit.bodyFitResCls, false)
+    assert.equal(exitAutoScrollEval.afterExit.htmlFitResCls, false)
+    assert.equal(exitAutoScrollEval.afterExit.lsFitRes, '0')
+
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 100))
+    const afterResizeScroll = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const m = window.__hqLayoutMetrics();
+        const out = {
+          fitResActive: m.fitResActive,
+          userZoom: m.userZoom,
+          densityCompact: document.body.classList.contains('density-compact'),
+          fitResCls: document.body.classList.contains('fit-screen-res')
+        };
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
+        return out;
+      })()`
+    })).result as { value: any }).value
+    assert.equal(afterResizeScroll.fitResActive, false, 'window.resize after exiting AUTO->SCROLL 1:1 must NOT reactivate fitResActive')
+    assert.equal(afterResizeScroll.densityCompact, false, 'window.resize must stay in SCROLL 1:1')
+    assert.equal(afterResizeScroll.fitResCls, false, 'window.resize must NOT restore .fit-screen-res')
+    assert.equal(afterResizeScroll.userZoom, 1, 'window.resize in SCROLL 1:1 must NOT auto-rescale userZoom')
+
+    // 5. Verify .topbar stays single-row (<= 44px) at 960x1080 and .tac-right stays single-row at 1920x1080, 1440x900, 1280x720, 960x800, wrapping cleanly at 760x800
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 960, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 100))
+    const check960x1080 = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const m = window.__hqLayoutMetrics();
+        const tb = document.querySelector('.topbar')?.getBoundingClientRect();
+        const osBadge = document.getElementById('deckOsBadge');
+        return {
+          topbarH: tb ? tb.height : 999,
+          badgeDisplay: osBadge ? getComputedStyle(osBadge).display : '',
+          brainScrollable: m.brainScrollable,
+          computeScrollable: m.computeScrollable,
+          docSH: document.documentElement.scrollHeight,
+          docSW: document.documentElement.scrollWidth
+        };
+      })()`
+    })).result as { value: any }).value
+    assert.ok(check960x1080.topbarH <= 44, `960x1080 .topbar height=${check960x1080.topbarH} must stay single-row (<= 44px)`)
+    assert.equal(check960x1080.badgeDisplay, 'none', '960x1080 .deck-os-badge must stay hidden below 1120px')
+    assert.equal(check960x1080.brainScrollable, false)
+    assert.equal(check960x1080.computeScrollable, false)
+    assert.ok(check960x1080.docSH <= 1081)
+    assert.ok(check960x1080.docSW <= 961)
+
+    for (const [vw, vh] of [[1920, 1080], [1440, 900], [1280, 720], [960, 800]] as Array<[number, number]>) {
       await cdp('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false })
       await new Promise((r) => setTimeout(r, 80))
       const rowCheck = ((await cdp('Runtime.evaluate', {
@@ -9495,6 +9610,55 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
       assert.equal(rowCheck.singleRow, true, `${vw}x${vh} .tac-right with MAGI ON + AUTO must stay single-row`)
       assert.ok(rowCheck.rightEdge <= rowCheck.innerW + 1, `${vw}x${vh} .tac-right must not clip right edge (${rowCheck.rightEdge} > ${rowCheck.innerW})`)
     }
+
+    // 6. Verify GPU >= 85% and RAM >= 85% saturation trigger melchior === 'WARN' & hq-alert-caution consistently
+    const satEval = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const pushSnap = window.__hqListeners?.['hq.snapshot'];
+        if (typeof pushSnap !== 'function') return { missingListener: true };
+        const base = ${JSON.stringify(magiSnap)};
+
+        const gpuSat = JSON.parse(JSON.stringify(base));
+        gpuSat.summary.needsYouCount = 0;
+        gpuSat.needsYou = [];
+        gpuSat.bots.forEach((b) => { b.needsYouCount = 0; b.needsYouSummary = null; });
+        gpuSat.hosts[1].metrics.cpuPct = 30;
+        gpuSat.hosts[1].metrics.ramPct = 40;
+        gpuSat.hosts[1].metrics.diskPct = 40;
+        gpuSat.hosts[1].metrics.gpu.utilPct = 88;
+        pushSnap(gpuSat);
+        const gpuRes = {
+          triad: window.__hqLayoutMetrics()?.magiTriad,
+          caution: document.body.classList.contains('hq-alert-caution'),
+          topAfterBg: getComputedStyle(document.querySelector('.topbar'), '::after').backgroundImage
+        };
+
+        const ramSat = JSON.parse(JSON.stringify(base));
+        ramSat.summary.needsYouCount = 0;
+        ramSat.needsYou = [];
+        ramSat.bots.forEach((b) => { b.needsYouCount = 0; b.needsYouSummary = null; });
+        ramSat.hosts[1].metrics.gpu.utilPct = 40;
+        ramSat.hosts[2].metrics.cpuPct = 25;
+        ramSat.hosts[2].metrics.diskPct = 40;
+        ramSat.hosts[2].metrics.ramPct = 86;
+        pushSnap(ramSat);
+        const ramRes = {
+          triad: window.__hqLayoutMetrics()?.magiTriad,
+          caution: document.body.classList.contains('hq-alert-caution')
+        };
+
+        return { gpuRes, ramRes };
+      })()`
+    })).result as { value: any }).value
+    assert.equal(satEval.missingListener, undefined)
+    assert.equal(satEval.gpuRes.triad?.melchior, 'WARN', 'GPU >= 85% must trigger melchior === WARN')
+    assert.equal(satEval.gpuRes.triad?.alertLevel, 'CAUTION')
+    assert.equal(satEval.gpuRes.caution, true)
+    assert.ok(satEval.gpuRes.topAfterBg.includes('repeating-linear-gradient'), 'GPU saturation must activate hazard .topbar::after')
+    assert.equal(satEval.ramRes.triad?.melchior, 'WARN', 'RAM >= 85% must trigger melchior === WARN')
+    assert.equal(satEval.ramRes.triad?.alertLevel, 'CAUTION')
+    assert.equal(satEval.ramRes.caution, true)
 
     await cdp('Emulation.setDeviceMetricsOverride', { width: 760, height: 800, deviceScaleFactor: 1, mobile: false })
     await new Promise((r) => setTimeout(r, 80))

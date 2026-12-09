@@ -474,6 +474,7 @@
     font-family: var(--mono);
     font-size: 7.8px;
     font-weight: 800;
+    line-height: 1.1;
     letter-spacing: 0.07em;
     padding: 1px 6px;
     border-radius: 3px;
@@ -493,7 +494,7 @@
     border-color: rgba(120, 144, 178, 0.24);
     background: rgba(9, 18, 37, 0.65);
   }
-  @media (max-width: 959px) {
+  @media (max-width: 1120px) {
     .deck-os-badge { display: none; }
   }
   .legend { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -1821,12 +1822,13 @@
     animation: needPulse 1.5s infinite ease-in-out;
   }
   body.hud-os-on .readiness-pill {
-    border-left-width: 3px;
-    border-right-width: 3px;
-    box-shadow: inset 0 0 8px rgba(0, 240, 255, 0.14);
+    box-shadow: inset 3px 0 0 rgba(0, 240, 255, 0.55), inset -3px 0 0 rgba(0, 240, 255, 0.55), inset 0 0 8px rgba(0, 240, 255, 0.14);
+  }
+  body.hud-os-on .readiness-pill.nominal {
+    box-shadow: inset 3px 0 0 rgba(0, 255, 157, 0.55), inset -3px 0 0 rgba(0, 255, 157, 0.55), inset 0 0 8px rgba(0, 255, 157, 0.14);
   }
   body.hud-os-on .readiness-pill.defcon {
-    box-shadow: inset 0 0 10px rgba(255, 184, 0, 0.25);
+    box-shadow: inset 3px 0 0 rgba(255, 184, 0, 0.72), inset -3px 0 0 rgba(255, 184, 0, 0.72), inset 0 0 10px rgba(255, 184, 0, 0.25);
   }
   .kpi-chip.prog .kv { color: var(--emerald); }
 
@@ -2998,7 +3000,6 @@
   const hudOsToggleBtn = document.getElementById('hudOsToggleBtn');
   const matrixToggleBtn = document.getElementById('matrixToggleBtn');
   const deckOsBadge = document.getElementById('deckOsBadge');
-  const deckOsChip = document.getElementById('deckOsChip');
   const sfxToggleBtn = document.getElementById('sfxToggleBtn');
   const tacScopeChips = document.getElementById('tacScopeChips');
   const readinessPill = document.getElementById('readinessPill');
@@ -5493,7 +5494,12 @@
   }, { passive: false });
   if (densityToggleBtn) {
     densityToggleBtn.addEventListener('click', () => {
-      applyDensityMode(!densityCompact, true);
+      const nextCompact = !densityCompact;
+      applyDensityMode(nextCompact, true);
+      if (!nextCompact) {
+        syncFitResState(false);
+        lastAutoFitDims = '';
+      }
       lastRenderSig = '';
       if (snap) renderDom(snap);
       else {
@@ -5528,9 +5534,6 @@
     const nyActive = (snap?.summary?.needsYouCount || 0) > 0;
     if (deckOsBadge) {
       deckOsBadge.textContent = hudOsEnabled ? (nyActive ? 'MAGI-03 // PATTERN AMBER' : 'MAGI-03 // AT-SYNC') : 'HUD MINIMAL';
-    }
-    if (deckOsChip) {
-      deckOsChip.textContent = hudOsEnabled ? 'MAGI-03 // UC-OS ACTIVE' : 'HUD MINIMAL';
     }
     try {
       window.localStorage?.setItem('hqRadarHudOs', hudOsEnabled ? '1' : '0');
@@ -6686,7 +6689,7 @@
   }
   window.addEventListener('resize', () => {
     const dims = (window.innerWidth || 0) + 'x' + (window.innerHeight || 0);
-    if (fitResActive && dims !== lastAutoFitDims) {
+    if (fitResActive && densityCompact && dims !== lastAutoFitDims) {
       applyAutoScreenFit(false);
     }
     const nextCompactGpuRow = isCompactGpuRowLayout();
@@ -6725,8 +6728,11 @@
     if (computeBay) ro.observe(computeBay);
   }
   resizeCanvas();
-  if (fitResActive) {
+  if (fitResActive && densityCompact) {
     applyAutoScreenFit(false);
+  } else if (fitResActive && !densityCompact) {
+    syncFitResState(false);
+    lastAutoFitDims = '';
   }
 
   function computeMagiConsensus(snapshot) {
@@ -6734,7 +6740,11 @@
     const totalHosts = hosts.length;
     const offlineHosts = hosts.filter((h) => !h.online).length;
     const onlineCount = Math.max(0, totalHosts - offlineHosts);
-    const anyCritHost = hosts.some((h) => !h.online || (h.metrics && ((h.metrics.cpuPct ?? 0) >= 85 || (h.metrics.diskPct ?? 0) >= 90)));
+    const anyCritHost = hosts.some((h) => {
+      if (!h.online) return true;
+      const sat = hostMaxSaturation(h);
+      return Boolean(sat && sat.v >= 85);
+    });
     const needsYouCount = typeof snapshot?.summary?.needsYouCount === 'number'
       ? snapshot.summary.needsYouCount
       : (Array.isArray(snapshot?.needsYou) ? snapshot.needsYou.length : 0);
@@ -8104,16 +8114,27 @@
       sc.strokeStyle = 'rgba(0, 240, 255, 0.34)';
       sc.lineWidth = 1.4;
       sc.stroke();
-      if (hudOsEnabled && cinNyCount > 0) {
+      if (hudOsEnabled) {
         sc.save();
         roundRect(sc, 20, 14, 1880, 56, 10);
         sc.clip();
-        for (let hx = 16; hx < 1910; hx += 16) {
-          sc.fillStyle = 'rgba(255, 184, 0, 0.85)';
-          sc.beginPath();
-          sc.moveTo(hx, 70); sc.lineTo(hx + 8, 70); sc.lineTo(hx + 11, 67); sc.lineTo(hx + 3, 67);
-          sc.closePath();
-          sc.fill();
+        if (isDefcon || cinStalledWorkers.length > 0 || cinSatHosts.length > 0) {
+          sc.fillStyle = 'rgba(18, 12, 6, 0.96)';
+          sc.fillRect(20, 67, 1880, 3);
+          for (let hx = 16; hx < 1910; hx += 16) {
+            sc.fillStyle = 'rgba(255, 184, 0, 0.85)';
+            sc.beginPath();
+            sc.moveTo(hx, 70); sc.lineTo(hx + 8, 70); sc.lineTo(hx + 11, 67); sc.lineTo(hx + 3, 67);
+            sc.closePath();
+            sc.fill();
+          }
+        } else {
+          const topRailGrad = sc.createLinearGradient(20, 0, 1900, 0);
+          topRailGrad.addColorStop(0, 'rgba(0, 240, 255, 0.45)');
+          topRailGrad.addColorStop(0.5, 'rgba(0, 255, 136, 0.35)');
+          topRailGrad.addColorStop(1, 'rgba(0, 240, 255, 0.45)');
+          sc.fillStyle = topRailGrad;
+          sc.fillRect(20, 68, 1880, 2);
         }
         sc.restore();
       }
