@@ -2434,12 +2434,13 @@
     }
   }
 
-  html.user-zoomed-in,
-  body.user-zoomed-in {
+  html.user-zoomed-in {
     max-width: none;
     overflow: auto;
   }
   body.user-zoomed-in {
+    max-width: none;
+    overflow: visible;
     height: auto;
     min-height: 100vh;
   }
@@ -2639,7 +2640,7 @@
 
   <!-- LIVE HOVER INSPECTOR & JUMP FEEDBACK -->
   <div class="box inspector">
-    <div class="insp-text" id="inspectorText"><b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Scroll · [R] Scan · [M] Matrix</div>
+    <div class="insp-text" id="inspectorText"><b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit/Scroll · [+/- /0] Zoom · [R] Scan · [M] Matrix</div>
     <div class="insp-toast" id="jumpToast"></div>
   </div>
 
@@ -6125,7 +6126,8 @@
   function rebuildLayoutCache() {
     const z = getUserZoom();
     const invZ = 1 / z;
-    const stageRect = deckStage.getBoundingClientRect();
+    const crStage = canvas.getBoundingClientRect();
+    const stageRect = (crStage.width > 0 && crStage.height > 0) ? crStage : deckStage.getBoundingClientRect();
     const w = deckStage.clientWidth || (stageRect.width ? stageRect.width * invZ : 450);
     const h = deckStage.clientHeight || (stageRect.height ? stageRect.height * invZ : 520);
     const laneEl = deckStage.querySelector('.mesh-lane');
@@ -6400,7 +6402,8 @@
   function resizeCanvas() {
     applyCockpitFitScale(false);
     const z = getUserZoom();
-    const rect = deckStage.getBoundingClientRect();
+    const cr = canvas.getBoundingClientRect();
+    const rect = (cr.width > 0 && cr.height > 0) ? cr : deckStage.getBoundingClientRect();
     const localW = deckStage.clientWidth || Math.max(320, (rect.width || 450) / z);
     const localH = deckStage.clientHeight || Math.max(420, (rect.height || 520) / z);
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);

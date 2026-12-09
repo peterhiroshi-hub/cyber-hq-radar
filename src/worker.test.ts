@@ -8559,7 +8559,7 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
     generatedAt: now,
     controlHostId: 'local',
     controlHostLabel: 'HUB-CTRL',
-    summary: { totalBots: 3, workingBots: 2, onlineHosts: 2, activeWorkers: 2, recentWorkers: 0, needsYouCount: 0 },
+    summary: { totalBots: 3, workingBots: 2, onlineHosts: 4, activeWorkers: 4, recentWorkers: 0, needsYouCount: 0 },
     hosts: [
       {
         id: 'local', label: 'HUB-CTRL', role: 'CONTROL PLANE', specs: '10C · 32GB · Linux',
@@ -8575,6 +8575,18 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
           cpuPct: 44, ramPct: 62, ramUsedGb: 79.4, ramTotalGb: 128, diskPct: 41, diskFreeGb: 900, load1: 4.2, cores: 32, osName: 'Linux',
           gpu: { name: 'RTX 4090', utilPct: 78, tempC: 67, powerW: 315, vramUsedMiB: 16384, vramTotalMiB: 24576 }
         }
+      },
+      {
+        id: 'node-beta', label: 'NODE-BETA', role: 'BUILD WORKER', specs: '16C · 64GB · Linux',
+        endpoint: 'ws://100.64.0.11:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 36, ramPct: 51, ramUsedGb: 32.6, ramTotalGb: 64, diskPct: 44, diskFreeGb: 512, load1: 2.1, cores: 16, osName: 'Linux', gpu: null }
+      },
+      {
+        id: 'node-gamma', label: 'NODE-GAMMA', role: 'QA RUNNER', specs: '16C · 64GB · Linux',
+        endpoint: 'ws://100.64.0.12:6768', online: true, offlineSince: null, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1,
+        metrics: { cpuPct: 29, ramPct: 45, ramUsedGb: 28.8, ramTotalGb: 64, diskPct: 38, diskFreeGb: 480, load1: 1.5, cores: 16, osName: 'Linux', gpu: null }
       }
     ],
     bots: [
@@ -8612,6 +8624,18 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
         agent: 'codex', state: 'working', sessionTitle: 'Running CUDA pipeline',
         activeToolName: 'run_command', workspaceId: 'ws-w2', workspacePath: '/ws/w2', lastActivityAt: now - 700,
         stalled: false, progressPct: 82
+      },
+      {
+        id: 'w3', title: 'build-pipeline', branch: 'feat/build', bot: 'Alpha Delivery', host: 'node-beta',
+        agent: 'codex', state: 'working', sessionTitle: 'Compile plugin assets',
+        activeToolName: 'run_command', workspaceId: 'ws-w3', workspacePath: '/ws/w3', lastActivityAt: now - 900,
+        stalled: false, progressPct: 55
+      },
+      {
+        id: 'w4', title: 'qa-e2e-suite', branch: 'feat/qa', bot: 'Beta Scout', host: 'node-gamma',
+        agent: 'claude', state: 'working', sessionTitle: 'Verify CDP regression suite',
+        activeToolName: 'run_command', workspaceId: 'ws-w4', workspacePath: '/ws/w4', lastActivityAt: now - 1100,
+        stalled: false, progressPct: 40
       }
     ],
     needsYou: [],
@@ -8800,7 +8824,44 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
     assert.equal(ke.ctrlZero, '100%')
     assert.equal(ke.afterInputKeys, '100%', 'Typing +, =, -, 0 inside #hqSearchInput must NOT trigger bare zoom')
 
-    // 4. Verify #meshCanvas alignment & layout metrics at userZoom = 0.8 and 1.3 in FIT SCREEN & SCROLL 1:1
+    // 4. Verify reload persistence (Page.reload restores localStorage['hqRadarUserZoom'])
+    await cdp('Runtime.evaluate', { returnByValue: true, expression: `window.applyUserZoom(1.2, false)` })
+    await cdp('Page.reload', { ignoreCache: false })
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 4) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 120))
+    const reloadEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => ({
+        cssVar: getComputedStyle(document.documentElement).getPropertyValue('--hq-user-zoom').trim(),
+        resetLabel: document.getElementById('zoomResetBtn')?.textContent?.trim(),
+        resetOn: Boolean(document.getElementById('zoomResetBtn')?.classList.contains('on')),
+        zoomedInCls: document.body.classList.contains('user-zoomed-in'),
+        ls: window.localStorage.getItem('hqRadarUserZoom')
+      }))()`
+    })
+    const re = (reloadEval.result as { value: any }).value
+    assert.equal(re.cssVar, '1.2', 'Page.reload must restore --hq-user-zoom from localStorage')
+    assert.equal(re.resetLabel, '120%', 'Page.reload must restore #zoomResetBtn label')
+    assert.equal(re.resetOn, true, 'Page.reload must restore #zoomResetBtn highlight')
+    assert.equal(re.zoomedInCls, true, 'Page.reload must restore user-zoomed-in body class')
+    assert.equal(Number(re.ls), 1.2)
+    await cdp('Runtime.evaluate', { returnByValue: true, expression: `window.applyUserZoom(1, false)` })
+
+    // 5. Verify #meshCanvas alignment & layout metrics at userZoom = 0.8 and 1.3 in FIT SCREEN & SCROLL 1:1
+    const baseFitEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        if (!document.body.classList.contains('density-compact')) document.getElementById('densityToggleBtn').click();
+        window.applyUserZoom(1, false);
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        return { brainScale: m?.brainScale ?? 1, computeScale: m?.computeScale ?? 1 };
+      })()`
+    })
+    const baseFit = (baseFitEval.result as { value: { brainScale: number; computeScale: number } }).value
     const inspectZoomAlignmentExpr = (zoomVal: number, compact: boolean) => `(() => {
       const isCompact = document.body.classList.contains('density-compact');
       if (isCompact !== ${compact}) {
@@ -8811,7 +8872,7 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
       const stage = document.getElementById('deckStage');
       const canvas = document.getElementById('meshCanvas');
       const hud = document.querySelector('.hud');
-      const sr = stage.getBoundingClientRect();
+      const cr = canvas.getBoundingClientRect();
       const hr = hud.getBoundingClientRect();
       const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
       const botPort = document.querySelector('.bot-node[data-bot-name="Orion Copilot"] .port-out');
@@ -8820,9 +8881,9 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
       const bpr = botPort ? botPort.getBoundingClientRect() : null;
       const hpr = hostPort ? hostPort.getBoundingClientRect() : null;
       const wpr = workerPort ? workerPort.getBoundingClientRect() : null;
-      const expectedBotPort = bpr ? { x: (bpr.left - sr.left + bpr.width / 2) / z, y: (bpr.top - sr.top + bpr.height / 2) / z } : null;
-      const expectedHostPort = hpr ? { x: (hpr.left - sr.left + hpr.width / 2) / z, y: (hpr.top - sr.top + hpr.height / 2) / z } : null;
-      const expectedWorkerPort = wpr ? { x: (wpr.left - sr.left + wpr.width / 2) / z, y: (wpr.top - sr.top + wpr.height / 2) / z } : null;
+      const expectedBotPort = bpr ? { x: (bpr.left - cr.left + bpr.width / 2) / z, y: (bpr.top - cr.top + bpr.height / 2) / z } : null;
+      const expectedHostPort = hpr ? { x: (hpr.left - cr.left + hpr.width / 2) / z, y: (hpr.top - cr.top + hpr.height / 2) / z } : null;
+      const expectedWorkerPort = wpr ? { x: (wpr.left - cr.left + wpr.width / 2) / z, y: (wpr.top - cr.top + wpr.height / 2) / z } : null;
       const botConduit = m?.conduits?.find((c) => c.uid === 'bot::Orion Copilot::local') || null;
       const wkConduit = m?.conduits?.find((c) => c.uid === 'wk::w1') || null;
       return {
@@ -8865,25 +8926,90 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
       assert.ok(m.botConduitDst && m.expectedHostPort, 'Host conduit and expected port must exist')
       assert.ok(m.wkConduitDst && m.expectedWorkerPort, 'Worker conduit and expected port must exist')
       assert.ok(m.botConduitSrc.x > 10 && m.botConduitDst.x > m.botConduitSrc.x, 'Zero (0,0) collapse allowed')
-      assert.ok(Math.abs(m.botConduitSrc.x - m.expectedBotPort.x) <= 2.5, `bot src.x drift at zoom=${z} compact=${compact}: ${m.botConduitSrc.x} vs ${m.expectedBotPort.x}`)
-      assert.ok(Math.abs(m.botConduitSrc.y - m.expectedBotPort.y) <= 2.5, `bot src.y drift at zoom=${z} compact=${compact}: ${m.botConduitSrc.y} vs ${m.expectedBotPort.y}`)
-      assert.ok(Math.abs(m.botConduitDst.x - m.expectedHostPort.x) <= 2.5, `host dst.x drift at zoom=${z} compact=${compact}: ${m.botConduitDst.x} vs ${m.expectedHostPort.x}`)
-      assert.ok(Math.abs(m.botConduitDst.y - m.expectedHostPort.y) <= 2.5, `host dst.y drift at zoom=${z} compact=${compact}: ${m.botConduitDst.y} vs ${m.expectedHostPort.y}`)
-      assert.ok(Math.abs(m.wkConduitDst.x - m.expectedWorkerPort.x) <= 2.5, `worker dst.x drift at zoom=${z} compact=${compact}: ${m.wkConduitDst.x} vs ${m.expectedWorkerPort.x}`)
-      assert.ok(Math.abs(m.wkConduitDst.y - m.expectedWorkerPort.y) <= 2.5, `worker dst.y drift at zoom=${z} compact=${compact}: ${m.wkConduitDst.y} vs ${m.expectedWorkerPort.y}`)
+      assert.ok(Math.abs(m.botConduitSrc.x - m.expectedBotPort.x) <= 2.0, `bot src.x drift at zoom=${z} compact=${compact}: ${m.botConduitSrc.x} vs ${m.expectedBotPort.x}`)
+      assert.ok(Math.abs(m.botConduitSrc.y - m.expectedBotPort.y) <= 2.0, `bot src.y drift at zoom=${z} compact=${compact}: ${m.botConduitSrc.y} vs ${m.expectedBotPort.y}`)
+      assert.ok(Math.abs(m.botConduitDst.x - m.expectedHostPort.x) <= 2.0, `host dst.x drift at zoom=${z} compact=${compact}: ${m.botConduitDst.x} vs ${m.expectedHostPort.x}`)
+      assert.ok(Math.abs(m.botConduitDst.y - m.expectedHostPort.y) <= 2.0, `host dst.y drift at zoom=${z} compact=${compact}: ${m.botConduitDst.y} vs ${m.expectedHostPort.y}`)
+      assert.ok(Math.abs(m.wkConduitDst.x - m.expectedWorkerPort.x) <= 2.0, `worker dst.x drift at zoom=${z} compact=${compact}: ${m.wkConduitDst.x} vs ${m.expectedWorkerPort.x}`)
+      assert.ok(Math.abs(m.wkConduitDst.y - m.expectedWorkerPort.y) <= 2.0, `worker dst.y drift at zoom=${z} compact=${compact}: ${m.wkConduitDst.y} vs ${m.expectedWorkerPort.y}`)
       if (compact && z === 0.8) {
         assert.ok(m.hudRectHeight >= 1068, `FIT SCREEN at 0.8x must fill 100% viewport height (got ${m.hudRectHeight})`)
       }
       if (z === 1.3) {
-        assert.equal(m.brainScale, 1, 'FIT SCREEN at 1.3x must NOT shrink brainScale to cancel zoom')
-        assert.equal(m.computeScale, 1, 'FIT SCREEN at 1.3x must NOT shrink computeScale to cancel zoom')
-        assert.ok(m.docSH > 1080, `1.3x zoom must unlock vertical scroll (scrollHeight=${m.docSH})`)
+        if (compact) {
+          assert.ok(m.brainScale >= baseFit.brainScale - 0.01, `FIT SCREEN at 1.3x must NOT shrink brainScale (${m.brainScale} < ${baseFit.brainScale})`);
+          assert.ok(m.computeScale >= baseFit.computeScale - 0.01, `FIT SCREEN at 1.3x must NOT shrink computeScale (${m.computeScale} < ${baseFit.computeScale})`);
+        } else {
+          assert.equal(m.brainScale, 1, 'SCROLL 1:1 at 1.3x must keep brainScale = 1');
+          assert.equal(m.computeScale, 1, 'SCROLL 1:1 at 1.3x must keep computeScale = 1');
+        }
+        assert.ok(m.docSH > 1080, `1.3x zoom must unlock vertical scroll (scrollHeight=${m.docSH})`);
       }
       assert.deepEqual(m.pageErrors, [], `Zero pageErrors expected at zoom=${z} compact=${compact}`)
       assert.deepEqual(m.consoleErrors, [], `Zero consoleErrors expected at zoom=${z} compact=${compact}`)
     }
 
-    // 5. Verify .tac-right alignment at 960px (single row) and 760px (clean wrap, no overflow)
+    // 6. Verify horizontal viewport scrolling (window.scrollX > 0) at 1.5x and sticky .mesh-lane at 1.3x SCROLL 1:1 after scrollTo(..., 600)
+    await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        if (document.body.classList.contains('density-compact')) {
+          document.getElementById('densityToggleBtn').click();
+        }
+        window.applyUserZoom(1.5, false);
+        window.scrollTo(400, 0);
+      })()`
+    })
+    await new Promise((r) => setTimeout(r, 80))
+    const horizEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => ({
+        scrollX: window.scrollX,
+        docSW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+        bodyOverflow: getComputedStyle(document.body).overflow,
+        htmlOverflow: getComputedStyle(document.documentElement).overflow
+      }))()`
+    })
+    const he = (horizEval.result as { value: any }).value
+    assert.equal(he.bodyOverflow, 'visible', 'body.user-zoomed-in must use overflow: visible so html is sole scroll container')
+    assert.equal(he.htmlOverflow, 'auto', 'html.user-zoomed-in must use overflow: auto')
+    assert.ok(he.docSW > he.innerW, `1.5x zoom must expand scrollWidth (${he.docSW} > ${he.innerW})`)
+    assert.ok(he.scrollX > 0, `1.5x zoom must allow horizontal window.scrollX > 0 (got ${he.scrollX})`)
+
+    await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        window.applyUserZoom(1.3, false);
+        window.scrollTo(0, 600);
+      })()`
+    })
+    await new Promise((r) => setTimeout(r, 100))
+    const stickyEval = await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const lr = document.querySelector('.mesh-lane')?.getBoundingClientRect() || null;
+        const cr = document.getElementById('meshCanvas')?.getBoundingClientRect() || null;
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        const radarViewportY = (cr && m) ? (cr.top + m.cy * 1.3) : null;
+        return {
+          scrollY: window.scrollY,
+          docSH: document.documentElement.scrollHeight,
+          laneTop: lr ? lr.top : null,
+          laneBottom: lr ? lr.bottom : null,
+          radarViewportY,
+          conduitCount: m ? m.conduitCount : 0
+        };
+      })()`
+    })
+    const se = (stickyEval.result as { value: any }).value
+    assert.ok(se.scrollY >= 400, `1.3x SCROLL 1:1 must scroll down cleanly (scrollY=${se.scrollY}, docSH=${se.docSH})`)
+    assert.ok(se.laneTop !== null && se.laneTop >= 0 && se.laneTop <= 40, `Sticky .mesh-lane must stay pinned near top after scrolling (laneTop=${se.laneTop})`)
+    assert.ok(se.radarViewportY !== null && se.radarViewportY >= 120 && se.radarViewportY <= 960, `Sticky radar must stay centered in viewport (radarViewportY=${se.radarViewportY})`)
+    assert.ok(se.conduitCount > 0, 'Scrolled sticky 1.3x SCROLL 1:1 must retain active conduits')
+    await cdp('Runtime.evaluate', { returnByValue: true, expression: `window.scrollTo(0, 0); if (!document.body.classList.contains('density-compact')) document.getElementById('densityToggleBtn').click();` })
+
+    // 7. Verify .tac-right alignment at 960px (single row) and 760px (clean wrap, no overflow)
     await cdp('Runtime.evaluate', { returnByValue: true, expression: `window.applyUserZoom(1, false)` })
     await cdp('Emulation.setDeviceMetricsOverride', { width: 960, height: 800, deviceScaleFactor: 1, mobile: false })
     await new Promise((r) => setTimeout(r, 80))
