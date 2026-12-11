@@ -12914,6 +12914,323 @@ test('v0.9.0 unit & backend: collectHqSnapshot correlates worker, bot, branch & 
   assert.equal(shellIdleBlk?.matchedItemNumber, null)
 })
 
+test('v0.9.0 R1 unit regressions: P1-1 HostRexTelemetry cache isolation, P1-2 sibling CWD block guard & bound-worker matchWorkerToRexBlock, P1-3 cross-host/cross-worker needsYou scoping', async () => {
+  const now = Date.now()
+  let pollSeq = 1
+
+  // P1-2 direct invariant: a worker already bound to a rexBlockId must never match a sibling block by cwd
+  assert.equal(
+    main.matchWorkerToRexBlock(
+      { id: 'wk-bound', workspacePath: '/Users/dev/ws/shared-repo', rexBlockId: 'blk-bound-1' },
+      [{ blockId: 'blk-sibling-shell', sessionId: 'sess-1', label: 'zsh', cwd: '/Users/dev/ws/shared-repo' }]
+    ),
+    null,
+    'Bound worker must not fall back to matching a sibling block sharing cwd'
+  )
+
+  const cachedLocalRex = {
+    available: true,
+    version: '1.0.2',
+    sessionCount: 2,
+    blockCount: 4,
+    latencyMs: 6,
+    restoreTrustedCount: 4,
+    restoreTotalCount: 4,
+    restorePct: 100,
+    oscCounts: { working: 3, blocked: 1, done: 0, error: 0 },
+    hasGuiClient: true,
+    sessions: [{ sessionId: 'sess-loc-1', label: 'cmd' }, { sessionId: 'sess-loc-2', label: 'shell' }],
+    blocks: [
+      {
+        blockId: 'blk-bound',
+        sessionId: 'sess-loc-1',
+        sessionLabel: 'cmd',
+        label: 'ctx_orion_1',
+        cwd: '/Users/dev/ws/shared-repo',
+        oscState: 'working' as const,
+        oscApp: 'codex',
+        oscTitle: 'Orion Worker 1',
+        restoreTrusted: true,
+        tailLines: ['step 1']
+      },
+      {
+        blockId: 'blk-sibling-cwd',
+        sessionId: 'sess-loc-2',
+        sessionLabel: 'shell',
+        label: 'zsh-sibling',
+        cwd: '/Users/dev/ws/shared-repo',
+        oscState: 'working' as const,
+        oscApp: 'zsh',
+        oscTitle: 'Interactive shell',
+        restoreTrusted: true,
+        tailLines: ['git status']
+      },
+      {
+        blockId: 'blk-healthy-same-bot',
+        sessionId: 'sess-loc-1',
+        sessionLabel: 'cmd',
+        label: 'ctx_orion_2',
+        cwd: '/Users/dev/ws/orion-healthy',
+        oscState: 'working' as const,
+        oscApp: 'codex',
+        oscTitle: 'Orion Healthy Worker',
+        restoreTrusted: true,
+        tailLines: ['tests running']
+      },
+      {
+        blockId: 'shared-block-id',
+        sessionId: 'sess-loc-2',
+        sessionLabel: 'shell',
+        label: 'local-standalone',
+        cwd: '/tmp/local-standalone',
+        oscState: 'working' as const,
+        oscApp: 'make',
+        restoreTrusted: true,
+        tailLines: ['building...']
+      }
+    ],
+    records: []
+  }
+
+  const cachedRemoteRex = {
+    available: true,
+    version: '1.0.2',
+    sessionCount: 1,
+    blockCount: 2,
+    latencyMs: 14,
+    restoreTrustedCount: 2,
+    restoreTotalCount: 2,
+    restorePct: 100,
+    oscCounts: { working: 1, blocked: 1, done: 0, error: 0 },
+    hasGuiClient: true,
+    sessions: [{ sessionId: 'sess-rem-1', label: 'rem' }],
+    blocks: [
+      {
+        blockId: 'shared-block-id',
+        sessionId: 'sess-rem-1',
+        sessionLabel: 'rem',
+        label: 'rem-blocked',
+        cwd: '/Users/dev/ws/remote-blocked',
+        oscState: 'blocked' as const,
+        oscKind: 'permission' as const,
+        oscApp: 'codex',
+        oscTitle: 'Remote Gate',
+        oscMsg: 'Approve remote action?',
+        restoreTrusted: true,
+        tailLines: ['waiting']
+      },
+      {
+        blockId: 'blk-remote-orion',
+        sessionId: 'sess-rem-1',
+        sessionLabel: 'rem',
+        label: 'ctx_orion_rem',
+        cwd: '/Users/dev/ws/remote-orion',
+        oscState: 'working' as const,
+        oscApp: 'codex',
+        oscTitle: 'Remote Orion Worker',
+        restoreTrusted: true,
+        tailLines: ['working remotely']
+      }
+    ],
+    records: []
+  }
+
+  const mockCli: CliRunner = async (args) => {
+    const key = args.slice(0, 3).join(' ')
+    if (key === 'bot list --json') {
+      return {
+        bots: [
+          { id: 'bot-orion-uuid', name: 'Orion Copilot', agent: 'codex', chats: { count: 2 } },
+          { id: 'bot-beta-uuid', name: 'Beta Ops', agent: 'codex', chats: { count: 1 } }
+        ]
+      }
+    }
+    if (key === 'environment list --json') {
+      return { environments: [{ name: 'gpu-box', endpoints: [{ endpoint: 'ws://100.64.0.22:6768' }], state: 'connected' }] }
+    }
+    if (args[0] === 'worktree' && args[1] === 'ps' && args.includes('--environment')) {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'ws-rem-orion',
+            repo: 'cyber-hq-radar',
+            displayName: 'Remote Orion Worker',
+            branch: 'refs/heads/feat/rem-orion',
+            bot: 'Orion Copilot',
+            path: '/Users/dev/ws/remote-orion',
+            status: 'working',
+            lastActivityAt: now - 700
+          }
+        ]
+      }
+    }
+    if (key === 'worktree ps --since') {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'ws-orion-home',
+            bot: 'Orion Copilot',
+            botHome: true,
+            path: '/Users/dev/.orca/bots/orion-copilot',
+            status: 'idle',
+            lastActivityAt: now - 5_000
+          },
+          {
+            worktreeId: 'ws-beta-home',
+            bot: 'Beta Ops',
+            botHome: true,
+            path: '/Users/dev/.orca/bots/beta-ops',
+            status: 'idle',
+            lastActivityAt: now - 5_000
+          },
+          {
+            worktreeId: 'ws-wk-bound',
+            repo: 'cyber-hq-radar',
+            displayName: 'Orion Bound Worker',
+            branch: 'refs/heads/feat/bound-worker',
+            bot: pollSeq === 1 ? 'Orion Copilot' : 'Beta Ops',
+            path: '/Users/dev/ws/shared-repo',
+            status: 'working',
+            lastActivityAt: now - 1_000
+          },
+          {
+            worktreeId: 'ws-wk-healthy',
+            repo: 'cyber-hq-radar',
+            displayName: 'Orion Healthy Worker',
+            branch: 'refs/heads/feat/healthy-worker',
+            bot: 'Orion Copilot',
+            path: '/Users/dev/ws/orion-healthy',
+            status: 'working',
+            lastActivityAt: now - 900
+          },
+          {
+            worktreeId: 'ws-wk-perm',
+            repo: 'cyber-hq-radar',
+            displayName: 'Orion Unattached Perm Worker',
+            branch: 'refs/heads/feat/perm-worker',
+            bot: 'Orion Copilot',
+            path: '/Users/dev/ws/no-rex-block-here',
+            status: 'permission',
+            lastActivityAt: now - 500
+          }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list' && args.includes('--environment')) {
+      return {
+        workers: [
+          { dispatchId: 'ctx_orion_rem', workspace: 'ws-rem-orion', state: 'working', liveness: 'alive', agent: 'codex', terminal: 'term-rem-1' }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list') {
+      return {
+        workers: [
+          { dispatchId: 'ctx_orion_1', workspace: 'ws-wk-bound', state: 'working', liveness: 'alive', agent: 'codex', terminal: 'term-1' },
+          { dispatchId: 'ctx_orion_2', workspace: 'ws-wk-healthy', state: 'working', liveness: 'alive', agent: 'codex', terminal: 'term-2' },
+          { dispatchId: 'ctx_orion_perm', workspace: 'ws-wk-perm', state: 'permission', liveness: 'alive', agent: 'codex', terminal: 'term-3' }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'item' && args[2] === 'list') {
+      return {
+        items: [
+          {
+            uid: 'ny-orion-88',
+            number: 88,
+            owner: { botId: 'bot-orion-uuid', name: 'Orion Copilot' },
+            title: 'Unrelated local item',
+            status: 'needs_you',
+            snoozedUntil: null,
+            chat: { id: 'chat-orion', kind: 'chat', title: 'orion-cmd' },
+            updatedAt: now - 1_200
+          }
+        ]
+      }
+    }
+    return { workers: [], worktrees: [], items: [] }
+  }
+
+  const mockMetrics: MetricsRunner = async () => ({
+    cpuPct: 20, ramPct: 40, ramUsedGb: 12, ramTotalGb: 32, diskPct: 30, diskFreeGb: 200, load1: 0.7, cores: 8, osName: 'Linux', gpu: null
+  })
+  const orcaApi = {
+    host: {
+      call: async (method: string) => {
+        if (method === 'settings.get') return { settings: { rexIntegration: 'on' } }
+        if (method === 'workspace.list') {
+          return {
+            workspaces: [
+              { id: 'ws-wk-bound', kind: 'worktree', name: 'feat/bound-worker', branch: 'feat/bound-worker', path: '/Users/dev/ws/shared-repo', hostId: 'local', status: { state: 'active', terminalCount: 1, lastActivityAt: now - 1_000 } },
+              { id: 'ws-wk-healthy', kind: 'worktree', name: 'feat/healthy-worker', branch: 'feat/healthy-worker', path: '/Users/dev/ws/orion-healthy', hostId: 'local', status: { state: 'active', terminalCount: 1, lastActivityAt: now - 900 } },
+              { id: 'ws-wk-perm', kind: 'worktree', name: 'feat/perm-worker', branch: 'feat/perm-worker', path: '/Users/dev/ws/no-rex-block-here', hostId: 'local', status: { state: 'permission', terminalCount: 1, lastActivityAt: now - 500 } }
+            ]
+          }
+        }
+        return null
+      }
+    },
+    panels: { handle() {}, post() {} },
+    commands: { register() {} },
+    events: { on() {} },
+    log() {}
+  } as unknown as Parameters<typeof main.collectHqSnapshot>[0]
+
+  const rexOpts = {
+    rexProbeRunner: {
+      async discoverHosts() { return [] },
+      async probeHost({ hostId }: { hostId: string }) {
+        if (hostId === 'local') return cachedLocalRex
+        if (hostId === 'gpu-box') return cachedRemoteRex
+        return null
+      }
+    },
+    rsiEvalRunner: async () => null
+  }
+
+  // Poll 1
+  const snap1 = await main.collectHqSnapshot(
+    orcaApi, mockCli, mockMetrics, [], async () => null, undefined, noopHubRelay,
+    undefined, undefined, undefined, undefined, undefined, rexOpts
+  )
+  // Poll 2 mutates bot ownership of ws-wk-bound while reusing identical cachedLocalRex/cachedRemoteRex references
+  pollSeq = 2
+  const snap2 = await main.collectHqSnapshot(
+    orcaApi, mockCli, mockMetrics, [], async () => null, undefined, noopHubRelay,
+    undefined, undefined, undefined, undefined, undefined, rexOpts
+  )
+
+  // P1-1: Caller's cached HostRexTelemetry objects must NEVER be mutated; snap1 must stay isolated from snap2
+  assert.equal((cachedLocalRex.blocks[0] as { matchedBotName?: string }).matchedBotName, undefined, 'Caller cachedLocalRex block must remain unmutated')
+  assert.equal((cachedLocalRex.blocks[0] as { matchedWorkerId?: string }).matchedWorkerId, undefined, 'Caller cachedLocalRex block must remain unmutated')
+  const snap1Bound = snap1.hosts.find((h) => h.id === 'local')?.rex?.blocks?.find((b) => b.blockId === 'blk-bound')
+  const snap2Bound = snap2.hosts.find((h) => h.id === 'local')?.rex?.blocks?.find((b) => b.blockId === 'blk-bound')
+  assert.equal(snap1Bound?.matchedBotName, 'Orion Copilot', 'Poll 1 snapshot must preserve original attribution after Poll 2')
+  assert.equal(snap2Bound?.matchedBotName, 'Beta Ops', 'Poll 2 snapshot must reflect updated attribution independently')
+
+  // P1-2: Sibling block sharing cwd with blk-bound must keep null worker/bot/branch attribution
+  const snap1Blocks = snap1.hosts.find((h) => h.id === 'local')?.rex?.blocks || []
+  const siblingBlk = snap1Blocks.find((b) => b.blockId === 'blk-sibling-cwd')
+  assert.equal(siblingBlk?.matchedWorkerId, null, 'Sibling block sharing cwd must not steal bound worker ID')
+  assert.equal(siblingBlk?.matchedBotName, null, 'Sibling block sharing cwd must not steal bound bot name')
+  assert.equal(siblingBlk?.matchedBranch, null, 'Sibling block sharing cwd must not steal bound branch')
+
+  // P1-3: Cross-host identical blockId, cross-worker perm:*, and unrelated item #88 must NOT leak
+  const sharedLocalBlk = snap1Blocks.find((b) => b.blockId === 'shared-block-id')
+  assert.equal(sharedLocalBlk?.matchedNeedsYouId, null, 'Cross-host rex-osc:gpu-box:shared-block-id must not leak onto local shared-block-id')
+  assert.equal(sharedLocalBlk?.matchedItemNumber, null)
+
+  const healthySameBotBlk = snap1Blocks.find((b) => b.blockId === 'blk-healthy-same-bot')
+  assert.equal(healthySameBotBlk?.matchedWorkerId, 'ws-wk-healthy')
+  assert.equal(healthySameBotBlk?.matchedNeedsYouId, null, 'perm:local:ws-wk-perm and unrelated item #88 must not leak onto healthy working block')
+  assert.equal(healthySameBotBlk?.matchedItemNumber, null)
+
+  const remoteOrionBlk = snap1.hosts.find((h) => h.id === 'gpu-box')?.rex?.blocks?.find((b) => b.blockId === 'blk-remote-orion')
+  assert.equal(remoteOrionBlk?.matchedWorkerId, 'ctx_orion_rem')
+  assert.equal(remoteOrionBlk?.matchedNeedsYouId, null, 'Local perm:* and local item #88 must not leak across hosts onto gpu-box working block')
+  assert.equal(remoteOrionBlk?.matchedItemNumber, null)
+})
+
 test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrating->locked sync + canvas diff, Priority Decision Lock, [ORCA ↗] dispatch, attribution pills, REC 1080P & silent fallback', async () => {
   const fs = await import('node:fs/promises')
   const http = await import('node:http')
@@ -13124,7 +13441,10 @@ test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrati
         window.__consoleErrors = [];
         window.__openNeedsYouCalls = [];
         window.__openSessionCalls = [];
+        window.__inspectSessionCalls = [];
         window.__savedVideos = [];
+        window.__forceRefreshFail = false;
+        window.__forceOpenNeedsYouFail = false;
         window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
         const origErr = console.error;
         console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
@@ -13138,13 +13458,31 @@ test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrati
                 return await r.json();
               }
               if (name === 'hq.refresh') {
-                await new Promise((r) => setTimeout(r, 220));
+                await new Promise((r) => setTimeout(r, 180));
+                if (window.__forceRefreshFail) throw new Error('Simulated refresh failure');
                 const r = await fetch('/mock-snap');
                 return await r.json();
               }
               if (name === 'hq.openNeedsYou') {
                 window.__openNeedsYouCalls.push(payload);
+                if (window.__forceOpenNeedsYouFail) {
+                  return { opened: false, mode: 'inspector', detail: 'Opening Needs You inspector' };
+                }
                 return { opened: true, mode: 'focused', detail: 'Focused Orion Copilot' };
+              }
+              if (name === 'hq.inspectSession') {
+                window.__inspectSessionCalls.push(payload);
+                return {
+                  ok: true,
+                  kind: payload?.kind || 'worker',
+                  host: payload?.host || 'local',
+                  title: payload?.title || 'Inspector',
+                  rexBlockId: payload?.rexBlockId || null,
+                  rexSessionId: payload?.rexSessionId || null,
+                  terminalTail: ['[rex] trimmed tail'],
+                  botChats: [],
+                  cliHint: null
+                };
               }
               if (name === 'hq.openSession') {
                 window.__openSessionCalls.push(payload);
@@ -13345,22 +13683,38 @@ test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrati
     assert.equal(check1280.clamped, 0)
     assert.ok(check1280.conduitCount >= 4)
 
-    // 3. REC 1080P Export Parity in REX WAR ROOM
+    // 3. REC 1080P Export Parity in REX WAR ROOM (P1-4: War Room Octahedron + Blueprint without circular MATRIX SYNC / sweep radar)
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
     await new Promise((r) => setTimeout(r, 120))
     const recRes = ((await cdp('Runtime.evaluate', {
       awaitPromise: true,
       returnByValue: true,
       expression: `(async () => {
-        document.getElementById('recBtn')?.click();
-        for (let i = 0; i < 120; i++) {
-          if (window.__savedVideos.length > 0 && !document.getElementById('recBtn')?.classList.contains('recording')) break;
-          await new Promise((r) => setTimeout(r, 150));
+        const meshCanvas = document.getElementById('meshCanvas');
+        const origFillText = CanvasRenderingContext2D.prototype.fillText;
+        const cinemaTextCalls = [];
+        CanvasRenderingContext2D.prototype.fillText = function(txt, ...rest) {
+          if (this.canvas !== meshCanvas) cinemaTextCalls.push({ text: String(txt), font: this.font || '' });
+          return origFillText.call(this, txt, ...rest);
+        };
+        try {
+          document.getElementById('recBtn')?.click();
+          for (let i = 0; i < 120; i++) {
+            if (window.__savedVideos.length > 0 && !document.getElementById('recBtn')?.classList.contains('recording')) break;
+            await new Promise((r) => setTimeout(r, 150));
+          }
+        } finally {
+          CanvasRenderingContext2D.prototype.fillText = origFillText;
         }
         return {
           savedCount: window.__savedVideos.length,
           savedLen: window.__savedVideos[0]?.len || 0,
-          stillRecording: document.getElementById('recBtn')?.classList.contains('recording') || false
+          stillRecording: document.getElementById('recBtn')?.classList.contains('recording') || false,
+          hasRexMeshLabel: cinemaTextCalls.some((e) => e.text === 'REX MESH'),
+          hasTailscaleMeshLabel: cinemaTextCalls.some((e) => e.text === 'TAILSCALE MESH'),
+          hasMatrixSyncText: cinemaTextCalls.some((e) => /^(MATRIX SYNC|NEURAL CORRIDOR) \\/\\//.test(e.text)),
+          hasCompassLetters: cinemaTextCalls.some((e) => (e.text === 'N' || e.text === 'S' || e.text === 'W' || e.text === 'E') && e.font.includes('10.5px')),
+          hasCommanderCoreText: cinemaTextCalls.some((e) => /^(DECISION LOCK|COMMAND LOCKED|COMMAND CORE) \\/\\//.test(e.text))
         };
       })()`
     })).result as { value: any }).value
@@ -13368,22 +13722,105 @@ test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrati
     assert.equal(recRes.savedCount, 1, 'REC 1080P in REX WAR ROOM must export video cleanly')
     assert.ok(recRes.savedLen > 100)
     assert.equal(recRes.stillRecording, false)
+    assert.equal(recRes.hasRexMeshLabel, true, 'War Room REC 1080P must render REX MESH transponder')
+    assert.equal(recRes.hasTailscaleMeshLabel, false, 'War Room REC 1080P must not draw Command OS TAILSCALE MESH pill')
+    assert.equal(recRes.hasMatrixSyncText, false, 'War Room REC 1080P must not draw circular radar MATRIX SYNC readout')
+    assert.equal(recRes.hasCompassLetters, false, 'War Room REC 1080P must not draw N/E/S/W radar compass labels')
+    assert.equal(recRes.hasCommanderCoreText, true, 'War Room REC 1080P must draw Commander Octahedron Core telemetry readout')
 
-    // 4. Hard Silent Fallback when rexAvailable: false / mode: 'off'
+    // 3.5 P2-3: [ORCA ↗] jumpToNeedsYou fallback passes rexBlockId, rexSessionId & dispatchId to openSessionInspector
+    const nyFallbackRes = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        window.__forceOpenNeedsYouFail = true;
+        window.__inspectSessionCalls.length = 0;
+        document.querySelector('.wr-block-card[data-wr-block="blk-orion"] [data-wr-action="open-orca"]')?.click();
+        await new Promise((r) => setTimeout(r, 80));
+        window.__forceOpenNeedsYouFail = false;
+        document.getElementById('siCloseBtn')?.click();
+        return window.__inspectSessionCalls;
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(nyFallbackRes.length, 1, 'Failed hq.openNeedsYou must fall back to hq.inspectSession')
+    assert.equal(nyFallbackRes[0].rexBlockId, 'blk-orion')
+    assert.equal(nyFallbackRes[0].rexSessionId, 'sess-loc-1')
+    assert.equal(nyFallbackRes[0].dispatchId, 'ctx-orion')
+
+    // 3.6 P2-1: prefers-reduced-motion: reduce failed hq.refresh must redraw locked canvas pixels
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await new Promise((r) => setTimeout(r, 80))
+    const redMotionRes = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const c = document.getElementById('meshCanvas');
+        const beforeUrl = c ? c.toDataURL() : '';
+        const origFillText = CanvasRenderingContext2D.prototype.fillText;
+        const postFailTexts = [];
+        let capturePostFail = false;
+        CanvasRenderingContext2D.prototype.fillText = function(txt, ...rest) {
+          if (capturePostFail && this.canvas === c) postFailTexts.push(String(txt));
+          return origFillText.call(this, txt, ...rest);
+        };
+        try {
+          window.__forceRefreshFail = true;
+          document.getElementById('scanBtn')?.click();
+          await new Promise((r) => setTimeout(r, 60));
+          const duringState = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().wrSyncState : null;
+          const duringUrl = c ? c.toDataURL() : '';
+          capturePostFail = true;
+          await new Promise((r) => setTimeout(r, 240));
+          window.__forceRefreshFail = false;
+          const afterState = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().wrSyncState : null;
+          const afterUrl = c ? c.toDataURL() : '';
+          return { beforeUrl, duringState, duringUrl, afterState, afterUrl, postFailTexts };
+        } finally {
+          CanvasRenderingContext2D.prototype.fillText = origFillText;
+        }
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(redMotionRes.duringState, 'calibrating')
+    assert.notEqual(redMotionRes.duringUrl, redMotionRes.beforeUrl, 'Reduced motion scan must draw calibration sweep while in flight')
+    assert.equal(redMotionRes.afterState, 'locked')
+    assert.notEqual(redMotionRes.afterUrl, redMotionRes.duringUrl, 'Reduced motion failed refresh must redraw canvas out of calibration sweep')
+    assert.ok(
+      redMotionRes.postFailTexts.some((t: string) => /^(DECISION LOCK|COMMAND LOCKED|COMMAND CORE) \/\/ /.test(t)),
+      'Reduced motion failed refresh must redraw steady-state locked Commander Core readout'
+    )
+    assert.equal(
+      redMotionRes.postFailTexts.some((t: string) => /^PHASE \/\/ /.test(t)),
+      false,
+      'Reduced motion failed refresh must not redraw PHASE calibrating text'
+    )
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+
+    // 4. Hard Silent Fallback & P2-2 mid-calibration transition when rexAvailable: false / mode: 'off'
     snapMode = 'off'
     const fallbackRes = ((await cdp('Runtime.evaluate', {
       awaitPromise: true,
       returnByValue: true,
       expression: `(async () => {
+        // Enter calibration via [W] -> command-os -> [W] -> war-room (1100ms calibrating), then immediately push off snapshot
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 25));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 25));
+        const midCalibState = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().wrSyncState : null;
         const r = await fetch('/mock-snap');
         const nextSnap = await r.json();
         window.__hqListeners['hq.snapshot'](nextSnap);
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => setTimeout(r, 30));
+        const immediateOffSync = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().wrSyncState : null;
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
         await new Promise((r) => setTimeout(r, 60));
         const vmSwitch = document.getElementById('viewModeSwitch');
         const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
         return {
+          midCalibState,
+          immediateOffSync,
           warActive: document.body.classList.contains('war-room-active'),
           vmDisplay: getComputedStyle(vmSwitch).display,
           vmOffsetW: vmSwitch.offsetWidth,
@@ -13394,6 +13831,8 @@ test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrati
       })()`
     })).result as { value: any }).value
 
+    assert.equal(fallbackRes.midCalibState, 'calibrating')
+    assert.equal(fallbackRes.immediateOffSync, 'locked', 'Mid-calibration transition to rexAvailable:false must immediately clear wrSyncState to locked')
     assert.equal(fallbackRes.warActive, false)
     assert.equal(fallbackRes.vmDisplay, 'none')
     assert.equal(fallbackRes.vmOffsetW, 0)
