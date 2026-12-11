@@ -11324,3 +11324,398 @@ test('v0.7.0 Chrome 146 CDP dual-state E2E: State 1 (5-host Rex active, OSC 7501
     await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+test('v0.7.0 R1: SSH injection & host validation, GUI app client filter, block-only openSession, single captureBlock attempt & Alert Desk parity', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  // 1. SSH target anti-injection + `--` separator + `runRexCliText` rejection
+  assert.equal(main.isValidSshTarget('dev@100.64.0.10'), true)
+  assert.equal(main.isValidSshTarget('gpu-box'), true)
+  assert.equal(main.isValidSshTarget('-Jevil.host'), false)
+  assert.equal(main.isValidSshTarget('-F.sshconfig'), false)
+  assert.equal(main.isValidSshTarget('-D1080'), false)
+  assert.equal(main.isValidSshTarget('host;id'), false)
+  assert.equal(main.isValidSshTarget(''), false)
+
+  assert.equal(main.buildRexSshExecArgs('-Jevil.host', ['whoami', '--json']), null)
+  const validSsh = main.buildRexSshExecArgs('dev@100.64.0.10', ['whoami', '--json'])
+  assert.ok(validSsh)
+  const ddIdx = validSsh!.args.indexOf('--')
+  assert.ok(ddIdx >= 0, 'SSH args must include -- before target')
+  assert.equal(validSsh!.args[ddIdx + 1], 'dev@100.64.0.10')
+
+  const rejectedSshOut = await main.runRexCliText(['whoami', '--json'], {
+    isLocal: false,
+    sshTarget: '-Jevil.host'
+  })
+  assert.equal(rejectedSshOut, null)
+
+  // 2. isRexGuiClient: only kind === 'app' && connection_state !== 'lost'
+  assert.equal(main.isRexGuiClient({ info: { kind: 'agent' }, connection_state: 'connected' }), false)
+  assert.equal(main.isRexGuiClient({ info: { kind: 'cli' }, connection_state: 'connected' }), false)
+  assert.equal(main.isRexGuiClient({ info: { kind: 'other' }, connection_state: 'connected' }), false)
+  assert.equal(main.isRexGuiClient({ info: { kind: 'app' }, connection_state: 'lost' }), false)
+  assert.equal(main.isRexGuiClient({ info: { kind: 'app' } }), true)
+  assert.equal(main.isRexGuiClient({ info: { kind: 'app' }, connection_state: 'connected' }), true)
+
+  // 3. Synthetic REX_BIN verifies probeHost GUI client filter + block-only openSession focus
+  const tmpBinDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-rex-r1-'))
+  const fakeRexPath = path.join(tmpBinDir, 'rex')
+  const rexCallsLog = path.join(tmpBinDir, 'calls.log')
+  const prevRexBin = process.env.REX_BIN
+  try {
+    await fs.writeFile(
+      fakeRexPath,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(rexCallsLog)}, JSON.stringify(args) + '\\n');
+const joined = args.join(' ');
+if (joined.includes('whoami --json')) {
+  console.log(JSON.stringify({ rex_version: '1.0.1', session_count: 0 }));
+} else if (joined.includes('ls --json') && !joined.includes('client')) {
+  console.log(JSON.stringify({ sessions: [] }));
+} else if (joined.includes('client ls --json')) {
+  const mode = process.env.FAKE_CLIENT_MODE || 'agent-only';
+  if (mode === 'agent-only') {
+    console.log(JSON.stringify({ clients: [{ client_id: 'client:ag1', info: { kind: 'agent' }, connection_state: 'connected' }, { client_id: 'client:cli1', info: { kind: 'cli' }, connection_state: 'connected' }] }));
+  } else {
+    console.log(JSON.stringify({ clients: [{ client_id: 'client:ag1', info: { kind: 'agent' }, connection_state: 'connected' }, { client_id: 'client:app1', info: { kind: 'app' } }] }));
+  }
+} else if (joined.includes('focus block:b9')) {
+  console.log('ok');
+} else {
+  console.log('{}');
+}
+`,
+      { mode: 0o755 }
+    )
+    process.env.REX_BIN = fakeRexPath
+
+    process.env.FAKE_CLIENT_MODE = 'agent-only'
+    const probeAgentOnly = await main.defaultRexProbeRunner.probeHost({ hostId: 'local', isLocal: true })
+    assert.equal(probeAgentOnly?.hasGuiClient, false, 'kind=agent must not be counted as GUI client')
+
+    process.env.FAKE_CLIENT_MODE = 'with-app'
+    const probeWithApp = await main.defaultRexProbeRunner.probeHost({ hostId: 'local', isLocal: true })
+    assert.equal(probeWithApp?.hasGuiClient, true, 'kind=app with omitted connection_state must count as GUI client')
+
+    await fs.writeFile(rexCallsLog, '', 'utf8')
+    const blockOnlyOpen = await main.defaultRexProbeRunner.openSession!({
+      hostId: 'local',
+      isLocal: true,
+      blockId: 'block:b9'
+    })
+    assert.equal(blockOnlyOpen.opened, true)
+    assert.equal(blockOnlyOpen.mode, 'client_action')
+    const loggedCalls = (await fs.readFile(rexCallsLog, 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as string[])
+    const focusCall = loggedCalls.find((c) => c.includes('focus') && c.includes('block:b9'))
+    assert.ok(focusCall, 'Block-only openSession must invoke rex focus <blockId>')
+    assert.ok(focusCall!.includes('-C') && focusCall!.includes('client:app1'), 'Must target kind=app client, never kind=agent')
+  } finally {
+    if (prevRexBin === undefined) delete process.env.REX_BIN
+    else process.env.REX_BIN = prevRexBin
+    delete process.env.FAKE_CLIENT_MODE
+    await fs.rm(tmpBinDir, { recursive: true, force: true }).catch(() => {})
+  }
+
+  // 4. Worker + Wallboard HTTP: -Jevil.host rejected with 400 (zero captureBlock/openSession calls) AND single captureBlock attempt
+  let captureCalls = 0
+  let openCalls = 0
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: { rexIntegration: 'on' } },
+      'workspace.list': { workspaces: [] }
+    }
+  })
+  const mockCli: CliRunner = async (args) => {
+    const k = args.slice(0, 3).join(' ')
+    if (k === 'bot list --json') return { bots: [{ id: 'b1', name: 'Orion Copilot', agent: 'codex' }] }
+    if (k === 'environment list --json') return { environments: [] }
+    if (k === 'worktree ps --since') {
+      return {
+        worktrees: [{ worktreeId: 'ws-1', repo: 'app', path: '/Users/dev/ws/r1', branch: 'main', status: 'active', agents: [{ state: 'working', agent: 'codex' }], lastActivityAt: Date.now() }]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list') {
+      return { workers: [{ dispatchId: 'ctx_r1', state: 'working', liveness: 'live', agent: 'codex', terminal: 'term_r1', workspace: 'ws-1' }] }
+    }
+    if (args[0] === 'terminal' && args[1] === 'read') {
+      return { terminal: { status: 'active', tail: [] } }
+    }
+    return null
+  }
+  const mockMetrics: MetricsRunner = async () => ({
+    cpuPct: 10, ramPct: 30, ramUsedGb: 8, ramTotalGb: 32, diskPct: 40, diskFreeGb: 100, load1: 0.5, cores: 8, osName: 'Linux', gpu: null
+  })
+  const mod = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, mockMetrics, undefined, async () => true, async () => null, noopHubRelay, undefined, {
+        rexProbeRunner: {
+          async discoverHosts() { return [] },
+          async probeHost({ hostId }) {
+            if (hostId !== 'local') return null
+            return {
+              available: true,
+              version: '1.0.1',
+              sessionCount: 1,
+              blockCount: 1,
+              latencyMs: 5,
+              restoreTrustedCount: 1,
+              restoreTotalCount: 1,
+              restorePct: 100,
+              oscCounts: { working: 1, blocked: 0, done: 0, error: 0 },
+              hasGuiClient: true,
+              blocks: [{ blockId: 'block:r1', sessionId: 'session:r1', label: 'ctx_r1', cwd: '/Users/dev/ws/r1', oscState: 'working' }],
+              records: []
+            }
+          },
+          async captureBlock() {
+            captureCalls += 1
+            return null
+          },
+          async openSession() {
+            openCalls += 1
+            return { opened: true, mode: 'client_action', detail: 'ok' }
+          }
+        },
+        rsiEvalRunner: async () => null
+      }),
+    deactivate: main.deactivate
+  }
+
+  const worker = await mountWorker(mod, { host })
+  try {
+    await worker.request('hq.getSnapshot')
+
+    // Single captureBlock attempt when both captureBlock and terminal read return empty
+    captureCalls = 0
+    const emptyInsp = await worker.request('hq.inspectSession', {
+      kind: 'worker',
+      host: 'local',
+      dispatchId: 'ctx_r1',
+      terminalId: 'term_r1',
+      workspacePath: '/Users/dev/ws/r1',
+      rexBlockId: 'block:r1'
+    })
+    assert.equal(captureCalls, 1, 'captureBlock must be attempted at most once per inspect request')
+    assert.equal(emptyInsp.terminalTail.length, 0)
+
+    // Invalid leading-dash host rejected cleanly over IPC & HTTP 400
+    captureCalls = 0
+    openCalls = 0
+    const badIpcOpen = await worker.request('hq.openRexSession', { host: '-Jevil.host', sessionId: 'session:s1', blockId: 'block:b1' })
+    assert.equal(badIpcOpen.opened, false)
+    assert.equal(badIpcOpen.mode, 'none')
+    assert.equal(openCalls, 0)
+
+    const badIpcInsp = await worker.request('hq.inspectSession', { kind: 'worker', host: '-Jevil.host', rexBlockId: 'block:b1' })
+    assert.equal(badIpcInsp.ok, false)
+    assert.equal(captureCalls, 0)
+
+    const wall = await worker.request('hq.openFullscreenWall')
+    const wallToken = new URL(wall.url!).searchParams.get('token') || ''
+    const wallPort = new URL(wall.url!).port
+
+    const httpOpenRes = await fetch(`http://127.0.0.1:${wallPort}/api/open-rex-session?token=${encodeURIComponent(wallToken)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host: '-Jevil.host', sessionId: 'session:s1', blockId: 'block:b1' })
+    })
+    assert.equal(httpOpenRes.status, 400)
+    assert.equal(openCalls, 0)
+
+    const httpInspRes = await fetch(`http://127.0.0.1:${wallPort}/api/inspect-session?token=${encodeURIComponent(wallToken)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'worker', host: '-Jevil.host', rexBlockId: 'block:b1' })
+    })
+    assert.equal(httpInspRes.status, 400)
+    assert.equal(captureCalls, 0)
+  } finally {
+    await worker.deactivate()
+  }
+
+  // 5. Chrome 146 CDP Nit verification: tabAlertsCnt parity (duplicate records + block-only error) & inspect-worker Rex forwarding
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.7.0 R1 CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const r1Snap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'DEV-HOST',
+    summary: { totalBots: 1, workingBots: 0, onlineHosts: 1, activeWorkers: 0, recentWorkers: 1, needsYouCount: 0 },
+    hosts: [
+      {
+        id: 'local', label: 'DEV-HOST', role: 'CONTROL PLANE', specs: '10C · 32GB · Linux',
+        endpoint: 'local', online: true, offlineSince: null, isControlPlane: true, activeWorkers: 0, totalWorkspaces: 1,
+        metrics: { cpuPct: 20, ramPct: 40, ramUsedGb: 12, ramTotalGb: 32, diskPct: 45, diskFreeGb: 200, load1: 0.9, cores: 10, osName: 'Linux', gpu: null },
+        rex: {
+          available: true,
+          version: '1.0.1',
+          sessionCount: 2,
+          blockCount: 2,
+          latencyMs: 4,
+          restoreTrustedCount: 2,
+          restoreTotalCount: 2,
+          restorePct: 100,
+          oscCounts: { working: 0, blocked: 0, done: 0, error: 2 },
+          hasGuiClient: true,
+          blocks: [
+            { blockId: 'block:err-rec', sessionId: 'session:err-1', sessionLabel: 's1', label: 'b1', cwd: '/Users/dev/ws/e1', oscState: 'error', oscTitle: 'Rec Error', oscMsg: 'Failed step' },
+            { blockId: 'block:err-blk', sessionId: 'session:err-2', sessionLabel: 's2', label: 'b2', cwd: '/Users/dev/ws/e2', oscState: 'error', oscTitle: 'Block-Only Error', oscMsg: 'Crash in block' }
+          ],
+          records: [
+            { blockId: 'block:err-rec', sessionId: 'session:err-1', sessionLabel: 's1', state: 'error', title: 'Rec Error', msg: 'Failed step 1' },
+            { blockId: 'block:err-rec', sessionId: 'session:err-1', sessionLabel: 's1', state: 'error', title: 'Rec Error', msg: 'Failed step 2 (same block)' }
+          ]
+        }
+      }
+    ],
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'codex', state: 'idle', chatsCount: 1, workspaceId: 'ws-b1', workspacePath: '/bots/orion',
+        activeDispatchCount: 0, activeSessionTitle: null, activeToolName: null, lastActivityAt: now - 5000, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [
+      {
+        id: 'w-failed-rex', title: 'failed-rex-worker', branch: 'feat/err', bot: 'Orion Copilot', host: 'local',
+        agent: 'codex', state: 'failed', sessionTitle: 'Failed build job', activeToolName: null,
+        workspaceId: 'ws-e1', workspacePath: '/Users/dev/ws/e1', lastActivityAt: now - 1000, stalled: false,
+        rexBlockId: 'block:err-rec', rexSessionId: 'session:err-1', rexOscState: 'error'
+      }
+    ],
+    needsYou: [],
+    events: [{ ts: now - 500, kind: 'system', message: 'CYBER HQ RADAR ONLINE' }],
+    opsFeed: [],
+    layout: { version: 1, sfxEnabled: false, squads: [], items: [{ kind: 'bot', botKey: 'Orion Copilot' }] },
+    rex: {
+      mode: 'on',
+      rexAvailable: true,
+      enabledHosts: 1,
+      totalHosts: 1,
+      totalSessions: 2,
+      totalBlocks: 2,
+      avgLatencyMs: 4,
+      maxLatencyMs: 4,
+      restoreTrustedCount: 2,
+      restoreTotalCount: 2,
+      restorePct: 100,
+      oscCounts: { working: 0, blocked: 0, done: 0, error: 2 },
+      tokenSavingsPct: 75,
+      capturedTrimBytes: 400,
+      estimatedRawBytes: 1600,
+      waitAvoidedTurns: 4,
+      capturesCount: 1,
+      failOnlyCapturesCount: 1,
+      hosts: [{ hostId: 'local', label: 'DEV-HOST', available: true, version: '1.0.1', sessionCount: 2, blockCount: 2, latencyMs: 4, restorePct: 100, oscBlocked: 0, oscWorking: 0, oscError: 2 }],
+      rsiEval: null
+    }
+  }
+
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(r1Snap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v070-r1-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__inspectPayloads = [];
+        window.orca = {
+          plugin: {
+            on() {},
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              if (name === 'hq.inspectSession') {
+                window.__inspectPayloads.push(payload);
+                return { ok: true, kind: 'worker', host: 'local', title: 'failed-rex-worker', state: 'failed', reason: 'archived_worktree', reasonText: 'Failed', terminalTail: [], botChats: [] };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 1) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 150))
+
+    const r1Cdp = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        document.querySelector('[data-cmd-tab="alerts"]').click();
+        await new Promise((r) => setTimeout(r, 60));
+        const tabCnt = Number(document.getElementById('tabAlertsCnt')?.textContent?.trim() || -1);
+        const renderedCards = document.querySelectorAll('#alertDeskView .alert-card').length;
+        document.querySelector('#alertDeskView [data-ad-action="inspect-worker"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+        return {
+          tabCnt,
+          renderedCards,
+          inspectPayload: window.__inspectPayloads[0] || null
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(r1Cdp.tabCnt, r1Cdp.renderedCards, 'tabAlertsCnt must match rendered Alert Desk card count exactly')
+    assert.equal(r1Cdp.renderedCards, 3, 'Expected 2 deduplicated Rex error cards + 1 failed worker card = 3')
+    assert.equal(r1Cdp.inspectPayload?.rexBlockId, 'block:err-rec', 'inspect-worker must forward rexBlockId')
+    assert.equal(r1Cdp.inspectPayload?.rexSessionId, 'session:err-1', 'inspect-worker must forward rexSessionId')
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})

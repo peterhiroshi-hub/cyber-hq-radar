@@ -391,8 +391,13 @@ export async function runOrcaCliJson(args: string[]): Promise<unknown | null> {
   }
 }
 
+export function isValidSshTarget(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  return raw.length > 0 && !/^-/.test(raw) && /^[a-zA-Z0-9][a-zA-Z0-9._@-]*$/.test(raw)
+}
+
 export async function runRelayedOrcaCliJson(hubSshTarget: string, args: string[]): Promise<unknown | null> {
-  if (!hubSshTarget || !/^[a-zA-Z0-9._@-]+$/.test(hubSshTarget)) return null
+  if (!isValidSshTarget(hubSshTarget)) return null
   if (!args.every((a) => /^[a-zA-Z0-9._:/@-]+$/.test(a))) return null
   const quotedArgs = args.map((a) => `'${a}'`).join(' ')
   const cmd = `PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; ORCA=$(command -v orca 2>/dev/null || echo /Applications/Orca.app/Contents/Resources/bin/orca); "$ORCA" ${quotedArgs}`
@@ -405,6 +410,7 @@ export async function runRelayedOrcaCliJson(hubSshTarget: string, args: string[]
         '-o', 'ControlMaster=auto',
         '-o', 'ControlPersist=120',
         '-o', 'ControlPath=/tmp/orca-hq-ssh-%C',
+        '--',
         hubSshTarget,
         cmd
       ],
@@ -602,8 +608,8 @@ export async function collectRemoteHostMetrics(
   sshTarget: string,
   viaHubSsh?: string | null
 ): Promise<HostMetrics | null> {
-  if (!sshTarget || !/^[a-zA-Z0-9._@-]+$/.test(sshTarget)) return null
-  if (viaHubSsh && !/^[a-zA-Z0-9._@-]+$/.test(viaHubSsh)) return null
+  if (!isValidSshTarget(sshTarget)) return null
+  if (viaHubSsh && !isValidSshTarget(viaHubSsh)) return null
   const remoteScript = [
     'OS=$(uname -s); echo "OS:$OS";',
     'if [ "$OS" = "Darwin" ]; then',
@@ -632,10 +638,10 @@ export async function collectRemoteHostMetrics(
     '-o', 'ControlPath=/tmp/orca-hq-ssh-%C'
   ]
   const b64Script = Buffer.from(remoteScript, 'utf8').toString('base64')
-  const relayedCmd = `ssh -o BatchMode=yes -o ConnectTimeout=2 ${sshTarget} 'printf %s ${b64Script} | (base64 -d 2>/dev/null || base64 -D) | sh'`
+  const relayedCmd = `ssh -o BatchMode=yes -o ConnectTimeout=2 -- ${sshTarget} 'printf %s ${b64Script} | (base64 -d 2>/dev/null || base64 -D) | sh'`
   const execArgs = viaHubSsh
-    ? [...sshBase, viaHubSsh, relayedCmd]
-    : [...sshBase, sshTarget, remoteScript]
+    ? [...sshBase, '--', viaHubSsh, relayedCmd]
+    : [...sshBase, '--', sshTarget, remoteScript]
 
   try {
     const { stdout } = await execFileAsync('ssh', execArgs, { timeout: viaHubSsh ? 6000 : 4500 })
@@ -2386,9 +2392,16 @@ export function computeRexFleetOverview(params: {
 
 let cachedRexBin: string | null | undefined
 async function resolveRexBin(): Promise<string | null> {
+  if (process.env.REX_BIN) {
+    try {
+      await fs.access(process.env.REX_BIN, fs.constants.X_OK)
+      return process.env.REX_BIN
+    } catch {
+      return null
+    }
+  }
   if (cachedRexBin !== undefined) return cachedRexBin
   const candidates: string[] = []
-  if (process.env.REX_BIN) candidates.push(process.env.REX_BIN)
   const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean)
   for (const dir of pathDirs) candidates.push(path.join(dir, 'rex'))
   candidates.push(
@@ -2408,7 +2421,34 @@ async function resolveRexBin(): Promise<string | null> {
   return null
 }
 
-async function runRexCliText(
+export function isRexGuiClient(
+  client: { client_id?: unknown; info?: { kind?: unknown } | null; connection_state?: unknown } | null | undefined
+): boolean {
+  return Boolean(client && client.info?.kind === 'app' && client.connection_state !== 'lost')
+}
+
+export function buildRexSshExecArgs(sshTarget: unknown, args: readonly string[]): { file: 'ssh'; args: string[] } | null {
+  if (!isValidSshTarget(sshTarget)) return null
+  const safeArgs = ['--autostart=false', '--timeout', '2s', ...args]
+  if (!safeArgs.every((a) => /^[a-zA-Z0-9:._=/{}-]+$/.test(a))) return null
+  const quoted = safeArgs.map((a) => `'${a}'`).join(' ')
+  const cmd = `PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; REX=$(command -v rex 2>/dev/null); [ -n "$REX" ] && "$REX" ${quoted}`
+  return {
+    file: 'ssh',
+    args: [
+      '-o', 'BatchMode=yes',
+      '-o', 'ConnectTimeout=2',
+      '-o', 'ControlMaster=auto',
+      '-o', 'ControlPersist=120',
+      '-o', 'ControlPath=/tmp/orca-hq-ssh-%C',
+      '--',
+      sshTarget,
+      cmd
+    ]
+  }
+}
+
+export async function runRexCliText(
   args: string[],
   opts: { rexHostLabel?: string | null; sshTarget?: string | null; isLocal: boolean; timeoutMs?: number }
 ): Promise<string | null> {
@@ -2432,24 +2472,13 @@ async function runRexCliText(
       return null
     }
   }
-  if (opts.sshTarget && /^[a-zA-Z0-9._@-]+$/.test(opts.sshTarget)) {
-    const safeArgs = ['--autostart=false', '--timeout', '2s', ...args]
-    if (!safeArgs.every((a) => /^[a-zA-Z0-9:._=/{}-]+$/.test(a))) return null
-    const quoted = safeArgs.map((a) => `'${a}'`).join(' ')
-    const cmd = `PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; REX=$(command -v rex 2>/dev/null); [ -n "$REX" ] && "$REX" ${quoted}`
+  const sshSpec = buildRexSshExecArgs(opts.sshTarget, args)
+  if (sshSpec) {
     try {
       const { stdout } = await execFileAsync(
-        'ssh',
-        [
-          '-o', 'BatchMode=yes',
-          '-o', 'ConnectTimeout=2',
-          '-o', 'ControlMaster=auto',
-          '-o', 'ControlPersist=120',
-          '-o', 'ControlPath=/tmp/orca-hq-ssh-%C',
-          opts.sshTarget,
-          cmd
-        ],
-        { timeout: timeout + 800, maxBuffer: 2 * 1024 * 1024 }
+        sshSpec.file,
+        sshSpec.args,
+        { timeout: Math.min(3000, timeout + 400), maxBuffer: 2 * 1024 * 1024 }
       )
       return stdout
     } catch {
@@ -2534,9 +2563,7 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
     const clientsArr = Array.isArray((clientsRaw as { clients?: unknown })?.clients)
       ? ((clientsRaw as { clients: Array<{ info?: { kind?: string }; connection_state?: string }> }).clients)
       : []
-    const hasGuiClient = clientsArr.some(
-      (c) => Boolean(c?.info?.kind && c.info.kind !== 'cli' && c.connection_state === 'connected')
-    )
+    const hasGuiClient = clientsArr.some((c) => isRexGuiClient(c))
 
     const boundedSessions = sessionsList.slice(0, 8).filter((s) => isValidRexId(s?.session_id))
     const sessionViews = await mapConcurrentBounded(boundedSessions, 4, async (sess) => {
@@ -2697,22 +2724,36 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
     const clients = Array.isArray((clientsRaw as { clients?: unknown })?.clients)
       ? ((clientsRaw as { clients: Array<{ client_id?: string; info?: { kind?: string }; connection_state?: string }> }).clients)
       : []
-    const guiClient = clients.find(
-      (c) => Boolean(c?.info?.kind && c.info.kind !== 'cli' && c.connection_state === 'connected' && isValidRexId(c.client_id))
-    )
-    if (guiClient && guiClient.client_id && sessionId) {
-      const selOut = await runRexCliText(
-        ['-C', guiClient.client_id.trim(), 'do', 'session.select', `session_id=${sessionId.trim()}`],
-        cliOpts
-      )
+    const guiClient = clients.find((c) => isRexGuiClient(c) && isValidRexId(c.client_id))
+    if (guiClient && guiClient.client_id && (sessionId || blockId)) {
+      const cid = guiClient.client_id.trim()
+      let acted = false
+      let detail = ''
+      if (sessionId) {
+        const selOut = await runRexCliText(
+          ['-C', cid, 'do', 'session.select', `session_id=${sessionId.trim()}`],
+          cliOpts
+        )
+        if (selOut !== null) {
+          acted = true
+          detail = `Selected Rex session ${sessionId.trim()}`
+        }
+      }
       if (blockId) {
-        await runRexCliText(['focus', blockId.trim()], cliOpts).catch(() => null)
+        const focusOut = await runRexCliText(
+          ['-C', cid, 'focus', blockId.trim()],
+          cliOpts
+        ).catch(() => null)
+        if (focusOut !== null && !acted) {
+          acted = true
+          detail = `Focused Rex block ${blockId.trim()}`
+        }
       }
-      if (os.platform() === 'darwin') {
-        await execFileAsync('open', ['-b', 'com.superlogical.rex'], { timeout: 2500 }).catch(() => null)
-      }
-      if (selOut !== null) {
-        return { opened: true, mode: 'client_action', detail: `Selected Rex session ${sessionId.trim()}` }
+      if (acted) {
+        if (os.platform() === 'darwin') {
+          await execFileAsync('open', ['-b', 'com.superlogical.rex'], { timeout: 2500 }).catch(() => null)
+        }
+        return { opened: true, mode: 'client_action', detail }
       }
     }
     if (os.platform() === 'darwin') {
@@ -5498,8 +5539,34 @@ export default function activate(
   }
 
   const handleInspectSession = async (input: InspectSessionInput): Promise<InspectSessionOutput> => {
-    const host: HostId = input?.host || 'local'
+    const rawHost = input?.host === undefined || input?.host === null ? 'local' : String(input.host).trim()
+    const host: HostId = rawHost || 'local'
     const kind: 'worker' | 'bot' = input?.kind === 'bot' ? 'bot' : 'worker'
+    if (host !== 'local' && !isValidRexId(host)) {
+      return {
+        ok: false,
+        kind,
+        host,
+        title: input?.title || input?.botName || 'Session',
+        state: input?.state || null,
+        agent: input?.agent || null,
+        botName: input?.botName || null,
+        branch: input?.branch || null,
+        workspaceId: input?.workspaceId || null,
+        workspacePath: input?.workspacePath || null,
+        dispatchId: input?.dispatchId || null,
+        reason: 'unavailable',
+        reasonText: 'Invalid host identifier',
+        pairedLocally: false,
+        worktreeExists: null,
+        workerShow: null,
+        terminalTail: [],
+        terminalStatus: null,
+        botChats: [],
+        needsYouItems: [],
+        cliHint: null
+      }
+    }
 
     const snapWorker = kind === 'worker'
       ? (latestSnapshot?.workers || []).find((w) => {
@@ -5577,6 +5644,7 @@ export default function activate(
     let rexSessionId: string | null = null
     let rexOscStatus: RexProgramStatusRecord | null = null
     let captureSource: 'rex' | 'orca' | null = null
+    let rexCaptureAttempted = false
 
     const cfgForInspect = await readPluginConfig(orca)
     const rexEnabledForInspect = cfgForInspect.rexIntegration !== 'off'
@@ -5684,18 +5752,28 @@ export default function activate(
         const rawWs = await cli(wsArgs).catch(() => null)
         workerShow = mapWorkerShowDetail(rawWs)
       }
-      if (rexEnabledForInspect && matchedRexBlock && isValidRexId(matchedRexBlock.blockId) && rexProbeRunner.captureBlock) {
+      if (
+        rexEnabledForInspect &&
+        matchedRexBlock &&
+        isValidRexId(matchedRexBlock.blockId) &&
+        (host === 'local' || isValidRexId(host)) &&
+        rexProbeRunner.captureBlock
+      ) {
+        rexCaptureAttempted = true
         const hostEp = extractEndpointHost(snapHost?.endpoint)
-        const sshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
-        const cap = await rexProbeRunner
-          .captureBlock({
-            hostId: host,
-            isLocal: host === 'local',
-            sshTarget,
-            rexHostLabel: rexHostLabelsByHost.get(host) || null,
-            blockId: matchedRexBlock.blockId
-          })
-          .catch(() => null)
+        const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
+        const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
+        const cap = (host === 'local' || rexHostLabelsByHost.get(host) || sshTarget)
+          ? await rexProbeRunner
+              .captureBlock({
+                hostId: host,
+                isLocal: host === 'local',
+                sshTarget,
+                rexHostLabel: rexHostLabelsByHost.get(host) || null,
+                blockId: matchedRexBlock.blockId
+              })
+              .catch(() => null)
+          : null
         if (cap && cap.lines.length > 0) {
           terminalTail = cap.lines.slice(-60)
           if (cap.oscStatus) rexOscStatus = cap.oscStatus
@@ -5741,23 +5819,29 @@ export default function activate(
 
     if (
       rexEnabledForInspect &&
+      !rexCaptureAttempted &&
       captureSource !== 'rex' &&
       terminalTail.length === 0 &&
       matchedRexBlock &&
       isValidRexId(matchedRexBlock.blockId) &&
+      (host === 'local' || isValidRexId(host)) &&
       rexProbeRunner.captureBlock
     ) {
+      rexCaptureAttempted = true
       const hostEp = extractEndpointHost(snapHost?.endpoint)
-      const sshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
-      const cap = await rexProbeRunner
-        .captureBlock({
-          hostId: host,
-          isLocal: host === 'local',
-          sshTarget,
-          rexHostLabel: rexHostLabelsByHost.get(host) || null,
-          blockId: matchedRexBlock.blockId
-        })
-        .catch(() => null)
+      const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
+      const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
+      const cap = (host === 'local' || rexHostLabelsByHost.get(host) || sshTarget)
+        ? await rexProbeRunner
+            .captureBlock({
+              hostId: host,
+              isLocal: host === 'local',
+              sshTarget,
+              rexHostLabel: rexHostLabelsByHost.get(host) || null,
+              blockId: matchedRexBlock.blockId
+            })
+            .catch(() => null)
+        : null
       if (cap && cap.lines.length > 0) {
         terminalTail = cap.lines.slice(-60)
         if (cap.oscStatus) rexOscStatus = cap.oscStatus
@@ -5942,7 +6026,11 @@ export default function activate(
   }
 
   const handleOpenRexSession = async (input: OpenRexSessionInput): Promise<OpenRexSessionOutput> => {
-    const host: HostId = input?.host || 'local'
+    const rawHost = input?.host === undefined || input?.host === null ? 'local' : String(input.host).trim()
+    const host: HostId = rawHost || 'local'
+    if (host !== 'local' && !isValidRexId(host)) {
+      return { opened: false, mode: 'none', detail: 'Invalid host identifier' }
+    }
     const sessionId = input?.sessionId ? String(input.sessionId).trim() : null
     const blockId = input?.blockId ? String(input.blockId).trim() : null
     if (sessionId && !isValidRexId(sessionId)) {
@@ -5957,8 +6045,12 @@ export default function activate(
     }
     const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
     const hostEp = extractEndpointHost(snapHost?.endpoint)
-    const sshTarget = host === 'local' ? null : lookupSshTarget(cfgForOpen, host, hostEp)
+    const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForOpen, host, hostEp)
+    const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
     const rexHostLabel = rexHostLabelsByHost.get(host) || null
+    if (host !== 'local' && !rexHostLabel && !sshTarget) {
+      return { opened: false, mode: 'none', detail: 'Invalid host target' }
+    }
     if (!rexProbeRunner.openSession) {
       return { opened: false, mode: 'none', detail: 'Rex session opener unavailable' }
     }
@@ -6448,8 +6540,18 @@ export default function activate(
         if (pathname === '/api/inspect-session' && req.method === 'POST') {
           void readJsonBody(req)
             .then(async (body) => {
-              const out = await handleInspectSession((body || {}) as InspectSessionInput)
-              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              const b = (body || {}) as InspectSessionInput
+              if (b.host !== undefined && b.host !== null) {
+                const h = String(b.host).trim()
+                if (h && h !== 'local' && !isValidRexId(h)) {
+                  res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+                  res.end('{"ok":false,"reason":"unavailable","reasonText":"Invalid host identifier"}')
+                  return
+                }
+              }
+              const out = await handleInspectSession(b)
+              const status = !out.ok && out.reasonText === 'Invalid host identifier' ? 400 : 200
+              res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
               res.end(JSON.stringify(out))
             })
             .catch(() => {
@@ -6462,8 +6564,18 @@ export default function activate(
         if (pathname === '/api/open-rex-session' && req.method === 'POST') {
           void readJsonBody(req)
             .then(async (body) => {
-              const out = await handleOpenRexSession((body || {}) as OpenRexSessionInput)
-              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              const b = (body || {}) as OpenRexSessionInput
+              if (b.host !== undefined && b.host !== null) {
+                const h = String(b.host).trim()
+                if (h && h !== 'local' && !isValidRexId(h)) {
+                  res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+                  res.end('{"opened":false,"mode":"none","detail":"Invalid host identifier"}')
+                  return
+                }
+              }
+              const out = await handleOpenRexSession(b)
+              const isInvalid = !out.opened && out.detail.startsWith('Invalid ')
+              res.writeHead(isInvalid ? 400 : 200, { 'Content-Type': 'application/json; charset=utf-8' })
               res.end(JSON.stringify(out))
             })
             .catch(() => {
