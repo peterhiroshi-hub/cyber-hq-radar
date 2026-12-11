@@ -57,6 +57,9 @@ export type RexBlockInfo = {
   oscApp?: string | null
   restoreTrusted?: boolean | null
   restoreRule?: string | null
+  tailLines?: string[]
+  rawBytes?: number | null
+  tailBytes?: number | null
 }
 
 export type HostRexTelemetry = {
@@ -75,6 +78,7 @@ export type HostRexTelemetry = {
     error: number
   }
   hasGuiClient?: boolean
+  sessions?: Array<{ sessionId: string; label?: string | null }>
   blocks?: RexBlockInfo[]
   records?: RexProgramStatusRecord[]
 }

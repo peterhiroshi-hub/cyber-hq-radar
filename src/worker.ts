@@ -2136,16 +2136,62 @@ export function parseRexProgramStatusRecords(
   return out
 }
 
+const REX_ANSI_OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+const REX_ANSI_CSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
+const REX_ANSI_ESC_RE = /\x1b[@-Z\\-_]/g
+const REX_CTRL_CHARS_RE = /[\x00-\x08\x0b-\x1f\x7f]/g
+
+export function redactRexSecrets(rawText: string): string {
+  if (!rawText) return ''
+  return rawText
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [REDACTED]')
+    .replace(/\b(?:sk|pk)-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/g, '[REDACTED]')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b/g, '[REDACTED]')
+    .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, '[REDACTED]')
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[REDACTED]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED]')
+    .replace(
+      /\b((?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd|token)\s*[:=]\s*['"]?)([^'"\s,;]{6,})(['"]?)/gi,
+      '$1[REDACTED]$3'
+    )
+}
+
+export function sanitizeRexTailLines(rawText: unknown, maxLines = 3): string[] {
+  if (typeof rawText !== 'string' || !rawText) return []
+  const limit = Math.max(0, Math.floor(maxLines))
+  if (limit === 0) return []
+  const stripped = rawText
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(REX_ANSI_OSC_RE, '')
+    .replace(REX_ANSI_CSI_RE, '')
+    .replace(REX_ANSI_ESC_RE, '')
+    .replace(REX_CTRL_CHARS_RE, '')
+    .replace(/\t/g, '  ')
+  const rawLines = stripped.split('\n').map((l) => l.replace(/\s+$/, ''))
+  while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') {
+    rawLines.pop()
+  }
+  const nonEmpty = rawLines.filter((l) => l.trim().length > 0)
+  if (nonEmpty.length === 0) return []
+  return nonEmpty.slice(-limit).map((line) => {
+    const clean = redactRexSecrets(line).replace(/\s+$/, '')
+    return clean.length > 160 ? `${clean.slice(0, 159)}…` : clean
+  })
+}
+
+export function rexOscStateRank(state: RexOscState | null | undefined): number {
+  if (state === 'blocked') return 5
+  if (state === 'error') return 4
+  if (state === 'working') return 3
+  if (state === 'done') return 2
+  if (state === 'idle') return 1
+  return 0
+}
+
 export function pickPrimaryRexStatusRecord(records: RexProgramStatusRecord[]): RexProgramStatusRecord | null {
   if (!records.length) return null
-  const rank = (s: RexOscState): number => {
-    if (s === 'blocked') return 5
-    if (s === 'error') return 4
-    if (s === 'working') return 3
-    if (s === 'done') return 2
-    return 1
-  }
-  return [...records].sort((a, b) => rank(b.state) - rank(a.state))[0] || null
+  return [...records].sort((a, b) => rexOscStateRank(b.state) - rexOscStateRank(a.state))[0] || null
 }
 
 export function parseRexResumeRecords(raw: unknown): {
@@ -2566,6 +2612,10 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
     const hasGuiClient = clientsArr.some((c) => isRexGuiClient(c))
 
     const boundedSessions = sessionsList.slice(0, 8).filter((s) => isValidRexId(s?.session_id))
+    const sessions = boundedSessions.map((s) => ({
+      sessionId: String(s.session_id),
+      label: typeof s.label === 'string' && s.label.trim() ? s.label.trim() : null
+    }))
     const sessionViews = await mapConcurrentBounded(boundedSessions, 4, async (sess) => {
       const sid = String(sess.session_id)
       const view = await runRexCliJson(['session', 'inspect', sid, '--json'], cliOpts)
@@ -2677,6 +2727,21 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
       })
     }
 
+    const captureTargets = [...blocks]
+      .sort((a, b) => rexOscStateRank(b.oscState) - rexOscStateRank(a.oscState))
+      .slice(0, 6)
+    await mapConcurrentBounded(captureTargets, 4, async (blk) => {
+      const rawCap = await runRexCliText(['capture', '-b', blk.blockId, '--trim'], { ...cliOpts, timeoutMs: 1500 }).catch(
+        () => null
+      )
+      if (typeof rawCap !== 'string' || !rawCap) return
+      const tailLines = sanitizeRexTailLines(rawCap, 3)
+      if (tailLines.length === 0) return
+      blk.tailLines = tailLines
+      blk.rawBytes = Buffer.byteLength(rawCap, 'utf8')
+      blk.tailBytes = Buffer.byteLength(tailLines.join('\n'), 'utf8')
+    })
+
     const latencyMs = Math.max(1, Date.now() - t0)
     const restorePct = restoreTotalCount > 0 ? Math.round((restoreTrustedCount / restoreTotalCount) * 100) : null
     return {
@@ -2690,6 +2755,7 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
       restorePct,
       oscCounts,
       hasGuiClient,
+      sessions,
       blocks,
       records
     }
@@ -2707,7 +2773,7 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
     while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') {
       rawLines.pop()
     }
-    const lines = rawLines.slice(-60)
+    const lines = rawLines.slice(-60).map((l) => redactRexSecrets(l))
     const oscRecs = parseRexProgramStatusRecords(statusRaw, { blockId: blockId.trim() })
     const oscStatus = pickPrimaryRexStatusRecord(oscRecs)
     return { lines, rawBytes, oscStatus }
@@ -4446,6 +4512,14 @@ export async function collectHqSnapshot(
     })
   }
 
+  const effectiveUsageStats: RexUsageStats = collectOptions?.rexUsageStats ?? {
+    waitAvoidedTurns: 0,
+    capturesCount: 0,
+    failOnlyCapturesCount: 0,
+    capturedTrimBytes: 0,
+    estimatedRawBytes: 0
+  }
+
   if (rexAvailable) {
     const workersByRexBlock = new Map<string, WorkerNodeInfo>()
     for (const w of workers) {
@@ -4508,8 +4582,26 @@ export async function collectHqSnapshot(
         })
       }
     }
-    if (rexReportedActiveOsc && collectOptions?.rexUsageStats) {
-      collectOptions.rexUsageStats.waitAvoidedTurns += 1
+    if (rexReportedActiveOsc) {
+      effectiveUsageStats.waitAvoidedTurns += 1
+    }
+    for (const hr of hostRexByHost.values()) {
+      if (!hr.available || !Array.isArray(hr.blocks)) continue
+      for (const blk of hr.blocks) {
+        if (!Array.isArray(blk.tailLines) || blk.tailLines.length === 0) continue
+        if (typeof blk.rawBytes !== 'number' || !Number.isFinite(blk.rawBytes) || blk.rawBytes <= 0) continue
+        const tailBytes =
+          typeof blk.tailBytes === 'number' && Number.isFinite(blk.tailBytes) && blk.tailBytes >= 0
+            ? Math.round(blk.tailBytes)
+            : Buffer.byteLength(blk.tailLines.join('\n'), 'utf8')
+        const rawBytes = Math.max(Math.round(blk.rawBytes), tailBytes)
+        effectiveUsageStats.capturesCount += 1
+        if (blk.oscState === 'error' || blk.oscState === 'blocked') {
+          effectiveUsageStats.failOnlyCapturesCount += 1
+        }
+        effectiveUsageStats.capturedTrimBytes += tailBytes
+        effectiveUsageStats.estimatedRawBytes += rawBytes
+      }
     }
   }
 
@@ -4666,13 +4758,6 @@ export async function collectHqSnapshot(
     defaultOrderedBots.map((b) => ({ id: b.id, name: b.name }))
   )
 
-  const effectiveUsageStats: RexUsageStats = collectOptions?.rexUsageStats ?? {
-    waitAvoidedTurns: 0,
-    capturesCount: 0,
-    failOnlyCapturesCount: 0,
-    capturedTrimBytes: 0,
-    estimatedRawBytes: 0
-  }
   const rexOverview = computeRexFleetOverview({
     mode: cfg.rexIntegration,
     hosts,

@@ -2890,6 +2890,597 @@
       flex-wrap: wrap;
     }
   }
+  /* v0.8.0: REX WAR ROOM View Switcher, Constant EVA/RSI Energy Gauges & 3-Band Unoccluded Cockpit */
+  .view-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 240, 255, 0.36);
+    background: rgba(5, 11, 24, 0.94);
+    flex-shrink: 0;
+  }
+  .view-mode-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 8.3px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 2.5px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+  }
+  .view-mode-btn:hover { color: var(--text); background: rgba(0, 240, 255, 0.09); }
+  .view-mode-btn.active[data-view-mode="command-os"] {
+    color: var(--cyan);
+    background: rgba(0, 240, 255, 0.16);
+    border-color: rgba(0, 240, 255, 0.54);
+  }
+  .view-mode-btn.active[data-view-mode="war-room"] {
+    color: #03121b;
+    background: linear-gradient(135deg, #00ff9d, #00f0ff);
+    border-color: #7fffe0;
+    box-shadow: 0 0 12px rgba(0, 255, 157, 0.35);
+  }
+
+  .rex-war-room { display: none; }
+  body.war-room-active #deckGrid { display: none; }
+  body.war-room-active #modelMixStrip { display: none; }
+  body.war-room-active .rex-eff-btn { display: none !important; }
+  body.war-room-active .rex-war-room {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    gap: 7px;
+  }
+
+  .wr-energy-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+    min-width: 0;
+  }
+  .wr-gauge-card {
+    position: relative;
+    overflow: hidden;
+    background: rgba(5, 11, 24, 0.94);
+    border: 1px solid rgba(0, 240, 255, 0.28);
+    border-radius: 6px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-family: var(--mono);
+  }
+  .wr-gauge-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    background: linear-gradient(90deg, rgba(0, 240, 255, 0.55), rgba(0, 255, 136, 0.45));
+    pointer-events: none;
+  }
+  .wr-gauge-card.alert {
+    border-color: rgba(255, 184, 0, 0.72);
+    background: linear-gradient(135deg, rgba(38, 22, 6, 0.92), rgba(7, 13, 26, 0.95));
+  }
+  body.hud-os-on .wr-gauge-card.alert::before {
+    height: 3px;
+    background: repeating-linear-gradient(-45deg, rgba(255, 184, 0, 0.90) 0 6px, rgba(18, 12, 6, 0.96) 6px 12px);
+  }
+  .wr-g-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+  .wr-g-title {
+    font-size: 7.6px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wr-g-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .wr-g-ring {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+  .wr-g-val {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--cyan);
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .wr-g-val.ok { color: var(--emerald); }
+  .wr-g-val.warn { color: #ffd975; }
+  .wr-g-val.crit { color: #ff6b9d; }
+  .wr-g-sub {
+    font-size: 7.6px;
+    color: #9ec0e6;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wr-energy-bar {
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(8, 18, 38, 0.95);
+    border: 1px solid rgba(0, 240, 255, 0.22);
+    overflow: hidden;
+  }
+  .wr-energy-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #00f0ff, #00ff9d);
+  }
+  .wr-osc-seg-bar {
+    display: flex;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: rgba(8, 18, 38, 0.95);
+    border: 1px solid rgba(0, 240, 255, 0.22);
+    gap: 1px;
+  }
+  .wr-osc-seg { height: 100%; min-width: 2px; }
+  .wr-osc-seg.w { background: #00f0ff; }
+  .wr-osc-seg.b { background: #ffb800; }
+  .wr-osc-seg.d { background: #00ff9d; }
+  .wr-osc-seg.e { background: #ff2a85; }
+  .wr-osc-chips {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    font-size: 7.4px;
+    font-weight: 800;
+  }
+  .wr-osc-chip { padding: 0.5px 4px; border-radius: 3px; border: 1px solid rgba(120, 144, 178, 0.28); }
+  .wr-osc-chip.w { color: #00f0ff; border-color: rgba(0, 240, 255, 0.48); background: rgba(0, 240, 255, 0.10); }
+  .wr-osc-chip.b { color: #ffd975; border-color: rgba(255, 184, 0, 0.56); background: rgba(255, 184, 0, 0.14); }
+  .wr-osc-chip.d { color: #00ff9d; border-color: rgba(0, 255, 157, 0.48); background: rgba(0, 255, 157, 0.10); }
+  .wr-osc-chip.e { color: #ff8ca8; border-color: rgba(255, 42, 133, 0.62); background: rgba(255, 42, 133, 0.16); }
+
+  .wr-synchro-track {
+    position: relative;
+    height: 7px;
+    border-radius: 4px;
+    background: rgba(8, 17, 36, 0.96);
+    border: 1px solid rgba(0, 240, 255, 0.24);
+    overflow: visible;
+  }
+  .wr-synchro-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #00f0ff, #00ff9d);
+  }
+  .wr-synchro-fill.warn {
+    background: linear-gradient(90deg, #ff4d6d, #ffb800);
+  }
+  .wr-redline-tick {
+    position: absolute;
+    left: 80%;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    background: #ff4d6d;
+    box-shadow: 0 0 6px rgba(255, 77, 109, 0.9);
+    pointer-events: none;
+  }
+
+  .wr-cockpit-grid {
+    position: relative;
+    display: grid;
+    grid-template-columns: clamp(205px, 24vw, 290px) minmax(120px, 0.55fr) minmax(360px, 1.35fr);
+    gap: 8px;
+    align-items: stretch;
+    min-height: 0;
+  }
+  @media (min-width: 960px) and (max-width: 1439px) {
+    .wr-cockpit-grid,
+    body.wall-mode .wr-cockpit-grid {
+      grid-template-columns: clamp(220px, 23vw, 290px) minmax(160px, 0.55fr) minmax(460px, 1.25fr);
+      gap: 8px;
+    }
+  }
+  @media (min-width: 1440px) {
+    .wr-cockpit-grid,
+    body.wall-mode .wr-cockpit-grid {
+      grid-template-columns: clamp(270px, 21vw, 350px) minmax(260px, 0.75fr) minmax(560px, 1.35fr);
+      gap: 10px;
+    }
+  }
+  .wr-host-bay, .wr-block-bay {
+    background: rgba(4, 9, 19, 0.95);
+    border: 1px solid rgba(0, 240, 255, 0.24);
+    box-shadow: inset 0 1px 0 rgba(0, 255, 136, 0.14);
+    border-radius: 7px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    contain: layout style;
+  }
+  .wr-mesh-corridor {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0;
+    pointer-events: none;
+    min-height: 280px;
+  }
+
+  .wr-host-node {
+    position: relative;
+    background: rgba(7, 15, 31, 0.95);
+    border: 1px solid rgba(0, 240, 255, 0.26);
+    border-radius: 6px;
+    padding: 6px 13px 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    min-width: 0;
+    transition: border-color 0.14s, box-shadow 0.14s, opacity 0.16s;
+  }
+  .wr-host-node:hover {
+    border-color: var(--cyan);
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.24);
+  }
+  .wr-host-node.selected {
+    border-color: #00ff9d;
+    background: linear-gradient(135deg, rgba(0, 255, 157, 0.12), rgba(7, 15, 31, 0.96));
+    box-shadow: 0 0 14px rgba(0, 255, 157, 0.28);
+  }
+  .wr-host-node.dim { opacity: 0.36; }
+  .wr-host-node.off { border-color: rgba(120, 144, 178, 0.28); opacity: 0.72; }
+  .wr-port-out {
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #061224;
+    border: 1.5px solid var(--cyan);
+    z-index: 4;
+  }
+  .wr-host-node.selected .wr-port-out {
+    background: #00ff9d;
+    border-color: #fff;
+  }
+  .wr-hn-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 800;
+  }
+  .wr-hn-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wr-hn-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 7.8px;
+    color: var(--muted);
+  }
+  .wr-hn-restore {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 7.4px;
+    color: #9ec0e6;
+  }
+  .wr-hn-rbar {
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(8, 18, 38, 0.95);
+    overflow: hidden;
+  }
+  .wr-hn-rfill {
+    height: 100%;
+    background: linear-gradient(90deg, #00f0ff, #00ff9d);
+  }
+
+  .wr-block-card {
+    position: relative;
+    background: rgba(7, 15, 31, 0.96);
+    border: 1px solid rgba(0, 240, 255, 0.24);
+    border-left: 3px solid var(--cyan);
+    border-radius: 6px;
+    padding: 6px 8px 6px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    min-width: 0;
+    transition: border-color 0.14s, box-shadow 0.14s, opacity 0.16s;
+  }
+  .wr-block-card:hover {
+    border-color: var(--cyan);
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.22);
+  }
+  .wr-block-card.osc-blocked {
+    border-left-color: var(--amber);
+    border-color: rgba(255, 184, 0, 0.68);
+    background: linear-gradient(90deg, rgba(255, 184, 0, 0.12), rgba(7, 15, 31, 0.96));
+  }
+  .wr-block-card.osc-error {
+    border-left-color: var(--magenta);
+    border-color: rgba(255, 42, 133, 0.72);
+    background: linear-gradient(90deg, rgba(255, 42, 133, 0.14), rgba(7, 15, 31, 0.96));
+  }
+  .wr-block-card.osc-working {
+    border-left-color: var(--cyan);
+    border-color: rgba(0, 240, 255, 0.52);
+  }
+  .wr-block-card.osc-done {
+    border-left-color: var(--emerald);
+    border-color: rgba(0, 255, 157, 0.42);
+  }
+  .wr-block-card.osc-idle,
+  .wr-block-card.session-standby {
+    border-left-color: rgba(123, 149, 184, 0.55);
+  }
+  .wr-port-in {
+    position: absolute;
+    left: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #061224;
+    border: 1.5px solid var(--cyan);
+    z-index: 4;
+  }
+  .wr-block-card.osc-blocked .wr-port-in { background: var(--amber); border-color: #fff; }
+  .wr-block-card.osc-error .wr-port-in { background: var(--magenta); border-color: #fff; }
+  .wr-block-card.osc-working .wr-port-in { background: var(--cyan); border-color: #fff; }
+  .wr-block-card.osc-done .wr-port-in { border-color: var(--emerald); }
+
+  .wr-bc-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .wr-bc-title-grp {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    flex: 1 1 200px;
+    font-family: var(--mono);
+  }
+  .wr-osc-lamp {
+    font-size: 7.2px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    letter-spacing: 0.04em;
+  }
+  .wr-osc-lamp.blocked { color: #081220; background: var(--amber); }
+  .wr-osc-lamp.error { color: #fff; background: var(--magenta); }
+  .wr-osc-lamp.working { color: #03121b; background: var(--cyan); }
+  .wr-osc-lamp.done { color: #03121b; background: var(--emerald); }
+  .wr-osc-lamp.idle { color: var(--muted); background: rgba(120, 144, 178, 0.22); }
+  .wr-bc-host {
+    font-size: 7.4px;
+    font-weight: 800;
+    padding: 0.5px 5px;
+    border-radius: 3px;
+    border: 1px solid rgba(0, 240, 255, 0.36);
+    color: var(--cyan);
+    background: rgba(0, 240, 255, 0.08);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .wr-bc-name {
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .wr-bc-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .wr-restore-pill {
+    font-family: var(--mono);
+    font-size: 7px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .wr-restore-pill.trusted {
+    color: var(--emerald);
+    border: 1px solid rgba(0, 255, 157, 0.45);
+    background: rgba(0, 255, 157, 0.10);
+  }
+  .wr-restore-pill.unverified {
+    color: #ffd975;
+    border: 1px solid rgba(255, 184, 0, 0.45);
+    background: rgba(255, 184, 0, 0.10);
+  }
+  .wr-bc-btn {
+    font-family: var(--mono);
+    font-size: 7.4px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(0, 240, 255, 0.42);
+    background: rgba(0, 240, 255, 0.10);
+    color: var(--cyan);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .wr-bc-btn:hover { background: rgba(0, 240, 255, 0.24); color: #fff; }
+  .wr-bc-btn.rex-open {
+    color: var(--emerald);
+    border-color: rgba(0, 255, 157, 0.48);
+    background: rgba(0, 255, 157, 0.10);
+  }
+  .wr-bc-btn.rex-open:hover { background: rgba(0, 255, 157, 0.24); color: #fff; }
+  .wr-bc-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 7.8px;
+    color: var(--muted);
+    min-width: 0;
+  }
+  .wr-bc-cwd {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    flex: 1 1 auto;
+    color: #96b8dc;
+  }
+  .wr-bc-msg {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 48%;
+    color: #d6ecff;
+  }
+  .wr-tail-box {
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: rgba(2, 6, 15, 0.94);
+    border: 1px solid rgba(0, 240, 255, 0.16);
+    font-family: var(--mono);
+    font-size: 8.1px;
+    line-height: 1.35;
+    color: #bfe8ff;
+    overflow: hidden;
+  }
+  .wr-tail-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wr-tail-empty {
+    color: rgba(140, 178, 212, 0.65);
+    font-style: italic;
+  }
+
+  @media (min-width: 960px) {
+    body.war-room-active.density-compact .wr-energy-strip { flex-shrink: 0; }
+    body.war-room-active.density-compact .wr-cockpit-grid {
+      flex: 1 1 0;
+      min-height: 0;
+      grid-template-rows: minmax(0, 1fr);
+      overflow: hidden;
+      align-items: stretch;
+    }
+    body.war-room-active.density-compact .wr-host-bay,
+    body.war-room-active.density-compact .wr-block-bay {
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(0, 240, 255, 0.35) transparent;
+    }
+    body.war-room-active.density-compact .wr-mesh-corridor {
+      height: 100%;
+      min-height: 0;
+    }
+    body.war-room-active:not(.density-compact) .wr-mesh-corridor {
+      position: sticky;
+      top: 8px;
+      height: 100%;
+      min-height: 300px;
+      max-height: calc((100vh - 16px) / var(--hq-user-zoom, 1));
+      align-self: start;
+    }
+    body.war-room-active:not(.density-compact) .wr-host-bay,
+    body.war-room-active:not(.density-compact) .wr-block-bay {
+      height: auto;
+      overflow: visible;
+    }
+  }
+  @media (max-width: 959px) {
+    body.war-room-active .wr-energy-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 760px) {
+    body.war-room-active .wr-energy-strip {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    body.war-room-active .wr-cockpit-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+    body.war-room-active .wr-mesh-corridor {
+      min-height: 28px;
+      padding: 2px 0;
+      flex-direction: row;
+      justify-content: center;
+      gap: 6px;
+    }
+    body.war-room-active .wr-port-out,
+    body.war-room-active .wr-port-in {
+      display: none;
+    }
+  }
 </style>
 </head>
 <body>
@@ -2991,6 +3582,19 @@
         </div>
       </div>
     </div>
+
+    <!-- v0.8.0 FULL-SCREEN REX WAR ROOM (HIDDEN WHEN INACTIVE OR IN COMMAND OS) -->
+    <div class="rex-war-room" id="rexWarRoom">
+      <div class="wr-energy-strip" id="wrEnergyStrip"></div>
+      <div class="wr-cockpit-grid" id="wrCockpitGrid">
+        <div class="wr-host-bay" id="wrHostBay"><div class="bay-scale" id="wrHostScale"></div></div>
+        <div class="wr-mesh-corridor" id="wrMeshCorridor">
+          <div class="mesh-pill">REX MESH</div>
+          <div class="mesh-pill" id="wrMeshStatusPill">SYNCHRO LIVE</div>
+        </div>
+        <div class="wr-block-bay" id="wrBlockBay"><div class="bay-scale" id="wrBlockScale"></div></div>
+      </div>
+    </div>
   </div>
 
   <!-- LIVE HOVER INSPECTOR & JUMP FEEDBACK -->
@@ -3030,6 +3634,10 @@
 
 <!-- ON-DEMAND REX & RSI EFFECTIVENESS DRAWER (HIDDEN WHEN REX INACTIVE) -->
 <div id="rexInactiveTray" style="display:none" aria-hidden="true">
+  <div class="view-mode-switch" id="viewModeSwitch" role="group" aria-label="View Mode" style="display:none">
+    <button type="button" class="view-mode-btn" data-view-mode="command-os" aria-pressed="false" title="Switch to Command OS (W)">COMMAND OS</button>
+    <button type="button" class="view-mode-btn" data-view-mode="war-room" aria-pressed="false" title="Switch to Full-Screen Rex War Room (W)">REX WAR ROOM</button>
+  </div>
   <button type="button" class="sfx-btn rex-eff-btn" id="rexEffBtn" style="display:none" title="Open Rex Terminal Telemetry & RSI Effectiveness Drawer"><span class="rex-eff-dot"></span><span id="rexEffLabel">REX</span></button>
 </div>
 <div id="rexDrawerOverlay" class="si-overlay" aria-hidden="true">
@@ -3244,6 +3852,13 @@
   const tacRightEl = document.querySelector('.tac-right');
   const zoomCtrlEl = document.querySelector('.tac-right .zoom-ctrl');
   const rexInactiveTray = document.getElementById('rexInactiveTray');
+  const viewModeSwitch = document.getElementById('viewModeSwitch');
+  const wrEnergyStrip = document.getElementById('wrEnergyStrip');
+  const wrHostBay = document.getElementById('wrHostBay');
+  const wrHostScale = document.getElementById('wrHostScale') || wrHostBay;
+  const wrBlockBay = document.getElementById('wrBlockBay');
+  const wrBlockScale = document.getElementById('wrBlockScale') || wrBlockBay;
+  const wrMeshStatusPill = document.getElementById('wrMeshStatusPill');
   const rexEffBtn = document.getElementById('rexEffBtn');
   const rexEffLabel = document.getElementById('rexEffLabel');
   const rexDrawerOverlay = document.getElementById('rexDrawerOverlay');
@@ -3253,9 +3868,362 @@
   const rexDrawerModeBadge = document.getElementById('rexDrawerModeBadge');
   const rexDrawerBody = document.getElementById('rexDrawerBody');
   let currentRenderRexActive = false;
+  const VIEW_MODE_KEY = 'hqRadarViewMode';
+  let savedViewMode = null;
+  try {
+    const rawVm = window.localStorage?.getItem(VIEW_MODE_KEY);
+    if (rawVm === 'war-room' || rawVm === 'command-os') savedViewMode = rawVm;
+  } catch {}
+  let currentViewMode = 'command-os';
+  let wrHostFilter = null;
 
   function isRexUiActive(data) {
     return Boolean(data && data.rex && data.rex.rexAvailable && data.rex.mode !== 'off');
+  }
+
+  function resolveEffectiveViewMode(data) {
+    if (!isRexUiActive(data)) return 'command-os';
+    return savedViewMode === 'command-os' ? 'command-os' : 'war-room';
+  }
+
+  function isWarRoomActive() {
+    return currentViewMode === 'war-room' && isRexUiActive(snap);
+  }
+
+  function setViewMode(nextMode, persist, announce) {
+    const rexOn = isRexUiActive(snap);
+    const effMode = rexOn && nextMode === 'war-room' ? 'war-room' : 'command-os';
+    if (persist && rexOn) {
+      savedViewMode = effMode;
+      try {
+        window.localStorage?.setItem(VIEW_MODE_KEY, effMode);
+      } catch {}
+    }
+    currentViewMode = effMode;
+    document.body.classList.toggle('war-room-active', effMode === 'war-room');
+    if (effMode !== 'war-room') {
+      wrHostFilter = null;
+    }
+    if (snap) {
+      lastRenderSig = '';
+      renderDom(snap);
+      updateInspectorForFocus(activeFocus());
+    }
+    if (announce && rexOn) {
+      showToast(effMode === 'war-room' ? 'REX WAR ROOM ACTIVE' : 'COMMAND OS ACTIVE');
+    }
+  }
+
+  function wrOscRank(st) {
+    if (st === 'blocked') return 5;
+    if (st === 'error') return 4;
+    if (st === 'working') return 3;
+    if (st === 'done') return 2;
+    if (st === 'idle') return 1;
+    return 0;
+  }
+
+  function wrOscLabel(st) {
+    if (st === 'blocked') return 'WAIT ON YOU';
+    if (st === 'error') return 'ERROR';
+    if (st === 'working') return 'WORKING';
+    if (st === 'done') return 'DONE';
+    return 'IDLE';
+  }
+
+  function renderWrRingSvg(pct, strokeColor) {
+    const p = typeof pct === 'number' && Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+    const r = 13;
+    const c = 2 * Math.PI * r;
+    const dash = ((p / 100) * c).toFixed(1);
+    return '<svg class="wr-g-ring" viewBox="0 0 34 34" aria-hidden="true">' +
+      '<circle cx="17" cy="17" r="' + r + '" fill="none" stroke="rgba(120,144,178,0.22)" stroke-width="3.2"/>' +
+      '<circle cx="17" cy="17" r="' + r + '" fill="none" stroke="' + strokeColor + '" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + c.toFixed(1) + '" transform="rotate(-90 17 17)"/>' +
+      '</svg>';
+  }
+
+  function renderRexWarRoom(data) {
+    if (!isRexUiActive(data) || !wrEnergyStrip || !wrHostScale || !wrBlockScale) return;
+    const rx = data.rex;
+    const rsi = rx.rsiEval || null;
+    const osc = rx.oscCounts || { working: 0, blocked: 0, done: 0, error: 0 };
+
+    // Band 1: 4 Constant Main-Screen EVA Synchro & RSI Energy Gauges
+    const tokPct = typeof rx.tokenSavingsPct === 'number' && Number.isFinite(rx.tokenSavingsPct) ? rx.tokenSavingsPct : null;
+    const tokVal = tokPct !== null ? ('-' + tokPct + '%') : 'STANDBY';
+    const tokSub = (rx.capturedTrimBytes || 0) + ' B / ' + (rx.estimatedRawBytes || 0) + ' B · ' + (rx.failOnlyCapturesCount || 0) + '/' + (rx.capturesCount || 0) + ' fail/trim';
+
+    const oscTotal = Math.max(1, (osc.working || 0) + (osc.blocked || 0) + (osc.done || 0) + (osc.error || 0));
+    const hasOscEvents = (osc.working || 0) + (osc.blocked || 0) + (osc.done || 0) + (osc.error || 0) > 0;
+    const oscBarHtml = hasOscEvents
+      ? '<div class="wr-osc-seg-bar">' +
+          ((osc.working || 0) > 0 ? '<div class="wr-osc-seg w" style="width:' + (((osc.working || 0) / oscTotal) * 100).toFixed(1) + '%"></div>' : '') +
+          ((osc.blocked || 0) > 0 ? '<div class="wr-osc-seg b" style="width:' + (((osc.blocked || 0) / oscTotal) * 100).toFixed(1) + '%"></div>' : '') +
+          ((osc.done || 0) > 0 ? '<div class="wr-osc-seg d" style="width:' + (((osc.done || 0) / oscTotal) * 100).toFixed(1) + '%"></div>' : '') +
+          ((osc.error || 0) > 0 ? '<div class="wr-osc-seg e" style="width:' + (((osc.error || 0) / oscTotal) * 100).toFixed(1) + '%"></div>' : '') +
+        '</div>'
+      : '<div class="wr-osc-seg-bar"><div class="wr-osc-seg" style="width:100%;background:rgba(120,144,178,0.18)"></div></div>';
+
+    let rsiValText = 'N/A';
+    let rsiBadge = '<span class="rex-redline-badge">STANDBY</span>';
+    let rsiFillPct = 0;
+    let rsiWarn = false;
+    let rsiSub = 'Eff N/A · Tok N/A · Depth<=2 N/A · Gates N/A';
+    if (rsi && rsi.available && typeof rsi.controllability === 'number') {
+      const pass = rsi.controllability >= 80;
+      rsiWarn = !pass;
+      rsiFillPct = Math.max(0, Math.min(100, rsi.controllability));
+      rsiValText = rsi.controllability + '%';
+      rsiBadge = '<span class="rex-redline-badge ' + (pass ? 'pass' : 'fail') + '">' + (pass ? '>= 80 REDLINE PASS' : '< 80 ALERT') + '</span>';
+      rsiSub =
+        'Eff ' + (rsi.efficiency != null ? (rsi.efficiency + '%') : 'N/A') +
+        ' · Tok ' + (rsi.tokenEconomy != null ? (rsi.tokenEconomy + '%') : 'N/A') +
+        ' · Depth<=2 ' + (rsi.depthLe2Pct != null ? (rsi.depthLe2Pct + '%') : 'N/A') +
+        ' · Gates ' + (rsi.hardGateViolations ?? 0);
+    }
+
+    const restorePct = typeof rx.restorePct === 'number' && Number.isFinite(rx.restorePct) ? rx.restorePct : null;
+    const restoreVal = restorePct !== null ? (restorePct + '%') : 'N/A';
+    const avgRtt = rx.avgLatencyMs != null ? (rx.avgLatencyMs + ' ms') : 'N/A';
+    const maxRtt = rx.maxLatencyMs != null ? (rx.maxLatencyMs + ' ms') : 'N/A';
+
+    wrEnergyStrip.innerHTML =
+      '<div class="wr-gauge-card">' +
+        '<div class="wr-g-top"><span class="wr-g-title">TOKEN SAVINGS</span><span class="wr-g-sub">' + (rx.capturesCount || 0) + ' CAPTURES</span></div>' +
+        '<div class="wr-g-main">' +
+          renderWrRingSvg(tokPct ?? 0, tokPct !== null ? '#00ff9d' : '#7b95b8') +
+          '<div style="min-width:0;flex:1"><div class="wr-g-val ' + (tokPct !== null ? 'ok' : '') + '">' + escapeHtml(tokVal) + '</div><div class="wr-g-sub">' + escapeHtml(tokSub) + '</div></div>' +
+        '</div>' +
+        '<div class="wr-energy-bar"><div class="wr-energy-fill" style="width:' + (tokPct ?? 0) + '%"></div></div>' +
+      '</div>' +
+      '<div class="wr-gauge-card' + ((osc.blocked || 0) > 0 || (osc.error || 0) > 0 ? ' alert' : '') + '">' +
+        '<div class="wr-g-top"><span class="wr-g-title">OSC 7501 SYNC // NO-POLL</span><span class="wr-g-sub">AVOIDED POLLS</span></div>' +
+        '<div class="wr-g-val">' + escapeHtml((rx.waitAvoidedTurns || 0) + ' CYCLES') + '</div>' +
+        oscBarHtml +
+        '<div class="wr-osc-chips">' +
+          '<span class="wr-osc-chip w">W:' + (osc.working || 0) + '</span>' +
+          '<span class="wr-osc-chip b">B:' + (osc.blocked || 0) + '</span>' +
+          '<span class="wr-osc-chip d">D:' + (osc.done || 0) + '</span>' +
+          '<span class="wr-osc-chip e">E:' + (osc.error || 0) + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="wr-gauge-card' + (rsiWarn ? ' alert' : '') + '">' +
+        '<div class="wr-g-top"><span class="wr-g-title">RSI CONTROLLABILITY</span>' + rsiBadge + '</div>' +
+        '<div class="wr-g-val ' + (rsi && rsi.available ? (rsiWarn ? 'warn' : 'ok') : '') + '">' + escapeHtml(rsiValText) + '</div>' +
+        '<div class="wr-synchro-track"><div class="wr-synchro-fill' + (rsiWarn ? ' warn' : '') + '" style="width:' + rsiFillPct + '%"></div><span class="wr-redline-tick" title="80% Controllability Redline"></span></div>' +
+        '<div class="wr-g-sub">' + escapeHtml(rsiSub) + '</div>' +
+      '</div>' +
+      '<div class="wr-gauge-card">' +
+        '<div class="wr-g-top"><span class="wr-g-title">SESSION RESTORE &amp; MESH RTT</span><span class="wr-g-sub">' + escapeHtml((rx.enabledHosts || 0) + '/' + (rx.totalHosts || 0) + ' NODES') + '</span></div>' +
+        '<div class="wr-g-main">' +
+          renderWrRingSvg(restorePct ?? 0, restorePct !== null && restorePct >= 80 ? '#00f0ff' : '#ffb800') +
+          '<div style="min-width:0;flex:1"><div class="wr-g-val">' + escapeHtml(restoreVal + ' · ' + avgRtt) + '</div><div class="wr-g-sub">' + escapeHtml((rx.restoreTrustedCount || 0) + '/' + (rx.restoreTotalCount || 0) + ' trusted · Max ' + maxRtt + ' · ' + (rx.totalSessions || 0) + 'S/' + (rx.totalBlocks || 0) + 'B') + '</div></div>' +
+        '</div>' +
+      '</div>';
+
+    // Band 2 Left: All paired/discovered Mesh Hosts joined with snap.hosts
+    const hostById = new Map((data.hosts || []).map((h) => [h.id, h]));
+    const rawHostRows = Array.isArray(rx.hosts) && rx.hosts.length > 0
+      ? rx.hosts
+      : (data.hosts || []).map((h) => ({
+          hostId: h.id,
+          label: h.label,
+          available: Boolean(h.rex && h.rex.available),
+          version: h.rex?.version || null,
+          sessionCount: h.rex?.sessionCount || 0,
+          blockCount: h.rex?.blockCount || 0,
+          latencyMs: h.rex?.latencyMs ?? null,
+          restorePct: h.rex?.restorePct ?? null,
+          oscBlocked: h.rex?.oscCounts?.blocked || 0,
+          oscWorking: h.rex?.oscCounts?.working || 0,
+          oscError: h.rex?.oscCounts?.error || 0
+        }));
+
+    if (wrHostFilter && !rawHostRows.some((r) => r.hostId === wrHostFilter)) {
+      wrHostFilter = null;
+    }
+
+    const hostNodesHtml = rawHostRows.map((rh) => {
+      const fullHost = hostById.get(rh.hostId);
+      const hOsc = fullHost?.rex?.oscCounts || {
+        working: rh.oscWorking || 0,
+        blocked: rh.oscBlocked || 0,
+        done: 0,
+        error: rh.oscError || 0
+      };
+      const isSelected = wrHostFilter === rh.hostId;
+      const isDim = Boolean(wrHostFilter && !isSelected);
+      const cls = ['wr-host-node', rh.available ? 'live' : 'off', isSelected ? 'selected' : '', isDim ? 'dim' : ''].filter(Boolean).join(' ');
+      const restPct = rh.available && rh.restorePct !== null && rh.restorePct !== undefined ? rh.restorePct : null;
+      return '<div class="' + cls + '" data-wr-host="' + escapeHtml(rh.hostId) + '" title="Click to filter/highlight ' + escapeHtml(rh.label) + ' conduits">' +
+        '<span class="wr-port-out"></span>' +
+        '<div class="wr-hn-top">' +
+          '<span class="wr-hn-name"><span class="rex-mesh-dot ' + (rh.available ? 'live' : 'off') + '"></span>' + escapeHtml(rh.label) + '</span>' +
+          '<span>' + escapeHtml(rh.available && rh.latencyMs != null ? (rh.latencyMs + ' ms') : 'N/A') + '</span>' +
+        '</div>' +
+        '<div class="wr-hn-meta">' +
+          '<span>' + escapeHtml((rh.sessionCount || 0) + 'S / ' + (rh.blockCount || 0) + 'B') + '</span>' +
+          '<span>' + escapeHtml(rh.version ? ('v' + rh.version) : (rh.available ? 'LIVE' : 'STANDBY')) + '</span>' +
+        '</div>' +
+        '<div class="wr-hn-restore">' +
+          '<span>RESTORE ' + escapeHtml(restPct !== null ? (restPct + '%') : 'N/A') + '</span>' +
+          '<div class="wr-hn-rbar"><div class="wr-hn-rfill" style="width:' + (restPct ?? 0) + '%"></div></div>' +
+        '</div>' +
+        '<div class="wr-osc-chips">' +
+          '<span class="wr-osc-chip w">W:' + (hOsc.working || 0) + '</span>' +
+          '<span class="wr-osc-chip b">B:' + (hOsc.blocked || 0) + '</span>' +
+          '<span class="wr-osc-chip d">D:' + (hOsc.done || 0) + '</span>' +
+          '<span class="wr-osc-chip e">E:' + (hOsc.error || 0) + '</span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    wrHostScale.innerHTML =
+      '<div class="bay-banner"><span>REX MESH NODES</span><span class="host-pill">' + rx.enabledHosts + '/' + rx.totalHosts + ' LIVE</span></div>' +
+      (hostNodesHtml || '<div class="hw-empty">NO PAIRED HOSTS</div>');
+
+    // Band 2 Center status pill
+    if (wrMeshStatusPill) {
+      wrMeshStatusPill.textContent = (osc.blocked || 0) > 0
+        ? ('! ' + osc.blocked + ' WAIT ON YOU')
+        : (osc.error || 0) > 0
+          ? ('! ' + osc.error + ' OSC ERROR')
+          : (osc.working || 0) > 0
+            ? (osc.working + ' ACTIVE FLOWS')
+            : 'SYNCHRO LIVE';
+    }
+
+    // Band 2 Right: Strict 1-Column Stacked Block Cards + Idle Standby Session Cards
+    const workersByHostBlock = new Map();
+    for (const w of data.workers || []) {
+      if (w.rexBlockId) workersByHostBlock.set(w.host + '::' + w.rexBlockId, w);
+    }
+
+    const rawItems = [];
+    for (const h of data.hosts || []) {
+      if (!h.rex || !h.rex.available) continue;
+      const blks = Array.isArray(h.rex.blocks) ? h.rex.blocks : [];
+      const seenSessionsWithBlocks = new Set();
+      for (const blk of blks) {
+        if (blk.sessionId) seenSessionsWithBlocks.add(blk.sessionId);
+        rawItems.push({
+          kind: 'block',
+          hostId: h.id,
+          hostLabel: h.label,
+          block: blk,
+          worker: workersByHostBlock.get(h.id + '::' + blk.blockId) || null,
+          rank: wrOscRank(blk.oscState)
+        });
+      }
+      const sessList = Array.isArray(h.rex.sessions) ? h.rex.sessions : [];
+      const idleSess = sessList.filter((s) => s && s.sessionId && !seenSessionsWithBlocks.has(s.sessionId));
+      for (const s of idleSess) {
+        rawItems.push({
+          kind: 'session',
+          hostId: h.id,
+          hostLabel: h.label,
+          session: s,
+          rank: 0
+        });
+      }
+      if (sessList.length === 0 && (h.rex.sessionCount || 0) > 0 && blks.length === 0) {
+        rawItems.push({
+          kind: 'session',
+          hostId: h.id,
+          hostLabel: h.label,
+          session: { sessionId: 'standby-' + h.id, label: h.label + ' (' + h.rex.sessionCount + ' detached)' },
+          rank: 0
+        });
+      }
+    }
+
+    rawItems.sort((a, b) => b.rank - a.rank);
+
+    const visibleItems = rawItems.filter((item) => {
+      if (wrHostFilter && item.hostId !== wrHostFilter) return false;
+      if (item.kind === 'session') {
+        if (activeTacFilter === 'active' || activeTacFilter === 'alerts' || activeTacFilter === 'stalled') return false;
+        return matchesSearchText([item.hostLabel, item.hostId, item.session.label, item.session.sessionId]);
+      }
+      const blk = item.block;
+      const st = blk.oscState || 'idle';
+      if (activeTacFilter === 'active' && st !== 'working') return false;
+      if (activeTacFilter === 'alerts' && st !== 'blocked' && st !== 'error') return false;
+      if (activeTacFilter === 'stalled' && !item.worker?.stalled) return false;
+      return matchesSearchText([
+        item.hostLabel,
+        item.hostId,
+        blk.label,
+        blk.sessionLabel,
+        blk.sessionId,
+        blk.blockId,
+        blk.cwd,
+        blk.oscTitle,
+        blk.oscMsg,
+        blk.oscApp,
+        blk.processName,
+        ...(Array.isArray(blk.tailLines) ? blk.tailLines : [])
+      ]);
+    });
+
+    const cardsHtml = visibleItems.map((item) => {
+      if (item.kind === 'session') {
+        const s = item.session;
+        const sTitle = s.label || s.sessionId;
+        return '<div class="wr-block-card session-standby" data-wr-host="' + escapeHtml(item.hostId) + '" data-wr-session="' + escapeHtml(s.sessionId) + '" data-wr-state="idle" data-wr-title="' + escapeHtml(sTitle) + '">' +
+          '<span class="wr-port-in"></span>' +
+          '<div class="wr-bc-hdr">' +
+            '<span class="wr-bc-title-grp"><span class="wr-osc-lamp idle">STANDBY</span><span class="wr-bc-host">' + escapeHtml(item.hostLabel) + '</span><span class="wr-bc-name">' + escapeHtml(sTitle) + '</span></span>' +
+            '<span class="wr-bc-actions"><button type="button" class="wr-bc-btn rex-open" data-wr-action="open-rex" title="Focus in Rex.app">REX.APP ↗</button></span>' +
+          '</div>' +
+          '<div class="wr-tail-box"><div class="wr-tail-line wr-tail-empty">DETACHED REX SESSION · 0 ACTIVE BLOCKS</div></div>' +
+        '</div>';
+      }
+
+      const blk = item.block;
+      const st = blk.oscState || 'idle';
+      const titleLabel = blk.sessionLabel && blk.sessionLabel !== blk.label
+        ? (blk.sessionLabel + ' / ' + blk.label)
+        : (blk.label || blk.blockId);
+      const trustCls = blk.restoreTrusted === true ? 'trusted' : 'unverified';
+      const trustTxt = blk.restoreTrusted === true ? 'TRUSTED' : 'UNVERIFIED';
+      const trustTitle = blk.restoreRule ? ('Restore rule: ' + blk.restoreRule) : trustTxt;
+      const appOrProc = blk.oscApp || blk.processName || '';
+      const subMsg = [appOrProc, blk.oscTitle || blk.oscMsg || ''].filter(Boolean).join(' · ');
+      const progHtml = typeof blk.oscProgress === 'number' && Number.isFinite(blk.oscProgress)
+        ? renderProgressRow(blk.oscProgress)
+        : '';
+      const tailArr = Array.isArray(blk.tailLines) ? blk.tailLines.slice(-3) : [];
+      const tailHtml = tailArr.length > 0
+        ? tailArr.map((ln) => '<div class="wr-tail-line">' + escapeHtml(ln) + '</div>').join('')
+        : '<div class="wr-tail-line wr-tail-empty">STANDBY · NO RECENT OUTPUT CAPTURED</div>';
+
+      return '<div class="wr-block-card osc-' + escapeHtml(st) + '" data-wr-block="' + escapeHtml(blk.blockId) + '" data-wr-host="' + escapeHtml(item.hostId) + '" data-wr-session="' + escapeHtml(blk.sessionId || '') + '" data-wr-state="' + escapeHtml(st) + '" data-wr-title="' + escapeHtml(titleLabel) + '" data-wr-cwd="' + escapeHtml(blk.cwd || '') + '" data-wr-app="' + escapeHtml(appOrProc) + '"' + (item.worker ? (' data-wr-worker="' + escapeHtml(item.worker.id) + '"') : '') + '>' +
+        '<span class="wr-port-in"></span>' +
+        '<div class="wr-bc-hdr">' +
+          '<span class="wr-bc-title-grp">' +
+            '<span class="wr-osc-lamp ' + escapeHtml(st) + '">' + wrOscLabel(st) + '</span>' +
+            '<span class="wr-bc-host">' + escapeHtml(item.hostLabel) + '</span>' +
+            '<span class="wr-bc-name" title="' + escapeHtml(titleLabel) + '">' + escapeHtml(titleLabel) + '</span>' +
+          '</span>' +
+          '<span class="wr-bc-actions">' +
+            '<span class="wr-restore-pill ' + trustCls + '" title="' + escapeHtml(trustTitle) + '">' + trustTxt + '</span>' +
+            '<button type="button" class="wr-bc-btn" data-wr-action="inspect" title="Open Session Inspector">(i) INSPECT</button>' +
+            '<button type="button" class="wr-bc-btn rex-open" data-wr-action="open-rex" title="Focus session/block in Rex.app">REX.APP ↗</button>' +
+          '</span>' +
+        '</div>' +
+        '<div class="wr-bc-sub">' +
+          '<span class="wr-bc-cwd" title="' + escapeHtml(blk.cwd || '') + '">' + escapeHtml(blk.cwd || '—') + '</span>' +
+          (subMsg ? ('<span class="wr-bc-msg" title="' + escapeHtml(subMsg) + '">' + escapeHtml(subMsg) + '</span>') : '') +
+        '</div>' +
+        progHtml +
+        '<div class="wr-tail-box">' + tailHtml + '</div>' +
+      '</div>';
+    }).join('');
+
+    wrBlockScale.innerHTML =
+      '<div class="bay-banner"><span>LIVE REX BLOCKS &amp; TRIMMED TAILS</span><span class="host-pill">' + visibleItems.length + ' TRACKED</span></div>' +
+      (cardsHtml || '<div class="hw-empty">NO MATCHING REX BLOCKS OR SESSIONS</div>');
   }
 
   function isRexDrawerOpen() {
@@ -4564,6 +5532,40 @@
   function renderDom(data) {
     if (!data) return;
     currentRenderRexActive = isRexUiActive(data);
+    currentViewMode = resolveEffectiveViewMode(data);
+    const warRoomOn = currentViewMode === 'war-room';
+    document.body.classList.toggle('war-room-active', warRoomOn);
+    const topbarElRef = document.querySelector('.topbar');
+    const topRightElRef = topbarElRef?.querySelector('.top-right');
+    if (viewModeSwitch) {
+      if (currentRenderRexActive) {
+        if (topbarElRef && viewModeSwitch.parentElement !== topbarElRef) {
+          if (topRightElRef && topRightElRef.parentElement === topbarElRef) {
+            topbarElRef.insertBefore(viewModeSwitch, topRightElRef);
+          } else {
+            topbarElRef.appendChild(viewModeSwitch);
+          }
+        }
+        viewModeSwitch.style.display = 'inline-flex';
+        viewModeSwitch.querySelectorAll('[data-view-mode]').forEach((btn) => {
+          const isAct = btn.getAttribute('data-view-mode') === currentViewMode;
+          btn.classList.toggle('active', isAct);
+          btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        });
+      } else {
+        viewModeSwitch.style.display = 'none';
+        if (rexInactiveTray && viewModeSwitch.parentElement !== rexInactiveTray) {
+          rexInactiveTray.appendChild(viewModeSwitch);
+        }
+        wrHostFilter = null;
+      }
+    }
+    const deckHeadTitleEl = document.querySelector('.deck-head > span:first-child');
+    if (deckHeadTitleEl) {
+      deckHeadTitleEl.innerHTML = warRoomOn
+        ? '<b>// REX WAR ROOM</b> · MULTI-HOST MESH → LIVE BLOCKS &amp; TRIMMED TAILS'
+        : '<b>// LIVE TEAM TOPOLOGY</b> · BOT BRAINS → TAILSCALE → MACHINES &amp; WORKERS';
+    }
     const nyList = Array.isArray(data.needsYou) ? data.needsYou : [];
     const nyCount = typeof data.summary?.needsYouCount === 'number' ? data.summary.needsYouCount : nyList.length;
     const stalledWorkers = (data.workers || []).filter((w) => w.stalled);
@@ -4684,6 +5686,10 @@
         const fSq = layout.squads.find((s) => s.id === focusedSquadId);
         if (fSq) scHtml += '<button type="button" class="tac-scope-chip" data-clear-scope="squad">SQUAD: ' + escapeHtml(fSq.name) + ' ×</button>';
       }
+      if (wrHostFilter && currentViewMode === 'war-room') {
+        const fh = (data.hosts || []).find((x) => x.id === wrHostFilter);
+        scHtml += '<button type="button" class="tac-scope-chip" data-clear-scope="wr-host">NODE: ' + escapeHtml(fh?.label || wrHostFilter) + ' ×</button>';
+      }
       tacScopeChips.innerHTML = scHtml;
     }
 
@@ -4692,7 +5698,7 @@
     const sig = JSON.stringify({
       h: data.hosts, b: data.bots, w: data.workers, ny: nyList, r: data.rex || null,
       e: (data.events || []).slice(0, 6), l: layout, f: feedArr.slice(0, 12),
-      ui: { activeTacFilter, searchQuery, focusedSquadId, activeCmdTab, densityCompact, compactGpuRow: useCompactGpuRow, expDone: [...expandedDoneHosts].sort() }
+      ui: { activeTacFilter, searchQuery, focusedSquadId, activeCmdTab, densityCompact, compactGpuRow: useCompactGpuRow, expDone: [...expandedDoneHosts].sort(), viewMode: currentViewMode, wrHostFilter }
     });
     if (sig === lastRenderSig) return;
     lastRenderSig = sig;
@@ -4894,6 +5900,9 @@
 
     renderOpsFeedTab(data);
     renderAlertDeskTab(data);
+    if (currentRenderRexActive && currentViewMode === 'war-room') {
+      renderRexWarRoom(data);
+    }
 
     // Telemetry ticker
     const eList = document.getElementById('eventList');
@@ -4902,6 +5911,7 @@
     ).join('');
 
     applyHoverClasses();
+    updateInspectorForFocus(activeFocus());
     applyCockpitFitScale(true);
     resizeCanvas();
   }
@@ -5026,7 +6036,8 @@
 
   function updateInspectorForFocus(f) {
     if (!f) {
-      inspectorText.innerHTML = '<b>[TIP]</b> Hover node for trace · Click to open Orca · Keys: [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit · [F] Auto-Res · [H] MAGI · [+/- /0] Zoom · [R] Scan · [M] Matrix';
+      const wrTip = isRexUiActive(snap) ? ' · [W] War Room' : '';
+      inspectorText.innerHTML = '<b>[TIP]</b> Hover node for trace · Click to open Orca · Keys:' + wrTip + ' [/] Filter · [1/2/3] Tabs · [N] NEED ME · [D] Fit · [F] Auto-Res · [H] MAGI · [+/- /0] Zoom · [R] Scan · [M] Matrix';
       return;
     }
     const lockTag = pinned ? ' <span style="color:var(--emerald)">[PINNED · CLICK BLANK TO CLEAR]</span>' : '';
@@ -5816,6 +6827,92 @@
   // =========================================================================
   // TACTICAL CONTROLS, TABBED RIGHT PANE, SQUAD MODAL & SPRINGBOARD DND
   // =========================================================================
+  if (viewModeSwitch) {
+    viewModeSwitch.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-view-mode]');
+      if (!btn || !isRexUiActive(snap)) return;
+      const mode = btn.getAttribute('data-view-mode');
+      if (mode === 'war-room' || mode === 'command-os') {
+        setViewMode(mode, true, true);
+      }
+    });
+  }
+
+  if (wrHostBay) {
+    wrHostBay.addEventListener('click', (ev) => {
+      const node = ev.target?.closest?.('.wr-host-node[data-wr-host]');
+      if (!node || !snap) return;
+      ev.stopPropagation();
+      const hId = node.getAttribute('data-wr-host');
+      if (!hId) return;
+      wrHostFilter = wrHostFilter === hId ? null : hId;
+      pinned = wrHostFilter ? { kind: 'host', id: wrHostFilter, hostId: wrHostFilter } : null;
+      if (!pinned) hovered = null;
+      lastRenderSig = '';
+      renderDom(snap);
+      updateInspectorForFocus(activeFocus());
+    });
+  }
+
+  if (wrBlockBay) {
+    wrBlockBay.addEventListener('click', async (ev) => {
+      const openBtn = ev.target?.closest?.('[data-wr-action="open-rex"]');
+      if (openBtn) {
+        ev.stopPropagation();
+        const card = openBtn.closest('.wr-block-card');
+        if (!card) return;
+        const host = card.getAttribute('data-wr-host') || 'local';
+        const sessionId = card.getAttribute('data-wr-session') || null;
+        const blockId = card.getAttribute('data-wr-block') || null;
+        showToast('OPENING IN REX.APP...');
+        try {
+          const out = await apiRequest('hq.openRexSession', { host, sessionId, blockId });
+          showToast(out?.opened ? ('✓ ' + (out.detail || 'Opened in Rex.app')) : ('ⓘ ' + (out?.detail || 'Rex GUI client unavailable')));
+        } catch {
+          showToast(wallErrToast('! Failed to open Rex session'));
+        }
+        return;
+      }
+      const card = ev.target?.closest?.('.wr-block-card');
+      if (!card || !snap) return;
+      ev.stopPropagation();
+      const host = card.getAttribute('data-wr-host') || 'local';
+      const blockId = card.getAttribute('data-wr-block') || null;
+      const sessionId = card.getAttribute('data-wr-session') || null;
+      const workerId = card.getAttribute('data-wr-worker') || null;
+      const w = workerId ? (snap.workers || []).find((x) => x.id === workerId) : null;
+      const title = card.getAttribute('data-wr-title') || w?.title || 'Rex Session';
+      const state = card.getAttribute('data-wr-state') || w?.state || null;
+      const cwd = card.getAttribute('data-wr-cwd') || w?.workspacePath || null;
+      const app = card.getAttribute('data-wr-app') || w?.agent || null;
+      void openSessionInspector({
+        kind: 'worker',
+        host,
+        dispatchId: w?.dispatchId || null,
+        workspaceId: w?.workspaceId || null,
+        workspacePath: cwd,
+        terminalId: w?.terminalId || null,
+        botName: w?.bot || null,
+        title,
+        state,
+        agent: app,
+        branch: w?.branch || null,
+        sessionTitle: w?.sessionTitle || null,
+        rexBlockId: blockId,
+        rexSessionId: sessionId
+      }, w ? {
+        workspaceId: w.workspaceId || null,
+        host: w.host,
+        workspacePath: w.workspacePath || null,
+        botName: w.bot || null,
+        title: w.title,
+        terminalId: w.terminalId || null,
+        sessionId: w.sessionId || null,
+        fallbackWorkspaceId: w.parentBotWorkspaceId || null
+      } : null);
+    });
+  }
+
   const tacFilterGroup = document.getElementById('tacFilterGroup');
   if (tacFilterGroup) {
     tacFilterGroup.addEventListener('click', (ev) => {
@@ -5823,6 +6920,7 @@
       if (clearBtn) {
         const sc = clearBtn.getAttribute('data-clear-scope');
         if (sc === 'squad') focusedSquadId = null;
+        if (sc === 'wr-host') { wrHostFilter = null; pinned = null; }
         lastRenderSig = '';
         if (snap) renderDom(snap);
         return;
@@ -5922,6 +7020,8 @@
     }
     fitCache.delete(brainScale);
     fitCache.delete(computeScale);
+    fitCache.delete(wrHostScale);
+    fitCache.delete(wrBlockScale);
     if (typeof applyCockpitFitScale === 'function' && typeof resizeCanvas === 'function') {
       applyCockpitFitScale(true);
       resizeCanvas();
@@ -5930,6 +7030,8 @@
         zoomLayoutRaf = 0;
         fitCache.delete(brainScale);
         fitCache.delete(computeScale);
+        fitCache.delete(wrHostScale);
+        fitCache.delete(wrBlockScale);
         applyCockpitFitScale(true);
         resizeCanvas();
         if (typeof isColorPickerOpen === 'function' && isColorPickerOpen() && colorPickerSquadId) {
@@ -5951,13 +7053,18 @@
     lastAutoFitDims = vpW + 'x' + vpH;
     let targetZoom = computeOptimalResolutionZoom(vpW, vpH);
     applyUserZoom(targetZoom, false, true);
+    const overflowLeft = isWarRoomActive()
+      ? (wrHostBay && wrHostBay.scrollHeight > wrHostBay.clientHeight + 1)
+      : (brainBay && brainBay.scrollHeight > brainBay.clientHeight + 1);
+    const overflowRight = isWarRoomActive()
+      ? (wrBlockBay && wrBlockBay.scrollHeight > wrBlockBay.clientHeight + 1)
+      : (computeBay && computeBay.scrollHeight > computeBay.clientHeight + 1);
     if (
       densityCompact &&
       vpW >= 960 &&
       !isStackedLayout() &&
       targetZoom > FIT_RES_MIN &&
-      ((brainBay && brainBay.scrollHeight > brainBay.clientHeight + 1) ||
-        (computeBay && computeBay.scrollHeight > computeBay.clientHeight + 1))
+      (overflowLeft || overflowRight)
     ) {
       targetZoom = Math.max(FIT_RES_MIN, round05(targetZoom - 0.10));
       applyUserZoom(targetZoom, false, true);
@@ -6894,6 +8001,10 @@
         if (hudOsToggleBtn) hudOsToggleBtn.click();
       } else if (k === 'm') {
         if (matrixToggleBtn) matrixToggleBtn.click();
+      } else if (k === 'w') {
+        if (isRexUiActive(snap)) {
+          setViewMode(currentViewMode === 'war-room' ? 'command-os' : 'war-room', true, true);
+        }
       } else if (k === 'r') {
         if (scanBtn) scanBtn.click();
       } else if ((ev.key === '[' || ev.key === ']') && snap) {
@@ -6924,11 +8035,12 @@
   function rebuildLayoutCache() {
     const z = getUserZoom();
     const invZ = 1 / z;
+    const warRoom = isWarRoomActive();
     const crStage = canvas.getBoundingClientRect();
     const stageRect = (crStage.width > 0 && crStage.height > 0) ? crStage : deckStage.getBoundingClientRect();
     const w = deckStage.clientWidth || (stageRect.width ? stageRect.width * invZ : 450);
     const h = deckStage.clientHeight || (stageRect.height ? stageRect.height * invZ : 520);
-    const laneEl = deckStage.querySelector('.mesh-lane');
+    const laneEl = deckStage.querySelector(warRoom ? '#wrMeshCorridor' : '.mesh-lane');
     const lr = laneEl ? laneEl.getBoundingClientRect() : null;
     const laneBox = lr ? {
       left: (lr.left - stageRect.left) * invZ,
@@ -6937,7 +8049,9 @@
       height: lr.height * invZ,
       bottom: (lr.bottom - stageRect.top) * invZ
     } : null;
-    const br = brainBay.getBoundingClientRect();
+    const leftBayEl = warRoom ? wrHostBay : brainBay;
+    const rightBayEl = warRoom ? wrBlockBay : computeBay;
+    const br = leftBayEl ? leftBayEl.getBoundingClientRect() : { width: 0, height: 0, left: 0, top: 0, bottom: 0 };
     const brainBox = br.width > 0 ? {
       sx: (br.left - stageRect.left) * invZ + 2.5,
       syTop: (br.top - stageRect.top) * invZ + 36,
@@ -6947,12 +8061,12 @@
       top: (br.top - stageRect.top) * invZ,
       bottom: (br.bottom - stageRect.top) * invZ
     } : null;
-    const cr = computeBay ? computeBay.getBoundingClientRect() : null;
+    const cr = rightBayEl ? rightBayEl.getBoundingClientRect() : null;
     const computeRect = cr && cr.width > 0 && cr.height > 0 ? {
       top: (cr.top - stageRect.top) * invZ,
       bottom: (cr.bottom - stageRect.top) * invZ
     } : null;
-    const deckGridEl = document.getElementById('deckGrid');
+    const deckGridEl = document.getElementById(warRoom ? 'wrCockpitGrid' : 'deckGrid');
     const dgr = deckGridEl ? deckGridEl.getBoundingClientRect() : null;
     const clipRect = dgr && dgr.height > 0 ? {
       top: Math.max(0, (dgr.top - stageRect.top) * invZ),
@@ -7038,8 +8152,8 @@
         stageLocalHeight: deckStage.clientHeight,
         brainScale: lastBrainScale,
         computeScale: lastComputeScale,
-        brainScrollable: Boolean(brainBay && brainBay.scrollHeight > brainBay.clientHeight + 1),
-        computeScrollable: Boolean(computeBay && computeBay.scrollHeight > computeBay.clientHeight + 1),
+        brainScrollable: Boolean(leftBayEl && leftBayEl.scrollHeight > leftBayEl.clientHeight + 1),
+        computeScrollable: Boolean(rightBayEl && rightBayEl.scrollHeight > rightBayEl.clientHeight + 1),
         conduitCount: cachedConduits.length,
         clampedCount: cachedConduits.filter((c) => c.edgeClamped).length,
         conduits: cachedConduits.map((c) => ({
@@ -7067,7 +8181,50 @@
 
     // Build and pre-sort conduits once per layout/data update
     const conduits = [];
-    if (snap) {
+    if (warRoom && snap) {
+      const wrHostPorts = new Map();
+      deckStage.querySelectorAll('.wr-host-node[data-wr-host]').forEach((el) => {
+        const hr = el.getBoundingClientRect();
+        if (hr.width <= 0 && hr.height <= 0) return;
+        const port = el.querySelector('.wr-port-out');
+        const pos = port ? relPos(port, stageRect, z) : null;
+        if (pos) wrHostPorts.set(el.getAttribute('data-wr-host'), pos);
+      });
+      deckStage.querySelectorAll('.wr-block-card[data-wr-host]').forEach((el, idx) => {
+        const brCard = el.getBoundingClientRect();
+        if (brCard.width <= 0 && brCard.height <= 0) return;
+        const port = el.querySelector('.wr-port-in');
+        const dst = port ? relPos(port, stageRect, z) : null;
+        if (!dst) return;
+        const hostId = el.getAttribute('data-wr-host');
+        const src = wrHostPorts.get(hostId);
+        if (!src) return;
+        const blockId = el.getAttribute('data-wr-block') || el.getAttribute('data-wr-session') || ('item-' + idx);
+        const oscSt = (el.getAttribute('data-wr-state') || 'idle').toLowerCase();
+        const color =
+          oscSt === 'blocked' ? '#ffb800' :
+          oscSt === 'error' ? '#ff2a85' :
+          oscSt === 'working' ? '#00f0ff' :
+          oscSt === 'done' ? '#00ff9d' :
+          '#7b95b8';
+        const kind =
+          oscSt === 'blocked' ? 'needs-you' :
+          oscSt === 'error' || oscSt === 'working' ? 'worker-live' :
+          oscSt === 'done' ? 'worker-recent' :
+          'standby';
+        conduits.push({
+          uid: 'wr::' + hostId + '::' + blockId,
+          rawSrc: src,
+          rawDst: dst,
+          color,
+          kind,
+          isWorker: true,
+          workerId: blockId,
+          botName: null,
+          hostId
+        });
+      });
+    } else if (snap) {
       const visibleBotHostWorkers = new Set();
       for (const wk of snap.workers || []) {
         if (wk.bot && workerPorts.has(wk.id)) {
@@ -7205,8 +8362,13 @@
       window.innerWidth >= 960 &&
       !isStackedLayout()
     );
-    lastBrainScale = applyBayFitScale(brainBay, brainScale, fitEnabled, force);
-    lastComputeScale = applyBayFitScale(computeBay, computeScale, fitEnabled, force);
+    if (isWarRoomActive()) {
+      lastBrainScale = applyBayFitScale(wrHostBay, wrHostScale, fitEnabled, force);
+      lastComputeScale = applyBayFitScale(wrBlockBay, wrBlockScale, fitEnabled, force);
+    } else {
+      lastBrainScale = applyBayFitScale(brainBay, brainScale, fitEnabled, force);
+      lastComputeScale = applyBayFitScale(computeBay, computeScale, fitEnabled, force);
+    }
   }
 
   function resizeCanvas() {
@@ -7255,6 +8417,8 @@
   }
   if (brainBay) brainBay.addEventListener('scroll', scheduleLayoutCacheRefresh, { passive: true });
   if (computeBay) computeBay.addEventListener('scroll', scheduleLayoutCacheRefresh, { passive: true });
+  if (wrHostBay) wrHostBay.addEventListener('scroll', scheduleLayoutCacheRefresh, { passive: true });
+  if (wrBlockBay) wrBlockBay.addEventListener('scroll', scheduleLayoutCacheRefresh, { passive: true });
   window.addEventListener('scroll', scheduleLayoutCacheRefresh, { passive: true });
 
   if (typeof ResizeObserver !== 'undefined') {
@@ -7262,8 +8426,12 @@
     ro.observe(deckStage);
     const deckGridEl = document.getElementById('deckGrid');
     if (deckGridEl) ro.observe(deckGridEl);
+    const wrCockpitGridEl = document.getElementById('wrCockpitGrid');
+    if (wrCockpitGridEl) ro.observe(wrCockpitGridEl);
     if (brainBay) ro.observe(brainBay);
     if (computeBay) ro.observe(computeBay);
+    if (wrHostBay) ro.observe(wrHostBay);
+    if (wrBlockBay) ro.observe(wrBlockBay);
   }
   resizeCanvas();
   if (fitResActive && densityCompact) {
