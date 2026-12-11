@@ -83,6 +83,7 @@ declare module 'node:fs/promises' {
 
 declare module 'node:crypto' {
   export function randomBytes(size: number): { toString(enc: 'hex'): string }
+  export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean
 }
 
 declare module 'node:http' {
@@ -91,9 +92,12 @@ declare module 'node:http' {
     url?: string
     statusCode?: number
     headers: Record<string, string | string[] | undefined>
+    socket?: { remoteAddress?: string }
+    destroy(): void
     on(event: 'data', listener: (chunk: Uint8Array | string) => void): void
     on(event: 'end', listener: () => void): void
     on(event: 'close', listener: () => void): void
+    on(event: 'error', listener: (err: Error) => void): void
   }
   export interface ClientRequest {
     on(event: 'error', listener: (err: Error) => void): void
