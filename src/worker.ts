@@ -2247,8 +2247,7 @@ export function matchWorkerToRexBlock(
 ): RexBlockInfo | null {
   if (!Array.isArray(blocks) || blocks.length === 0) return null
   if (worker.rexBlockId) {
-    const byId = blocks.find((b) => b.blockId === worker.rexBlockId)
-    if (byId) return byId
+    return blocks.find((b) => b.blockId === worker.rexBlockId) || null
   }
   if (worker.dispatchId) {
     const byDisp = blocks.find((b) => b.label && b.label === worker.dispatchId)
@@ -4331,8 +4330,13 @@ export async function collectHqSnapshot(
     for (const h of hosts) {
       const hr = hostRexByHost.get(h.id)
       if (hr && hr.available) {
-        h.rex = hr
-        if ((hr.records && hr.records.length > 0) || (hr.blocks || []).some((b) => b.oscState && b.oscState !== 'idle')) {
+        const cloned: HostRexTelemetry = {
+          ...hr,
+          blocks: Array.isArray(hr.blocks) ? hr.blocks.map((b) => ({ ...b })) : hr.blocks
+        }
+        h.rex = cloned
+        hostRexByHost.set(h.id, cloned)
+        if ((cloned.records && cloned.records.length > 0) || (cloned.blocks || []).some((b) => b.oscState && b.oscState !== 'idle')) {
           rexReportedActiveOsc = true
         }
       }
@@ -4773,7 +4777,7 @@ export async function collectHqSnapshot(
       for (const blk of hr.blocks) {
         const matchedW =
           workerByHostBlock.get(`${h.id}::${blk.blockId}`) ||
-          hostWorkers.find((w) => matchWorkerToRexBlock(w, [blk]) !== null) ||
+          hostWorkers.find((w) => (!w.rexBlockId || w.rexBlockId === blk.blockId) && matchWorkerToRexBlock(w, [blk]) !== null) ||
           null
         const nyDirect =
           needsYouByHostBlock.get(`${h.id}::${blk.blockId}`) ||
@@ -4785,18 +4789,23 @@ export async function collectHqSnapshot(
         const botInfo = botLookupName ? botInfoByNameLower.get(botLookupName.toLowerCase()) || null : null
         const botMeta = botLookupName ? botMetaByNameLower.get(botLookupName.toLowerCase()) || null : null
         const botNeedsList = botLookupName
-          ? (needsYouByBot.get(botLookupName.toLowerCase()) || []).filter(
-              (n) => (!n.rexBlockId || n.rexBlockId === blk.blockId) && (!nyDirect || n.id !== nyDirect.id)
-            )
+          ? (needsYouByBot.get(botLookupName.toLowerCase()) || []).filter((n) => {
+              if (n.host !== h.id) return false
+              if (n.rexBlockId && n.rexBlockId !== blk.blockId) return false
+              if (n.kind === 'permission' && typeof n.id === 'string' && n.id.startsWith('perm:')) {
+                if (!matchedW || n.id !== `perm:${matchedW.host}:${matchedW.id}`) return false
+              }
+              if (nyDirect && n.id === nyDirect.id) return false
+              return true
+            })
           : []
         const nyFromBot =
           (matchedW?.workspaceId
             ? botNeedsList.find((n) => n.workspaceId === matchedW.workspaceId || n.chatWorkspaceId === matchedW.workspaceId)
             : undefined) ||
-          botNeedsList.find((n) => n.host === h.id && n.number !== null) ||
-          botNeedsList.find((n) => n.number !== null) ||
-          botNeedsList[0] ||
-          null
+          ((matchedW && (nyDirect || blk.oscState === 'blocked'))
+            ? botNeedsList.find((n) => n.number !== null) || botNeedsList[0] || null
+            : null)
         const nyResolved = nyDirect || nyFromBot
         const resolvedItemNumber =
           typeof nyDirect?.number === 'number'

@@ -107,10 +107,10 @@ Inside `#wrBlockScale` (preserving strict **1-column** layout and `applyBayFitSc
 | # | Item | Target | Status |
 | --- | --- | --- | --- |
 | 1 | Gate 1 architecture & design doc | `docs/design-v090-commander-war-room.md` | Done |
-| 2 | Add optional Commander attribution fields to `RexBlockInfo` | `src/protocol.ts` | Planned |
-| 3 | Correlate matched workers, bots, branches, workspaces & `needsYou` onto `HostRexTelemetry.blocks[]` (strictly real entities) | `src/worker.ts` | Planned |
-| 4 | Branch `drawFrame()` for War Room blueprint grid, `calibrating`/`locked` Phase-Lock sync, 3D Octahedron Core, chevron beam conduits, and `__hqLayoutMetrics()` | `src/panel.html` | Planned |
-| 5 | Partition `#wrBlockBay` (`COMMANDER DECISION LOCK` / `FLEET EXECUTION MATRIX`), render real attribution pills, wire `[ORCA ↗]`, and update `REC 1080P` parity | `src/panel.html` | Planned |
-| 6 | Bump manifest version `0.9.0` & description (identical `capabilities`/`execution`/`contributes`) + update `README.md` | `orca-plugin.json`, `README.md` | Planned |
-| 7 | Add `v0.9.0` unit attribution tests & Chrome 146 CDP E2E assertions | `src/worker.test.ts` | Planned |
-| 8 | Validate manifest, strip-types/JS syntax checks, full test suite, and CJK/private-string hygiene scan | All tracked files | Planned |
+| 2 | Add optional Commander attribution fields to `RexBlockInfo` | `src/protocol.ts` | Done |
+| 3 | Correlate matched workers, bots, branches, workspaces & `needsYou` onto `HostRexTelemetry.blocks[]` (strictly real entities) | `src/worker.ts` | Done |
+| 4 | Branch `drawFrame()` for War Room blueprint grid, `calibrating`/`locked` Phase-Lock sync, 3D Octahedron Core, chevron beam conduits, and `__hqLayoutMetrics()` | `src/panel.html` | Done |
+| 5 | Partition `#wrBlockBay` (`COMMANDER DECISION LOCK` / `FLEET EXECUTION MATRIX`), render real attribution pills, wire `[ORCA ↗]`, and update `REC 1080P` parity | `src/panel.html` | Done |
+| 6 | Bump manifest version `0.9.0` & description (identical `capabilities`/`execution`/`contributes`) + update `README.md` | `orca-plugin.json`, `README.md` | Done |
+| 7 | Add `v0.9.0` unit attribution tests & Chrome 146 CDP E2E assertions | `src/worker.test.ts` | Done |
+| 8 | Validate manifest, strip-types/JS syntax checks, full test suite, and CJK/private-string hygiene scan | All tracked files | Done |
