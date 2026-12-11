@@ -16,6 +16,7 @@ import type {
   HostId,
   HostMetrics,
   HostNodeInfo,
+  HostRexTelemetry,
   HqEventEntry,
   HqLayoutConfig,
   HqOpsFeedEntry,
@@ -30,9 +31,18 @@ import type {
   NeedsYouItem,
   OpenNeedsYouInput,
   OpenNeedsYouOutput,
+  OpenRexSessionInput,
+  OpenRexSessionOutput,
   OpenSessionInput,
   OpenSessionOutput,
   OpenWallOutput,
+  RexBlockInfo,
+  RexFleetOverview,
+  RexIntegrationMode,
+  RexOscKind,
+  RexOscState,
+  RexProgramStatusRecord,
+  RsiEvalMetrics,
   SaveEndpointOutput,
   SaveVideoInput,
   SaveVideoOutput,
@@ -60,6 +70,46 @@ export type RelayCliRunner = (hubSshTarget: string, args: string[]) => Promise<u
 export type MetricsRunner = (hostId: string, sshTarget?: string | null, hubSshTarget?: string | null) => Promise<HostMetrics | null>
 export type VideoSaver = (input: SaveVideoInput) => Promise<SaveVideoOutput>
 export type WallOpener = (url: string) => Promise<boolean>
+
+export type RexDiscoveredHost = {
+  label: string
+  endpointHost?: string | null
+}
+
+export type RexUsageStats = {
+  waitAvoidedTurns: number
+  capturesCount: number
+  failOnlyCapturesCount: number
+  capturedTrimBytes: number
+  estimatedRawBytes: number
+}
+
+export type RexHostProbeRunner = {
+  discoverHosts?: () => Promise<RexDiscoveredHost[]>
+  probeHost: (params: {
+    hostId: HostId
+    isLocal: boolean
+    sshTarget?: string | null
+    rexHostLabel?: string | null
+  }) => Promise<HostRexTelemetry | null>
+  captureBlock?: (params: {
+    hostId: HostId
+    isLocal: boolean
+    sshTarget?: string | null
+    rexHostLabel?: string | null
+    blockId: string
+  }) => Promise<{ lines: string[]; rawBytes: number; oscStatus?: RexProgramStatusRecord | null } | null>
+  openSession?: (params: {
+    hostId: HostId
+    isLocal: boolean
+    sshTarget?: string | null
+    rexHostLabel?: string | null
+    sessionId?: string | null
+    blockId?: string | null
+  }) => Promise<OpenRexSessionOutput>
+}
+
+export type RsiEvalRunner = () => Promise<RsiEvalMetrics | null>
 
 export type HubRelayTarget = {
   baseUrl: string
@@ -118,6 +168,7 @@ export type HubRelayChildPayload = {
   dispatches?: RawBotDispatch[]
   needsYou?: RawNeedsYouItem[]
   metrics?: HostMetrics | null
+  rex?: HostRexTelemetry | null
 }
 
 export type HubRelaySnapshotPayload = {
@@ -129,6 +180,7 @@ export type HubRelaySnapshotPayload = {
     worktrees?: RawWorktreePs[]
     dispatches?: RawBotDispatch[]
     needsYou?: RawNeedsYouItem[]
+    rex?: HostRexTelemetry | null
   }
   children?: HubRelayChildPayload[]
 }
@@ -141,6 +193,8 @@ export type HubRelayInspectPayload = {
   terminalId?: string | null
   botName?: string | null
   itemNumber?: number | null
+  rexBlockId?: string | null
+  rexSessionId?: string | null
 }
 
 export type HubRelayInspectResponse = {
@@ -151,6 +205,10 @@ export type HubRelayInspectResponse = {
   botChats?: BotChatPreview[]
   needsYouDetail?: NeedsYouInspectDetail | null
   worktreeExists?: boolean | null
+  rexBlockId?: string | null
+  rexSessionId?: string | null
+  rexOscStatus?: RexProgramStatusRecord | null
+  captureSource?: 'rex' | 'orca' | null
 }
 
 export type HubRelayClient = {
@@ -165,6 +223,7 @@ export type PluginConfig = {
   hubRelays: Record<string, HubRelayTarget>
   showLocalHost: boolean
   pollIntervalSec: number
+  rexIntegration: RexIntegrationMode
 }
 
 function isTailscaleIp(ip: string | null | undefined): boolean {
@@ -1369,6 +1428,22 @@ export function diffSnapshotOpsFeed(
           { host: h.id }
         )
       }
+      if (nextSnap.rex?.rexAvailable && nextSnap.rex.mode !== 'off') {
+        const prevErr = ph.rex?.oscCounts?.error ?? 0
+        const nextErr = h.rex?.oscCounts?.error ?? 0
+        if (nextErr > prevErr) {
+          const errRec =
+            h.rex?.records?.find((r) => r.state === 'error') ||
+            h.rex?.blocks?.find((b) => b.oscState === 'error')
+          const errLabel =
+            (errRec && 'title' in errRec ? errRec.title : undefined) ||
+            (errRec && 'oscTitle' in errRec ? errRec.oscTitle : undefined) ||
+            (errRec && 'sessionLabel' in errRec ? errRec.sessionLabel : undefined) ||
+            (errRec && 'label' in errRec ? errRec.label : undefined) ||
+            'Rex Terminal'
+          mkEntry('crit', 'host', `REX OSC ERROR · ${errLabel} on ${h.label}`, { host: h.id })
+        }
+      }
     }
   }
 
@@ -1866,6 +1941,843 @@ function extractTerminalTail(termRes: unknown): { terminalStatus: string | null;
   return { terminalStatus, terminalTail: kept }
 }
 
+const VALID_REX_OSC_STATES = new Set<RexOscState>(['idle', 'working', 'done', 'blocked', 'error'])
+const VALID_REX_OSC_KINDS = new Set<RexOscKind>(['permission', 'question', 'auth'])
+
+export function isValidRexId(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  if (trimmed.length < 1 || trimmed.length > 128) return false
+  if (trimmed.startsWith('-')) return false
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return false
+  return /^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/.test(trimmed)
+}
+
+export function normalizeRexPwdPath(rawPwd: unknown): string | null {
+  if (typeof rawPwd !== 'string') return null
+  const trimmed = rawPwd.trim()
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return null
+  let p = trimmed
+  if (/^file:\/\//i.test(p)) {
+    try {
+      const u = new URL(p)
+      p = decodeURIComponent(u.pathname || '')
+      if (/^\/[a-zA-Z]:\//.test(p)) p = p.slice(1)
+    } catch {
+      return null
+    }
+  }
+  p = p.replace(/\\/g, '/')
+  if (p.length > 1) p = p.replace(/\/+$/, '')
+  return p || null
+}
+
+export function normalizePathForMatch(rawPath: unknown): string {
+  const normalized = normalizeRexPwdPath(rawPath)
+  return normalized ? normalized : ''
+}
+
+export function normalizeRexOscState(raw: unknown): RexOscState {
+  if (typeof raw !== 'string') return 'idle'
+  const lower = raw.trim().toLowerCase()
+  return VALID_REX_OSC_STATES.has(lower as RexOscState) ? (lower as RexOscState) : 'idle'
+}
+
+export function normalizeRexOscKind(raw: unknown): RexOscKind | null {
+  if (typeof raw !== 'string') return null
+  const lower = raw.trim().toLowerCase()
+  return VALID_REX_OSC_KINDS.has(lower as RexOscKind) ? (lower as RexOscKind) : null
+}
+
+function parseOscProgressVal(raw: unknown): number | null {
+  const num = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN
+  if (!Number.isFinite(num) || num < 0 || num > 100) return null
+  return Math.round(num)
+}
+
+function parseOscColonPairsString(
+  rawStr: string,
+  ctx: { blockId: string; blockLabel?: string | null; sessionId: string; sessionLabel?: string | null; cwd?: string | null }
+): RexProgramStatusRecord[] {
+  const trimmed = rawStr.trim()
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return []
+  const parts = trimmed.split(/[;:]/).map((s) => s.trim()).filter(Boolean)
+  if (parts.length === 0) return []
+
+  const kv: Record<string, string> = {}
+  let positionalState: RexOscState | null = null
+  let positionalKind: RexOscKind | null = null
+  let positionalProgress: number | null = null
+
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    const eq = part.indexOf('=')
+    if (eq > 0) {
+      const k = part.slice(0, eq).trim().toLowerCase()
+      const v = part.slice(eq + 1).trim()
+      if (k && v) kv[k] = v
+      continue
+    }
+    const lower = part.toLowerCase()
+    if (
+      (lower === 'state' || lower === 'kind' || lower === 'progress' || lower === 'app' || lower === 'title' || lower === 'msg' || lower === 'id') &&
+      i + 1 < parts.length
+    ) {
+      kv[lower] = parts[i + 1].trim()
+      i += 1
+      continue
+    }
+    if (!positionalState && VALID_REX_OSC_STATES.has(lower as RexOscState)) {
+      positionalState = lower as RexOscState
+    } else if (!positionalKind && VALID_REX_OSC_KINDS.has(lower as RexOscKind)) {
+      positionalKind = lower as RexOscKind
+    } else if (positionalProgress === null && /^\d{1,3}$/.test(lower)) {
+      positionalProgress = parseOscProgressVal(lower)
+    }
+  }
+
+  const rawState = kv.state ?? positionalState
+  if (typeof rawState !== 'string' || !VALID_REX_OSC_STATES.has(rawState.trim().toLowerCase() as RexOscState)) {
+    return []
+  }
+
+  const state = rawState.trim().toLowerCase() as RexOscState
+  const kind = normalizeRexOscKind(kv.kind ?? positionalKind)
+  const progress = parseOscProgressVal(kv.progress ?? kv.pct ?? positionalProgress)
+  return [
+    {
+      id: kv.id || null,
+      blockId: ctx.blockId,
+      blockLabel: ctx.blockLabel ?? null,
+      sessionId: ctx.sessionId,
+      sessionLabel: ctx.sessionLabel ?? null,
+      state,
+      kind,
+      progress,
+      app: kv.app || null,
+      title: kv.title || null,
+      msg: kv.msg || null,
+      cwd: ctx.cwd ?? null,
+      updatedAt: null
+    }
+  ]
+}
+
+export function parseRexProgramStatusRecords(
+  raw: unknown,
+  ctx?: { blockId?: string; blockLabel?: string | null; sessionId?: string; sessionLabel?: string | null; cwd?: string | null }
+): RexProgramStatusRecord[] {
+  const safeCtx = {
+    blockId: ctx?.blockId || '',
+    blockLabel: ctx?.blockLabel ?? null,
+    sessionId: ctx?.sessionId || '',
+    sessionLabel: ctx?.sessionLabel ?? null,
+    cwd: ctx?.cwd ?? null
+  }
+  if (raw === null || raw === undefined) return []
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return []
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        return parseRexProgramStatusRecords(JSON.parse(trimmed), safeCtx)
+      } catch {
+        return []
+      }
+    }
+    return parseOscColonPairsString(trimmed, safeCtx)
+  }
+  if (typeof raw !== 'object') return []
+
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray((raw as { records?: unknown }).records)
+      ? ((raw as { records: unknown[] }).records)
+      : []
+
+  const out: RexProgramStatusRecord[] = []
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const rec = item as Record<string, unknown>
+    if (typeof rec.state !== 'string' || !rec.state.trim()) continue
+    const state = normalizeRexOscState(rec.state)
+    const kind = normalizeRexOscKind(rec.kind)
+    const progress = parseOscProgressVal(rec.progress)
+    const app =
+      typeof rec.effective_app === 'string' && rec.effective_app.trim()
+        ? rec.effective_app.trim()
+        : (typeof rec.app === 'string' && rec.app.trim() ? rec.app.trim() : null)
+    const title = typeof rec.title === 'string' && rec.title.trim() ? rec.title.trim().slice(0, 140) : null
+    const msg = typeof rec.msg === 'string' && rec.msg.trim() ? rec.msg.trim().slice(0, 220) : null
+    const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim().slice(0, 120) : null
+    const updatedAt = typeof rec.updated_at === 'string' && rec.updated_at.trim() ? rec.updated_at.trim() : null
+    out.push({
+      id,
+      blockId: safeCtx.blockId,
+      blockLabel: safeCtx.blockLabel,
+      sessionId: safeCtx.sessionId,
+      sessionLabel: safeCtx.sessionLabel,
+      state,
+      kind,
+      progress,
+      app,
+      title,
+      msg,
+      cwd: safeCtx.cwd,
+      updatedAt
+    })
+  }
+  return out
+}
+
+export function pickPrimaryRexStatusRecord(records: RexProgramStatusRecord[]): RexProgramStatusRecord | null {
+  if (!records.length) return null
+  const rank = (s: RexOscState): number => {
+    if (s === 'blocked') return 5
+    if (s === 'error') return 4
+    if (s === 'working') return 3
+    if (s === 'done') return 2
+    return 1
+  }
+  return [...records].sort((a, b) => rank(b.state) - rank(a.state))[0] || null
+}
+
+export function parseRexResumeRecords(raw: unknown): {
+  trustedCount: number
+  totalCount: number
+  trusted: boolean | null
+  rule: string | null
+  cwd: string | null
+} {
+  if (!raw || typeof raw !== 'object') {
+    return { trustedCount: 0, totalCount: 0, trusted: null, rule: null, cwd: null }
+  }
+  const records = Array.isArray((raw as { records?: unknown }).records)
+    ? ((raw as { records: unknown[] }).records)
+    : []
+  let trustedCount = 0
+  let totalCount = 0
+  let chosenRec: Record<string, unknown> | null = null
+  let firstRec: Record<string, unknown> | null = null
+  for (const item of records) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const rec = item as Record<string, unknown>
+    totalCount += 1
+    if (rec.trusted === true) trustedCount += 1
+    if (!firstRec) firstRec = rec
+    if (rec.chosen === true && !chosenRec) chosenRec = rec
+  }
+  const picked = chosenRec || firstRec
+  if (!picked) {
+    return { trustedCount, totalCount, trusted: null, rule: null, cwd: null }
+  }
+  const trusted = typeof picked.trusted === 'boolean' ? picked.trusted : false
+  const rule = trusted && typeof picked.rule === 'string' && picked.rule.trim() ? picked.rule.trim() : null
+  const cwd = normalizeRexPwdPath(picked.cwd)
+  return { trustedCount, totalCount, trusted, rule, cwd }
+}
+
+export function matchWorkerToRexBlock(
+  worker: { id: string; dispatchId?: string | null; workspacePath?: string | null; rexBlockId?: string | null },
+  blocks: RexBlockInfo[] | undefined | null
+): RexBlockInfo | null {
+  if (!Array.isArray(blocks) || blocks.length === 0) return null
+  if (worker.rexBlockId) {
+    const byId = blocks.find((b) => b.blockId === worker.rexBlockId)
+    if (byId) return byId
+  }
+  if (worker.dispatchId) {
+    const byDisp = blocks.find((b) => b.label && b.label === worker.dispatchId)
+    if (byDisp) return byDisp
+  }
+  if (worker.id) {
+    const byWorkerId = blocks.find((b) => b.label && b.label === worker.id)
+    if (byWorkerId) return byWorkerId
+  }
+  const wPath = normalizePathForMatch(worker.workspacePath)
+  if (wPath) {
+    const byCwd = blocks.find((b) => {
+      const bCwd = normalizePathForMatch(b.cwd)
+      return Boolean(bCwd && bCwd === wPath)
+    })
+    if (byCwd) return byCwd
+  }
+  return null
+}
+
+export function computeRexTokenSavings(stats: RexUsageStats): {
+  tokenSavingsPct: number | null
+  capturedTrimBytes: number
+  estimatedRawBytes: number
+  waitAvoidedTurns: number
+  capturesCount: number
+  failOnlyCapturesCount: number
+} {
+  const waitAvoidedTurns = Math.max(0, Math.round(stats.waitAvoidedTurns || 0))
+  const capturesCount = Math.max(0, Math.round(stats.capturesCount || 0))
+  const failOnlyCapturesCount = Math.max(0, Math.round(stats.failOnlyCapturesCount || 0))
+  const capturedTrimBytes = Math.max(0, Math.round(stats.capturedTrimBytes || 0))
+  const estimatedRawBytes = Math.max(0, Math.round(stats.estimatedRawBytes || 0))
+
+  const actual = capturedTrimBytes + waitAvoidedTurns * 160
+  const baseline = estimatedRawBytes + waitAvoidedTurns * 2400
+  const tokenSavingsPct =
+    (capturesCount === 0 && waitAvoidedTurns === 0) || baseline <= 0
+      ? null
+      : Math.max(0, Math.min(99, Math.round((1 - actual / baseline) * 100)))
+
+  return {
+    tokenSavingsPct,
+    capturedTrimBytes,
+    estimatedRawBytes,
+    waitAvoidedTurns,
+    capturesCount,
+    failOnlyCapturesCount
+  }
+}
+
+export function parseRsiEvalAuditJson(raw: unknown): RsiEvalMetrics | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  const fleet = obj.fleet && typeof obj.fleet === 'object' ? (obj.fleet as Record<string, unknown>) : null
+  if (!fleet) return null
+
+  const numOrNull = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null
+
+  const tel = obj.telemetry && typeof obj.telemetry === 'object' ? (obj.telemetry as Record<string, unknown>) : null
+  const orch = tel?.orchestration_db && typeof tel.orchestration_db === 'object'
+    ? (tel.orchestration_db as Record<string, unknown>)
+    : null
+  let depthLe2Pct: number | null = null
+  if (orch && typeof orch.bot_requests_total === 'number' && orch.bot_requests_total > 0 && typeof orch.bot_requests_depth_le_2 === 'number') {
+    depthLe2Pct = Math.round((orch.bot_requests_depth_le_2 / orch.bot_requests_total) * 1000) / 10
+  }
+
+  return {
+    available: true,
+    generatedAt: typeof obj.generated_at === 'string' ? obj.generated_at : null,
+    botCount: typeof fleet.bot_count === 'number' ? fleet.bot_count : undefined,
+    controllability: numOrNull(fleet.avg_controllability),
+    efficiency: numOrNull(fleet.avg_efficiency),
+    tokenEconomy: numOrNull(fleet.avg_token_economy),
+    composite: numOrNull(fleet.avg_composite),
+    hardGateViolations: typeof fleet.hard_gate_violations_total === 'number' ? fleet.hard_gate_violations_total : 0,
+    depthLe2Pct
+  }
+}
+
+export function computeRexFleetOverview(params: {
+  mode: RexIntegrationMode
+  hosts: HostNodeInfo[]
+  hostRexByHost: Map<HostId, HostRexTelemetry>
+  usageStats: RexUsageStats
+  rsiEval: RsiEvalMetrics | null
+}): RexFleetOverview {
+  const { mode, hosts, hostRexByHost, usageStats, rsiEval } = params
+  if (mode === 'off') {
+    return {
+      mode: 'off',
+      rexAvailable: false,
+      enabledHosts: 0,
+      totalHosts: hosts.length,
+      totalSessions: 0,
+      totalBlocks: 0,
+      avgLatencyMs: null,
+      maxLatencyMs: null,
+      restoreTrustedCount: 0,
+      restoreTotalCount: 0,
+      restorePct: null,
+      oscCounts: { working: 0, blocked: 0, done: 0, error: 0 },
+      tokenSavingsPct: null,
+      capturedTrimBytes: 0,
+      estimatedRawBytes: 0,
+      waitAvoidedTurns: 0,
+      capturesCount: 0,
+      failOnlyCapturesCount: 0,
+      hosts: [],
+      rsiEval: null
+    }
+  }
+
+  let enabledHosts = 0
+  let totalSessions = 0
+  let totalBlocks = 0
+  let restoreTrustedCount = 0
+  let restoreTotalCount = 0
+  const latencies: number[] = []
+  const oscCounts = { working: 0, blocked: 0, done: 0, error: 0 }
+  const hostRows: RexFleetOverview['hosts'] = []
+
+  for (const h of hosts) {
+    const r = hostRexByHost.get(h.id)
+    if (r && r.available) {
+      enabledHosts += 1
+      totalSessions += r.sessionCount || 0
+      totalBlocks += r.blockCount || 0
+      restoreTrustedCount += r.restoreTrustedCount || 0
+      restoreTotalCount += r.restoreTotalCount || 0
+      oscCounts.working += r.oscCounts?.working || 0
+      oscCounts.blocked += r.oscCounts?.blocked || 0
+      oscCounts.done += r.oscCounts?.done || 0
+      oscCounts.error += r.oscCounts?.error || 0
+      if (typeof r.latencyMs === 'number' && Number.isFinite(r.latencyMs)) {
+        latencies.push(r.latencyMs)
+      }
+      hostRows.push({
+        hostId: h.id,
+        label: h.label,
+        available: true,
+        version: r.version ?? null,
+        sessionCount: r.sessionCount || 0,
+        blockCount: r.blockCount || 0,
+        latencyMs: typeof r.latencyMs === 'number' ? Math.round(r.latencyMs) : null,
+        restorePct: r.restorePct ?? null,
+        oscBlocked: r.oscCounts?.blocked || 0,
+        oscWorking: r.oscCounts?.working || 0,
+        oscError: r.oscCounts?.error || 0
+      })
+    } else {
+      hostRows.push({
+        hostId: h.id,
+        label: h.label,
+        available: false,
+        version: null,
+        sessionCount: 0,
+        blockCount: 0,
+        latencyMs: null,
+        restorePct: null,
+        oscBlocked: 0,
+        oscWorking: 0,
+        oscError: 0
+      })
+    }
+  }
+
+  const rexAvailable = enabledHosts > 0
+  const avgLatencyMs = latencies.length > 0 ? Math.round(latencies.reduce((a, v) => a + v, 0) / latencies.length) : null
+  const maxLatencyMs = latencies.length > 0 ? Math.round(Math.max(...latencies)) : null
+  const restorePct = restoreTotalCount > 0 ? Math.round((restoreTrustedCount / restoreTotalCount) * 100) : null
+  const savings = computeRexTokenSavings(usageStats)
+
+  return {
+    mode,
+    rexAvailable,
+    enabledHosts,
+    totalHosts: hosts.length,
+    totalSessions,
+    totalBlocks,
+    avgLatencyMs,
+    maxLatencyMs,
+    restoreTrustedCount,
+    restoreTotalCount,
+    restorePct,
+    oscCounts,
+    tokenSavingsPct: rexAvailable ? savings.tokenSavingsPct : null,
+    capturedTrimBytes: rexAvailable ? savings.capturedTrimBytes : 0,
+    estimatedRawBytes: rexAvailable ? savings.estimatedRawBytes : 0,
+    waitAvoidedTurns: rexAvailable ? savings.waitAvoidedTurns : 0,
+    capturesCount: rexAvailable ? savings.capturesCount : 0,
+    failOnlyCapturesCount: rexAvailable ? savings.failOnlyCapturesCount : 0,
+    hosts: rexAvailable ? hostRows : [],
+    rsiEval: rexAvailable ? rsiEval : null
+  }
+}
+
+let cachedRexBin: string | null | undefined
+async function resolveRexBin(): Promise<string | null> {
+  if (cachedRexBin !== undefined) return cachedRexBin
+  const candidates: string[] = []
+  if (process.env.REX_BIN) candidates.push(process.env.REX_BIN)
+  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean)
+  for (const dir of pathDirs) candidates.push(path.join(dir, 'rex'))
+  candidates.push(
+    path.join(os.homedir(), '.local', 'bin', 'rex'),
+    '/opt/homebrew/bin/rex',
+    '/usr/local/bin/rex',
+    '/usr/bin/rex'
+  )
+  for (const c of candidates) {
+    try {
+      await fs.access(c, fs.constants.X_OK)
+      cachedRexBin = c
+      return c
+    } catch {}
+  }
+  cachedRexBin = null
+  return null
+}
+
+async function runRexCliText(
+  args: string[],
+  opts: { rexHostLabel?: string | null; sshTarget?: string | null; isLocal: boolean; timeoutMs?: number }
+): Promise<string | null> {
+  const timeout = opts.timeoutMs ?? 2400
+  if (opts.isLocal || opts.rexHostLabel) {
+    const rexBin = await resolveRexBin()
+    if (!rexBin) return null
+    const fullArgs = ['--autostart=false', '--timeout', '2s']
+    if (!opts.isLocal && opts.rexHostLabel) {
+      if (!isValidRexId(opts.rexHostLabel)) return null
+      fullArgs.push('-S', opts.rexHostLabel.trim())
+    }
+    fullArgs.push(...args)
+    try {
+      const { stdout } = await execFileAsync(rexBin, fullArgs, {
+        timeout,
+        maxBuffer: 2 * 1024 * 1024
+      })
+      return stdout
+    } catch {
+      return null
+    }
+  }
+  if (opts.sshTarget && /^[a-zA-Z0-9._@-]+$/.test(opts.sshTarget)) {
+    const safeArgs = ['--autostart=false', '--timeout', '2s', ...args]
+    if (!safeArgs.every((a) => /^[a-zA-Z0-9:._=/{}-]+$/.test(a))) return null
+    const quoted = safeArgs.map((a) => `'${a}'`).join(' ')
+    const cmd = `PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; REX=$(command -v rex 2>/dev/null); [ -n "$REX" ] && "$REX" ${quoted}`
+    try {
+      const { stdout } = await execFileAsync(
+        'ssh',
+        [
+          '-o', 'BatchMode=yes',
+          '-o', 'ConnectTimeout=2',
+          '-o', 'ControlMaster=auto',
+          '-o', 'ControlPersist=120',
+          '-o', 'ControlPath=/tmp/orca-hq-ssh-%C',
+          opts.sshTarget,
+          cmd
+        ],
+        { timeout: timeout + 800, maxBuffer: 2 * 1024 * 1024 }
+      )
+      return stdout
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+async function runRexCliJson(
+  args: string[],
+  opts: { rexHostLabel?: string | null; sshTarget?: string | null; isLocal: boolean; timeoutMs?: number }
+): Promise<unknown | null> {
+  const out = await runRexCliText(args, opts)
+  if (!out) return null
+  const trimmed = out.trim()
+  if (!trimmed) return null
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+}
+
+async function mapConcurrentBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let nextIdx = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIdx < items.length) {
+      const i = nextIdx++
+      results[i] = await fn(items[i])
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
+export const noopRexProbeRunner: RexHostProbeRunner = {
+  async discoverHosts() { return [] },
+  async probeHost() { return null },
+  async captureBlock() { return null },
+  async openSession() { return { opened: false, mode: 'none', detail: 'Rex integration disabled' } }
+}
+
+export const defaultRexProbeRunner: RexHostProbeRunner = {
+  async discoverHosts(): Promise<RexDiscoveredHost[]> {
+    const raw = await runRexCliJson(['hosts', 'list', '--json'], { isLocal: true })
+    if (!raw || typeof raw !== 'object') return []
+    const hostsArr = Array.isArray((raw as { hosts?: unknown }).hosts) ? ((raw as { hosts: unknown[] }).hosts) : []
+    const out: RexDiscoveredHost[] = []
+    for (const entry of hostsArr) {
+      const h = entry && typeof entry === 'object' ? (entry as { host?: Record<string, unknown> }).host : null
+      if (!h) continue
+      const label = typeof h.label === 'string' ? h.label.trim() : ''
+      if (!isValidRexId(label)) continue
+      const eps = Array.isArray(h.endpoints) ? h.endpoints : []
+      const firstEp = typeof eps[0] === 'string' ? eps[0] : ''
+      out.push({ label, endpointHost: extractEndpointHost(firstEp) })
+    }
+    return out
+  },
+  async probeHost({ isLocal, sshTarget, rexHostLabel }): Promise<HostRexTelemetry | null> {
+    const t0 = Date.now()
+    const cliOpts = { isLocal, sshTarget, rexHostLabel }
+    const [whoamiRaw, lsRaw, clientsRaw] = await Promise.all([
+      runRexCliJson(['whoami', '--json'], cliOpts),
+      runRexCliJson(['ls', '--json'], cliOpts),
+      runRexCliJson(['client', 'ls', '--json'], cliOpts)
+    ])
+    if (!whoamiRaw || typeof whoamiRaw !== 'object') return null
+
+    const whoami = whoamiRaw as Record<string, unknown>
+    const version = typeof whoami.rex_version === 'string' ? whoami.rex_version : null
+    const sessionsList = Array.isArray((lsRaw as { sessions?: unknown })?.sessions)
+      ? ((lsRaw as { sessions: Array<{ session_id?: string; label?: string }> }).sessions)
+      : []
+    const sessionCount =
+      sessionsList.length > 0
+        ? sessionsList.length
+        : (typeof whoami.session_count === 'number' ? whoami.session_count : 0)
+
+    const clientsArr = Array.isArray((clientsRaw as { clients?: unknown })?.clients)
+      ? ((clientsRaw as { clients: Array<{ info?: { kind?: string }; connection_state?: string }> }).clients)
+      : []
+    const hasGuiClient = clientsArr.some(
+      (c) => Boolean(c?.info?.kind && c.info.kind !== 'cli' && c.connection_state === 'connected')
+    )
+
+    const boundedSessions = sessionsList.slice(0, 8).filter((s) => isValidRexId(s?.session_id))
+    const sessionViews = await mapConcurrentBounded(boundedSessions, 4, async (sess) => {
+      const sid = String(sess.session_id)
+      const view = await runRexCliJson(['session', 'inspect', sid, '--json'], cliOpts)
+      return { sid, sLabel: typeof sess.label === 'string' ? sess.label : null, view }
+    })
+
+    const collectedBlocks: Array<{
+      blockId: string
+      sessionId: string
+      sessionLabel: string | null
+      label: string
+    }> = []
+    const seenBlockIds = new Set<string>()
+    for (const sv of sessionViews) {
+      if (!sv.view || typeof sv.view !== 'object') continue
+      const viewObj = sv.view as Record<string, unknown>
+      const innerSession = viewObj.session && typeof viewObj.session === 'object' ? (viewObj.session as Record<string, unknown>) : null
+      const windows = Array.isArray(viewObj.windows)
+        ? viewObj.windows
+        : Array.isArray(innerSession?.windows)
+          ? (innerSession!.windows as unknown[])
+          : []
+      for (const win of windows) {
+        if (!win || typeof win !== 'object') continue
+        const layers = Array.isArray((win as { layers?: unknown }).layers)
+          ? ((win as { layers: Array<{ blocks?: unknown[] }> }).layers)
+          : []
+        for (const layer of layers) {
+          const blocksArr = Array.isArray(layer?.blocks) ? layer.blocks : []
+          for (const b of blocksArr) {
+            if (!b || typeof b !== 'object') continue
+            const bo = b as Record<string, unknown>
+            const bid = typeof bo.block_id === 'string' ? bo.block_id : typeof bo.id === 'string' ? bo.id : ''
+            if (!isValidRexId(bid) || seenBlockIds.has(bid)) continue
+            const creator = typeof bo.creator_name === 'string' ? bo.creator_name : ''
+            if (creator && !creator.includes('terminal')) continue
+            seenBlockIds.add(bid)
+            collectedBlocks.push({
+              blockId: bid,
+              sessionId: sv.sid,
+              sessionLabel: sv.sLabel,
+              label: typeof bo.label === 'string' && bo.label.trim() ? bo.label.trim() : bid.slice(0, 12)
+            })
+            if (collectedBlocks.length >= 12) break
+          }
+          if (collectedBlocks.length >= 12) break
+        }
+        if (collectedBlocks.length >= 12) break
+      }
+      if (collectedBlocks.length >= 12) break
+    }
+
+    const oscCounts = { working: 0, blocked: 0, done: 0, error: 0 }
+    let restoreTrustedCount = 0
+    let restoreTotalCount = 0
+    const blocks: RexBlockInfo[] = []
+    const records: RexProgramStatusRecord[] = []
+
+    const blockDetails = await mapConcurrentBounded(collectedBlocks, 4, async (blk) => {
+      const [statusRaw, resumeRaw, pwdRaw] = await Promise.all([
+        runRexCliJson(['block', 'call', '-b', blk.blockId, 'program_status', '{}'], cliOpts),
+        runRexCliJson(['block', 'call', '-b', blk.blockId, 'program_resume_records', '{}'], cliOpts),
+        runRexCliJson(['block', 'call', '-b', blk.blockId, 'pwd', '{}'], cliOpts)
+      ])
+      return { blk, statusRaw, resumeRaw, pwdRaw }
+    })
+
+    for (const { blk, statusRaw, resumeRaw, pwdRaw } of blockDetails) {
+      const resume = parseRexResumeRecords(resumeRaw)
+      restoreTrustedCount += resume.trustedCount
+      restoreTotalCount += resume.totalCount
+      const pwdPath = normalizeRexPwdPath((pwdRaw as { pwd?: unknown } | null)?.pwd) || resume.cwd
+      const procName =
+        typeof (pwdRaw as { owner?: { name?: unknown } } | null)?.owner?.name === 'string'
+          ? String((pwdRaw as { owner: { name: string } }).owner.name)
+          : null
+
+      const parsedRecs = parseRexProgramStatusRecords(statusRaw, {
+        blockId: blk.blockId,
+        blockLabel: blk.label,
+        sessionId: blk.sessionId,
+        sessionLabel: blk.sessionLabel,
+        cwd: pwdPath
+      })
+      for (const r of parsedRecs) records.push(r)
+      const primaryRec = pickPrimaryRexStatusRecord(parsedRecs)
+      if (primaryRec) {
+        if (primaryRec.state === 'working') oscCounts.working += 1
+        else if (primaryRec.state === 'blocked') oscCounts.blocked += 1
+        else if (primaryRec.state === 'done') oscCounts.done += 1
+        else if (primaryRec.state === 'error') oscCounts.error += 1
+      }
+
+      blocks.push({
+        blockId: blk.blockId,
+        sessionId: blk.sessionId,
+        sessionLabel: blk.sessionLabel,
+        label: blk.label,
+        cwd: pwdPath,
+        processName: procName,
+        oscState: primaryRec?.state ?? null,
+        oscKind: primaryRec?.kind ?? null,
+        oscProgress: primaryRec?.progress ?? null,
+        oscTitle: primaryRec?.title ?? null,
+        oscMsg: primaryRec?.msg ?? null,
+        oscApp: primaryRec?.app ?? null,
+        restoreTrusted: resume.trusted,
+        restoreRule: resume.rule
+      })
+    }
+
+    const latencyMs = Math.max(1, Date.now() - t0)
+    const restorePct = restoreTotalCount > 0 ? Math.round((restoreTrustedCount / restoreTotalCount) * 100) : null
+    return {
+      available: true,
+      version,
+      sessionCount,
+      blockCount: blocks.length,
+      latencyMs,
+      restoreTrustedCount,
+      restoreTotalCount,
+      restorePct,
+      oscCounts,
+      hasGuiClient,
+      blocks,
+      records
+    }
+  },
+  async captureBlock({ isLocal, sshTarget, rexHostLabel, blockId }) {
+    if (!isValidRexId(blockId)) return null
+    const cliOpts = { isLocal, sshTarget, rexHostLabel, timeoutMs: 2500 }
+    const [text, statusRaw] = await Promise.all([
+      runRexCliText(['capture', '-b', blockId.trim(), '--trim'], cliOpts),
+      runRexCliJson(['block', 'call', '-b', blockId.trim(), 'program_status', '{}'], cliOpts)
+    ])
+    if (text === null) return null
+    const rawBytes = Buffer.byteLength(text, 'utf8')
+    const rawLines = text.split(/\r?\n/)
+    while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') {
+      rawLines.pop()
+    }
+    const lines = rawLines.slice(-60)
+    const oscRecs = parseRexProgramStatusRecords(statusRaw, { blockId: blockId.trim() })
+    const oscStatus = pickPrimaryRexStatusRecord(oscRecs)
+    return { lines, rawBytes, oscStatus }
+  },
+  async openSession({ isLocal, sshTarget, rexHostLabel, sessionId, blockId }): Promise<OpenRexSessionOutput> {
+    if (sessionId && !isValidRexId(sessionId)) {
+      return { opened: false, mode: 'none', detail: 'Invalid Rex session ID' }
+    }
+    if (blockId && !isValidRexId(blockId)) {
+      return { opened: false, mode: 'none', detail: 'Invalid Rex block ID' }
+    }
+    const cliOpts = { isLocal, sshTarget, rexHostLabel, timeoutMs: 2500 }
+    const clientsRaw = await runRexCliJson(['client', 'ls', '--json'], cliOpts)
+    const clients = Array.isArray((clientsRaw as { clients?: unknown })?.clients)
+      ? ((clientsRaw as { clients: Array<{ client_id?: string; info?: { kind?: string }; connection_state?: string }> }).clients)
+      : []
+    const guiClient = clients.find(
+      (c) => Boolean(c?.info?.kind && c.info.kind !== 'cli' && c.connection_state === 'connected' && isValidRexId(c.client_id))
+    )
+    if (guiClient && guiClient.client_id && sessionId) {
+      const selOut = await runRexCliText(
+        ['-C', guiClient.client_id.trim(), 'do', 'session.select', `session_id=${sessionId.trim()}`],
+        cliOpts
+      )
+      if (blockId) {
+        await runRexCliText(['focus', blockId.trim()], cliOpts).catch(() => null)
+      }
+      if (os.platform() === 'darwin') {
+        await execFileAsync('open', ['-b', 'com.superlogical.rex'], { timeout: 2500 }).catch(() => null)
+      }
+      if (selOut !== null) {
+        return { opened: true, mode: 'client_action', detail: `Selected Rex session ${sessionId.trim()}` }
+      }
+    }
+    if (os.platform() === 'darwin') {
+      try {
+        await fs.access('/Applications/Rex.app')
+        await execFileAsync('open', ['-a', 'Rex'], { timeout: 2500 })
+        return { opened: true, mode: 'app_launch', detail: 'Launched Rex.app' }
+      } catch {}
+    }
+    return { opened: false, mode: 'none', detail: 'No connected Rex GUI client available' }
+  }
+}
+
+const RSI_EVAL_TTL_MS = 60_000
+let rsiEvalCache: { value: RsiEvalMetrics | null; fetchedAt: number; inflight: Promise<RsiEvalMetrics | null> | null } = {
+  value: null,
+  fetchedAt: 0,
+  inflight: null
+}
+
+export function resetRsiEvalCacheForTests(): void {
+  rsiEvalCache = { value: null, fetchedAt: 0, inflight: null }
+}
+
+async function fetchRsiEvalMetricsOnce(): Promise<RsiEvalMetrics | null> {
+  const binPath = path.join(os.homedir(), '.local', 'bin', 'rsi-eval')
+  try {
+    await fs.access(binPath, fs.constants.R_OK)
+  } catch {
+    return null
+  }
+  try {
+    const { stdout } = await execFileAsync('python3', [binPath, 'audit', '--json'], {
+      timeout: 2800,
+      maxBuffer: 2 * 1024 * 1024
+    })
+    const parsed = JSON.parse(stdout.trim())
+    return parseRsiEvalAuditJson(parsed)
+  } catch {
+    return null
+  }
+}
+
+export const defaultRsiEvalRunner: RsiEvalRunner = async () => {
+  const now = Date.now()
+  if (rsiEvalCache.fetchedAt > 0 && now - rsiEvalCache.fetchedAt < RSI_EVAL_TTL_MS) {
+    return rsiEvalCache.value
+  }
+  if (!rsiEvalCache.inflight) {
+    rsiEvalCache.inflight = fetchRsiEvalMetricsOnce()
+      .then((res) => {
+        rsiEvalCache.value = res
+        rsiEvalCache.fetchedAt = Date.now()
+        return res
+      })
+      .finally(() => {
+        rsiEvalCache.inflight = null
+      })
+  }
+  if (rsiEvalCache.fetchedAt === 0) {
+    return rsiEvalCache.inflight
+  }
+  return rsiEvalCache.value
+}
+
 type RawPsAgent = {
   paneKey?: string
   orcaSessionId?: string
@@ -1918,7 +2830,10 @@ async function readPluginConfig(orca: OrcaWorkerApi): Promise<PluginConfig> {
   const showLocalHost = typeof s.showLocalHost === 'boolean' ? s.showLocalHost : true
   const rawPoll = typeof s.pollIntervalSec === 'number' ? s.pollIntervalSec : 10
   const pollIntervalSec = Math.max(5, Math.min(120, Math.round(rawPoll)))
-  return { controlEnvironment, sshTargets, hubRelays, showLocalHost, pollIntervalSec }
+  const rawRexMode = typeof s.rexIntegration === 'string' ? s.rexIntegration.trim().toLowerCase() : 'auto'
+  const rexIntegration: RexIntegrationMode =
+    rawRexMode === 'on' || rawRexMode === 'off' ? rawRexMode : 'auto'
+  return { controlEnvironment, sshTargets, hubRelays, showLocalHost, pollIntervalSec, rexIntegration }
 }
 
 export type CollectSnapshotOptions = {
@@ -1927,6 +2842,10 @@ export type CollectSnapshotOptions = {
   hostOfflineSince?: Map<string, number>
   nowMs?: number
   allWorkersOut?: WorkerNodeInfo[]
+  rexProbeRunner?: RexHostProbeRunner
+  rsiEvalRunner?: RsiEvalRunner
+  rexUsageStats?: RexUsageStats
+  rexHostLabelsOut?: Map<string, string>
 }
 
 export async function collectHqSnapshot(
@@ -2059,6 +2978,7 @@ export async function collectHqSnapshot(
     dispatches: RawBotDispatch[]
     needsYou: RawNeedsYouItem[]
     metrics: HostMetrics | null
+    rex?: HostRexTelemetry | null
   }
 
   const directRemoteResults: RemoteHostResult[] = await Promise.all(
@@ -2108,7 +3028,8 @@ export async function collectHqSnapshot(
         hostedBots,
         dispatches,
         needsYou,
-        metrics
+        metrics,
+        rex: httpRelaySnap?.host?.rex ?? null
       }
     })
   )
@@ -2236,6 +3157,9 @@ export async function collectHqSnapshot(
         if (!existingDirect.metrics && ch.metrics) {
           existingDirect.metrics = ch.metrics
         }
+        if (!existingDirect.rex && ch.rex) {
+          existingDirect.rex = ch.rex
+        }
         if (hubHttpByHostOut && !existingDirect.httpRelay) {
           hubHttpByHostOut.set(existingDirect.envName, hub.httpRelay)
         }
@@ -2338,7 +3262,8 @@ export async function collectHqSnapshot(
         hostedBots: Array.isArray(ch.bots) ? ch.bots : [],
         dispatches: Array.isArray(ch.dispatches) ? ch.dispatches : [],
         needsYou: Array.isArray(ch.needsYou) ? ch.needsYou : [],
-        metrics: ch.metrics ?? null
+        metrics: ch.metrics ?? null,
+        rex: ch.rex ?? null
       })
     }
   }
@@ -2420,7 +3345,8 @@ export async function collectHqSnapshot(
             hostedBots: [],
             dispatches: [],
             needsYou: [],
-            metrics
+            metrics,
+            rex: null
           }
         })()
       )
@@ -3214,6 +4140,103 @@ export async function collectHqSnapshot(
     })
   }
 
+  // Multi-host Rex telemetry, OSC 7501 correlation & background rsi-eval (strictly non-intrusive)
+  const rexRunner: RexHostProbeRunner =
+    collectOptions?.rexProbeRunner ?? (cli === runOrcaCliJson ? defaultRexProbeRunner : noopRexProbeRunner)
+  const rsiRunner: RsiEvalRunner =
+    collectOptions?.rsiEvalRunner ?? (cli === runOrcaCliJson ? defaultRsiEvalRunner : async () => null)
+  const hostRexByHost = new Map<HostId, HostRexTelemetry>()
+  let rsiEval: RsiEvalMetrics | null = null
+
+  if (cfg.rexIntegration !== 'off') {
+    const discoveredRexHosts = await (rexRunner.discoverHosts ? rexRunner.discoverHosts().catch(() => []) : Promise.resolve([]))
+    const rexLabelByHost = new Map<HostId, string>()
+    for (const r of remoteResults) {
+      const epHost = extractEndpointHost(r.env.endpoints?.[0]?.endpoint)?.toLowerCase() || null
+      const match = discoveredRexHosts.find((dh) => {
+        if (dh.label.toLowerCase() === r.envName.toLowerCase()) return true
+        if (epHost && dh.endpointHost && dh.endpointHost.toLowerCase() === epHost) return true
+        return false
+      })
+      if (match) {
+        rexLabelByHost.set(r.envName, match.label)
+        if (collectOptions?.rexHostLabelsOut) collectOptions.rexHostLabelsOut.set(r.envName, match.label)
+      }
+    }
+
+    const probeTasks: Array<Promise<void>> = []
+    if (includeLocal) {
+      probeTasks.push(
+        rexRunner
+          .probeHost({ hostId: 'local', isLocal: true })
+          .then((res) => {
+            if (res && res.available) hostRexByHost.set('local', res)
+          })
+          .catch(() => {})
+      )
+    }
+    for (const r of remoteResults) {
+      if (r.rex && r.rex.available) {
+        hostRexByHost.set(r.envName, r.rex)
+        continue
+      }
+      const rexHostLabel = rexLabelByHost.get(r.envName) || null
+      const hasSsh = Boolean(
+        cfg.sshTargets[r.envName] ||
+          cfg.sshTargets[r.envName.toLowerCase()] ||
+          (r.sshTarget && r.sshTarget !== r.envName && cfg.rexIntegration === 'on')
+      )
+      if (!rexHostLabel && !hasSsh && cfg.rexIntegration !== 'on') continue
+      probeTasks.push(
+        rexRunner
+          .probeHost({
+            hostId: r.envName,
+            isLocal: false,
+            sshTarget: r.sshTarget,
+            rexHostLabel
+          })
+          .then((res) => {
+            if (res && res.available) hostRexByHost.set(r.envName, res)
+          })
+          .catch(() => {})
+      )
+    }
+    const rsiPromise = rsiRunner().catch(() => null)
+    const [, rsiRes] = await Promise.all([Promise.all(probeTasks), rsiPromise])
+    rsiEval = rsiRes
+  }
+
+  const rexAvailable = cfg.rexIntegration !== 'off' && [...hostRexByHost.values()].some((r) => r.available)
+  let rexReportedActiveOsc = false
+  if (rexAvailable) {
+    for (const h of hosts) {
+      const hr = hostRexByHost.get(h.id)
+      if (hr && hr.available) {
+        h.rex = hr
+        if ((hr.records && hr.records.length > 0) || (hr.blocks || []).some((b) => b.oscState && b.oscState !== 'idle')) {
+          rexReportedActiveOsc = true
+        }
+      }
+    }
+    for (const w of workers) {
+      const hr = hostRexByHost.get(w.host)
+      if (!hr?.available || !Array.isArray(hr.blocks) || hr.blocks.length === 0) continue
+      const matched = matchWorkerToRexBlock(w, hr.blocks)
+      if (!matched) continue
+      w.rexBlockId = matched.blockId
+      w.rexSessionId = matched.sessionId
+      w.rexOscState = matched.oscState ?? null
+      if (
+        (w.progressPct === null || w.progressPct === undefined) &&
+        typeof matched.oscProgress === 'number' &&
+        (matched.oscState === 'working' || matched.oscState === 'blocked')
+      ) {
+        w.progressPct = matched.oscProgress
+        w.progressSource = 'rex_osc7501'
+      }
+    }
+  }
+
   workers.sort((a, b) => {
     const diff = workerStateScore(b.state) - workerStateScore(a.state)
     if (diff !== 0) return diff
@@ -3382,6 +4405,73 @@ export async function collectHqSnapshot(
     })
   }
 
+  if (rexAvailable) {
+    const workersByRexBlock = new Map<string, WorkerNodeInfo>()
+    for (const w of workers) {
+      if (w.rexBlockId) workersByRexBlock.set(`${w.host}:${w.rexBlockId}`, w)
+    }
+    for (const [hostId, hr] of hostRexByHost.entries()) {
+      if (!hr.available) continue
+      const recs: RexProgramStatusRecord[] =
+        Array.isArray(hr.records) && hr.records.length > 0
+          ? hr.records
+          : (hr.blocks || [])
+              .filter((b) => b.oscState === 'blocked')
+              .map((b) => ({
+                blockId: b.blockId,
+                blockLabel: b.label,
+                sessionId: b.sessionId,
+                sessionLabel: b.sessionLabel ?? null,
+                state: 'blocked' as const,
+                kind: b.oscKind ?? null,
+                progress: b.oscProgress ?? null,
+                app: b.oscApp ?? null,
+                title: b.oscTitle ?? null,
+                msg: b.oscMsg ?? null,
+                cwd: b.cwd ?? null,
+                updatedAt: null
+              }))
+      for (const rec of recs) {
+        if (rec.state !== 'blocked') continue
+        const matchedW = workersByRexBlock.get(`${hostId}:${rec.blockId}`)
+        const botName = matchedW?.bot || rec.app || rec.title || rec.sessionLabel || rec.blockLabel || 'Rex'
+        const botMeta = botMetaByNameLower.get(botName.toLowerCase())
+        const nyKind: NeedsYouItem['kind'] = rec.kind === 'question' ? 'item' : 'permission'
+        const defaultPrompt =
+          rec.kind === 'question'
+            ? 'Rex session awaiting answer'
+            : rec.kind === 'auth'
+              ? 'Rex session awaiting authentication'
+              : 'Rex session awaiting permission approval'
+        const parsedTs = rec.updatedAt ? Date.parse(rec.updatedAt) : NaN
+        upsertNeedsYou({
+          id: `rex-osc:${hostId}:${rec.blockId}`,
+          kind: nyKind,
+          number: null,
+          bot: botMeta?.name || botName,
+          botId: botMeta?.botId ?? null,
+          host: hostId,
+          title: rec.title || rec.sessionLabel || rec.blockLabel || rec.app || 'Rex Session',
+          question: normalizeNeedsYouText(rec.msg, 110) || defaultPrompt,
+          replyCount: 0,
+          chatId: null,
+          chatTitle: rec.sessionLabel || rec.blockLabel || null,
+          chatWorkspaceId: null,
+          workspaceId: matchedW?.workspaceId || botMeta?.workspaceId || null,
+          workspacePath: matchedW?.workspacePath || rec.cwd || botMeta?.workspacePath || null,
+          terminalId: matchedW?.terminalId || null,
+          updatedAt: Number.isFinite(parsedTs) ? parsedTs : snapshotNowMs,
+          rexSessionId: rec.sessionId,
+          rexBlockId: rec.blockId,
+          rexOscKind: rec.kind ?? null
+        })
+      }
+    }
+    if (rexReportedActiveOsc && collectOptions?.rexUsageStats) {
+      collectOptions.rexUsageStats.waitAvoidedTurns += 1
+    }
+  }
+
   const needsYou: NeedsYouItem[] = [...dedupedNeedsYou.values()].sort(
     (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
   )
@@ -3535,6 +4625,21 @@ export async function collectHqSnapshot(
     defaultOrderedBots.map((b) => ({ id: b.id, name: b.name }))
   )
 
+  const effectiveUsageStats: RexUsageStats = collectOptions?.rexUsageStats ?? {
+    waitAvoidedTurns: 0,
+    capturesCount: 0,
+    failOnlyCapturesCount: 0,
+    capturedTrimBytes: 0,
+    estimatedRawBytes: 0
+  }
+  const rexOverview = computeRexFleetOverview({
+    mode: cfg.rexIntegration,
+    hosts,
+    hostRexByHost,
+    usageStats: effectiveUsageStats,
+    rsiEval
+  })
+
   return {
     generatedAt: snapshotNowMs,
     controlHostId,
@@ -3545,6 +4650,7 @@ export async function collectHqSnapshot(
     needsYou,
     events: eventLog.slice(0, 18),
     layout,
+    rex: rexOverview,
     summary: {
       totalBots: bots.length,
       workingBots: bots.filter((b) => b.state === 'working').length,
@@ -3570,6 +4676,8 @@ export type ActivateOptions = {
   eagerWallServer?: boolean
   sseHeartbeatMs?: number
   deepLinkOpener?: DeepLinkOpener
+  rexProbeRunner?: RexHostProbeRunner
+  rsiEvalRunner?: RsiEvalRunner
 }
 
 export function getWallServerState(): { port: number; token: string; url: string } | null {
@@ -3640,6 +4748,10 @@ export default function activate(
     hubRelayClient === defaultHubRelayClient
   const deepLinkOpener: DeepLinkOpener =
     options?.deepLinkOpener ?? (isProductionRuntime ? defaultDeepLinkOpener : async () => false)
+  const rexProbeRunner: RexHostProbeRunner =
+    options?.rexProbeRunner ?? (isProductionRuntime ? defaultRexProbeRunner : noopRexProbeRunner)
+  const rsiEvalRunner: RsiEvalRunner =
+    options?.rsiEvalRunner ?? (isProductionRuntime ? defaultRsiEvalRunner : async () => null)
 
   const eventLog: HqEventEntry[] = [
     { ts: Date.now(), kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }
@@ -3660,6 +4772,14 @@ export default function activate(
   const hostAliasesByName = new Map<string, Set<string>>()
   const directPairedHosts = new Set<string>()
   const folderWorkspaceByTitle = new Map<string, string>()
+  const rexHostLabelsByHost = new Map<string, string>()
+  const rexUsageStats: RexUsageStats = {
+    waitAvoidedTurns: 0,
+    capturesCount: 0,
+    failOnlyCapturesCount: 0,
+    capturedTrimBytes: 0,
+    estimatedRawBytes: 0
+  }
 
   const storageApi = (orca as unknown as {
     storage?: {
@@ -3748,6 +4868,7 @@ export default function activate(
         const nextHostAliases = new Map<string, Set<string>>()
         const nextDirectPaired = new Set<string>()
         const nextFolderWorkspaceByTitle = new Map<string, string>()
+        const nextRexHostLabels = new Map<string, string>()
 
         await ensureStorageLoaded()
         const sweepStartRev = layoutRevision
@@ -3770,7 +4891,11 @@ export default function activate(
             rawLayout: savedLayout,
             snoozedById: activeSnoozes,
             hostOfflineSince,
-            allWorkersOut: nextAllWorkers
+            allWorkersOut: nextAllWorkers,
+            rexProbeRunner,
+            rsiEvalRunner,
+            rexUsageStats,
+            rexHostLabelsOut: nextRexHostLabels
           }
         )
 
@@ -3785,6 +4910,8 @@ export default function activate(
         for (const h of nextDirectPaired.values()) directPairedHosts.add(h)
         folderWorkspaceByTitle.clear()
         for (const [k, v] of nextFolderWorkspaceByTitle.entries()) folderWorkspaceByTitle.set(k, v)
+        rexHostLabelsByHost.clear()
+        for (const [k, v] of nextRexHostLabels.entries()) rexHostLabelsByHost.set(k, v)
 
         const applyActiveSnoozesToSnap = () => {
           const postSnoozes = pruneSnoozes()
@@ -4446,6 +5573,54 @@ export default function activate(
     let worktreeExists: boolean | null = null
     let botHubQueried = false
     let relayedNeedsYouDetail: NeedsYouInspectDetail | null = null
+    let rexBlockId: string | null = null
+    let rexSessionId: string | null = null
+    let rexOscStatus: RexProgramStatusRecord | null = null
+    let captureSource: 'rex' | 'orca' | null = null
+
+    const cfgForInspect = await readPluginConfig(orca)
+    const rexEnabledForInspect = cfgForInspect.rexIntegration !== 'off'
+    const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
+    const hostRexBlocks = snapHost?.rex?.blocks || []
+    let matchedRexBlock: RexBlockInfo | null = null
+    if (rexEnabledForInspect) {
+      if (input?.rexBlockId && isValidRexId(input.rexBlockId)) {
+        matchedRexBlock =
+          hostRexBlocks.find((b) => b.blockId === input.rexBlockId!.trim()) || {
+            blockId: input.rexBlockId.trim(),
+            sessionId: isValidRexId(input?.rexSessionId) ? input.rexSessionId!.trim() : '',
+            label: title
+          }
+      } else if (snapWorker?.rexBlockId && isValidRexId(snapWorker.rexBlockId)) {
+        matchedRexBlock =
+          hostRexBlocks.find((b) => b.blockId === snapWorker.rexBlockId) || {
+            blockId: snapWorker.rexBlockId,
+            sessionId: snapWorker.rexSessionId || '',
+            label: snapWorker.title
+          }
+      } else if (kind === 'worker' && hostRexBlocks.length > 0) {
+        matchedRexBlock = matchWorkerToRexBlock(
+          { id: snapWorker?.id || '', dispatchId, workspacePath, rexBlockId: null },
+          hostRexBlocks
+        )
+      }
+      if (matchedRexBlock) {
+        rexBlockId = matchedRexBlock.blockId
+        rexSessionId = matchedRexBlock.sessionId || null
+        const cachedRec = (snapHost?.rex?.records || []).find((r) => r.blockId === matchedRexBlock!.blockId) || null
+        if (cachedRec) rexOscStatus = cachedRec
+      }
+    }
+
+    const recordRexCaptureStats = (tail: string[], rawBytes: number, oscStateVal?: RexOscState | null) => {
+      const effSt = (state || '').toLowerCase()
+      rexUsageStats.capturesCount += 1
+      if (effSt === 'failed' || oscStateVal === 'error' || oscStateVal === 'blocked') {
+        rexUsageStats.failOnlyCapturesCount += 1
+      }
+      rexUsageStats.capturedTrimBytes += rawBytes
+      rexUsageStats.estimatedRawBytes += Math.max(rawBytes * 3, tail.length * 180)
+    }
 
     if (kind === 'worker' && workerHub && hubRelayClient.inspectSession) {
       if (botHub === workerHub) botHubQueried = true
@@ -4457,7 +5632,8 @@ export default function activate(
           workspacePath,
           terminalId,
           botName: botHub === workerHub ? botName : null,
-          ...(targetItemNum !== null && botHub === workerHub ? { itemNumber: targetItemNum } : {})
+          ...(targetItemNum !== null && botHub === workerHub ? { itemNumber: targetItemNum } : {}),
+          ...(rexEnabledForInspect && rexBlockId ? { rexBlockId, rexSessionId } : {})
         })
         .catch(() => null)
       if (relayed) {
@@ -4467,6 +5643,15 @@ export default function activate(
         if (Array.isArray(relayed.botChats)) botChats = relayed.botChats
         if (relayed.needsYouDetail) relayedNeedsYouDetail = relayed.needsYouDetail
         worktreeExists = typeof relayed.worktreeExists === 'boolean' ? relayed.worktreeExists : null
+        if (rexEnabledForInspect && relayed.captureSource === 'rex' && terminalTail.length > 0) {
+          captureSource = 'rex'
+          if (relayed.rexBlockId) rexBlockId = relayed.rexBlockId
+          if (relayed.rexSessionId) rexSessionId = relayed.rexSessionId
+          if (relayed.rexOscStatus) rexOscStatus = relayed.rexOscStatus
+          recordRexCaptureStats(terminalTail, Buffer.byteLength(terminalTail.join('\n'), 'utf8'), rexOscStatus?.state)
+        } else if (terminalTail.length > 0) {
+          captureSource = 'orca'
+        }
       }
     } else if (kind === 'bot' && botHub && hubRelayClient.inspectSession) {
       botHubQueried = true
@@ -4474,12 +5659,22 @@ export default function activate(
         .inspectSession(botHub, {
           host: botHost || host,
           botName,
-          ...(targetItemNum !== null ? { itemNumber: targetItemNum } : {})
+          ...(targetItemNum !== null ? { itemNumber: targetItemNum } : {}),
+          ...(rexEnabledForInspect && rexBlockId ? { rexBlockId, rexSessionId } : {})
         })
         .catch(() => null)
       if (relayed) {
         if (Array.isArray(relayed.botChats)) botChats = relayed.botChats
         if (relayed.needsYouDetail) relayedNeedsYouDetail = relayed.needsYouDetail
+        if (rexEnabledForInspect && relayed.captureSource === 'rex' && Array.isArray(relayed.terminalTail) && relayed.terminalTail.length > 0) {
+          terminalTail = relayed.terminalTail
+          terminalStatus = relayed.terminalStatus ?? null
+          captureSource = 'rex'
+          if (relayed.rexBlockId) rexBlockId = relayed.rexBlockId
+          if (relayed.rexSessionId) rexSessionId = relayed.rexSessionId
+          if (relayed.rexOscStatus) rexOscStatus = relayed.rexOscStatus
+          recordRexCaptureStats(terminalTail, Buffer.byteLength(terminalTail.join('\n'), 'utf8'), rexOscStatus?.state)
+        }
       }
     } else {
       if (kind === 'worker' && dispatchId) {
@@ -4489,7 +5684,27 @@ export default function activate(
         const rawWs = await cli(wsArgs).catch(() => null)
         workerShow = mapWorkerShowDetail(rawWs)
       }
-      if (kind === 'worker') {
+      if (rexEnabledForInspect && matchedRexBlock && isValidRexId(matchedRexBlock.blockId) && rexProbeRunner.captureBlock) {
+        const hostEp = extractEndpointHost(snapHost?.endpoint)
+        const sshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
+        const cap = await rexProbeRunner
+          .captureBlock({
+            hostId: host,
+            isLocal: host === 'local',
+            sshTarget,
+            rexHostLabel: rexHostLabelsByHost.get(host) || null,
+            blockId: matchedRexBlock.blockId
+          })
+          .catch(() => null)
+        if (cap && cap.lines.length > 0) {
+          terminalTail = cap.lines.slice(-60)
+          if (cap.oscStatus) rexOscStatus = cap.oscStatus
+          terminalStatus = rexOscStatus?.state || terminalStatus
+          captureSource = 'rex'
+          recordRexCaptureStats(terminalTail, cap.rawBytes, rexOscStatus?.state)
+        }
+      }
+      if (kind === 'worker' && terminalTail.length === 0) {
         const effTerm = terminalId || workerShow?.terminal || null
         if (effTerm && workerShow?.liveness !== 'exited' && workerShow?.terminalState !== 'released') {
           const screenArgs = host === 'local'
@@ -4509,6 +5724,7 @@ export default function activate(
           }
           terminalTail = extracted.terminalTail
           terminalStatus = extracted.terminalStatus
+          if (terminalTail.length > 0) captureSource = 'orca'
         }
         if (workerShow?.liveness === 'exited' || workerShow?.terminalState === 'released') {
           worktreeExists = false
@@ -4520,6 +5736,34 @@ export default function activate(
           : ['bot', 'chats', '--environment', safeBotHostForCli, '--bot', safeBotForCli, '--json']
         const rawChats = await cli(chatArgs).catch(() => null)
         botChats = mapBotChatsPreview(rawChats)
+      }
+    }
+
+    if (
+      rexEnabledForInspect &&
+      captureSource !== 'rex' &&
+      terminalTail.length === 0 &&
+      matchedRexBlock &&
+      isValidRexId(matchedRexBlock.blockId) &&
+      rexProbeRunner.captureBlock
+    ) {
+      const hostEp = extractEndpointHost(snapHost?.endpoint)
+      const sshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
+      const cap = await rexProbeRunner
+        .captureBlock({
+          hostId: host,
+          isLocal: host === 'local',
+          sshTarget,
+          rexHostLabel: rexHostLabelsByHost.get(host) || null,
+          blockId: matchedRexBlock.blockId
+        })
+        .catch(() => null)
+      if (cap && cap.lines.length > 0) {
+        terminalTail = cap.lines.slice(-60)
+        if (cap.oscStatus) rexOscStatus = cap.oscStatus
+        terminalStatus = rexOscStatus?.state || terminalStatus
+        captureSource = 'rex'
+        recordRexCaptureStats(terminalTail, cap.rawBytes, rexOscStatus?.state)
       }
     }
 
@@ -4657,6 +5901,13 @@ export default function activate(
         : `orca bot chats --environment ${effBotHost} --bot "${safeBot}"`
     }
 
+    if (captureSource === 'rex' && rexBlockId) {
+      const rexLabel = rexHostLabelsByHost.get(host) || null
+      cliHint = rexLabel
+        ? `rex -S ${rexLabel} capture -b ${rexBlockId} --trim`
+        : `rex capture -b ${rexBlockId} --trim`
+    }
+
     return {
       ok: true,
       kind,
@@ -4680,8 +5931,51 @@ export default function activate(
       needsYouItems,
       cliHint,
       progressPct: snapWorker?.progressPct ?? snapBot?.progressPct ?? null,
-      progressSource: snapWorker?.progressSource ?? snapBot?.progressSource ?? null
+      progressSource: snapWorker?.progressSource ?? snapBot?.progressSource ?? null,
+      rexBlockId,
+      rexSessionId,
+      rexHost: rexBlockId ? host : null,
+      rexOscStatus,
+      captureSource: captureSource || (terminalTail.length > 0 ? 'orca' : null),
+      openInRexSupported: Boolean(rexEnabledForInspect && (rexBlockId || rexSessionId))
     }
+  }
+
+  const handleOpenRexSession = async (input: OpenRexSessionInput): Promise<OpenRexSessionOutput> => {
+    const host: HostId = input?.host || 'local'
+    const sessionId = input?.sessionId ? String(input.sessionId).trim() : null
+    const blockId = input?.blockId ? String(input.blockId).trim() : null
+    if (sessionId && !isValidRexId(sessionId)) {
+      return { opened: false, mode: 'none', detail: 'Invalid Rex session ID' }
+    }
+    if (blockId && !isValidRexId(blockId)) {
+      return { opened: false, mode: 'none', detail: 'Invalid Rex block ID' }
+    }
+    const cfgForOpen = await readPluginConfig(orca)
+    if (cfgForOpen.rexIntegration === 'off') {
+      return { opened: false, mode: 'none', detail: 'Rex integration is turned off in settings' }
+    }
+    const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
+    const hostEp = extractEndpointHost(snapHost?.endpoint)
+    const sshTarget = host === 'local' ? null : lookupSshTarget(cfgForOpen, host, hostEp)
+    const rexHostLabel = rexHostLabelsByHost.get(host) || null
+    if (!rexProbeRunner.openSession) {
+      return { opened: false, mode: 'none', detail: 'Rex session opener unavailable' }
+    }
+    const out = await rexProbeRunner
+      .openSession({
+        hostId: host,
+        isLocal: host === 'local',
+        sshTarget,
+        rexHostLabel,
+        sessionId,
+        blockId
+      })
+      .catch(() => ({ opened: false, mode: 'none' as const, detail: 'Failed to open Rex session' }))
+    if (out.opened) {
+      pushLog('workspace', `OPENED IN REX.APP :: ${sessionId || blockId || host}`)
+    }
+    return out
   }
 
   const handleOpenTasksView = async (): Promise<OpenNeedsYouOutput> => {
@@ -5165,6 +6459,20 @@ export default function activate(
           return
         }
 
+        if (pathname === '/api/open-rex-session' && req.method === 'POST') {
+          void readJsonBody(req)
+            .then(async (body) => {
+              const out = await handleOpenRexSession((body || {}) as OpenRexSessionInput)
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"opened":false,"mode":"none","detail":"Bad request"}')
+            })
+          return
+        }
+
         if (pathname === '/api/open-needs-you' && req.method === 'POST') {
           void readJsonBody(req)
             .then(async (body) => {
@@ -5264,6 +6572,7 @@ export default function activate(
 
   orca.panels.handle('hq.openSession', handleOpenSession)
   orca.panels.handle('hq.inspectSession', handleInspectSession)
+  orca.panels.handle('hq.openRexSession', handleOpenRexSession)
   orca.panels.handle('hq.openNeedsYou', handleOpenNeedsYou)
   orca.panels.handle('hq.openTasksView', handleOpenTasksView)
   orca.panels.handle('hq.saveVideo', handleSaveVideo)
