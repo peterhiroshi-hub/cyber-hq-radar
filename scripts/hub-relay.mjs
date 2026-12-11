@@ -259,13 +259,32 @@ function parseRelayOscRecords(raw, ctx) {
 }
 
 const REX_ANSI_OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+const REX_ANSI_8BIT_OSC_RE = /\x9d[^\x07\x9c]*(?:\x07|\x9c)/g
 const REX_ANSI_CSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
+const REX_ANSI_8BIT_CSI_RE = /\x9b[0-9;?]*[ -/]*[@-~]/g
+const REX_ANSI_STR_RE = /\x1b[PX^_][^\x1b]*(?:\x1b\\|\x07)/g
 const REX_ANSI_ESC_RE = /\x1b[@-Z\\-_]/g
-const REX_CTRL_CHARS_RE = /[\x00-\x08\x0b-\x1f\x7f]/g
+const REX_CTRL_CHARS_RE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
+
+function stripAnsiEscapes(rawText) {
+  if (!rawText) return ''
+  return String(rawText)
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(REX_ANSI_OSC_RE, '')
+    .replace(REX_ANSI_8BIT_OSC_RE, '')
+    .replace(REX_ANSI_CSI_RE, '')
+    .replace(REX_ANSI_8BIT_CSI_RE, '')
+    .replace(REX_ANSI_STR_RE, '')
+    .replace(REX_ANSI_ESC_RE, '')
+    .replace(REX_CTRL_CHARS_RE, '')
+    .replace(/\t/g, '  ')
+}
 
 function redactRexSecrets(rawText) {
   if (!rawText) return ''
   return String(rawText)
+    .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/\s:@'"]+:)([^/\s@'"]+)(@)/g, '$1[REDACTED]$3')
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [REDACTED]')
     .replace(/\b(?:sk|pk)-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/g, '[REDACTED]')
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b/g, '[REDACTED]')
@@ -273,8 +292,8 @@ function redactRexSecrets(rawText) {
     .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[REDACTED]')
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED]')
     .replace(
-      /\b((?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd|token)\s*[:=]\s*['"]?)([^'"\s,;]{6,})(['"]?)/gi,
-      '$1[REDACTED]$3'
+      /(^|[^A-Za-z0-9])([A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret[_-]?access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|token)\s*[:=]\s*['"]?)([^'"\s,;]{6,})(['"]?)/gi,
+      '$1$2[REDACTED]$4'
     )
 }
 
@@ -282,14 +301,7 @@ function sanitizeRexTailLines(rawText, maxLines = 3) {
   if (typeof rawText !== 'string' || !rawText) return []
   const limit = Math.max(0, Math.floor(maxLines))
   if (limit === 0) return []
-  const stripped = rawText
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .replace(REX_ANSI_OSC_RE, '')
-    .replace(REX_ANSI_CSI_RE, '')
-    .replace(REX_ANSI_ESC_RE, '')
-    .replace(REX_CTRL_CHARS_RE, '')
-    .replace(/\t/g, '  ')
+  const stripped = stripAnsiEscapes(rawText)
   const rawLines = stripped.split('\n').map((l) => l.replace(/\s+$/, ''))
   while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') rawLines.pop()
   const nonEmpty = rawLines.filter((l) => l.trim().length > 0)
@@ -1404,7 +1416,7 @@ const server = http.createServer((req, res) => {
             const oscRecs = parseRelayOscRecords(statusRaw, { blockId: rexBlockId, sessionId: rexSessionId || '' })
             rexOscStatus = pickPrimaryOscRecord(oscRecs)
             if (typeof capText === 'string') {
-              const rawLines = capText.split(/\r?\n/)
+              const rawLines = stripAnsiEscapes(capText).split('\n').map((l) => l.replace(/\s+$/, ''))
               while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') rawLines.pop()
               if (rawLines.length > 0) {
                 terminalTail = rawLines.slice(-60).map((l) => redactRexSecrets(l))

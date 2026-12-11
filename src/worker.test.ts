@@ -8026,7 +8026,9 @@ test('v0.6.4 R1: native orca://bot/<uuid>?botItem=<n> deep-link jump, relay botI
             async request(name, payload) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               if (name === 'hq.openNeedsYou') {
                 window.__nyPayloads.push(payload);
@@ -8390,7 +8392,9 @@ test('v0.6.6: headless Chromium CDP verifies 1080p video export matches v0.6.5+ 
             async request(name, payload) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               if (name === 'hq.getSaveEndpoint') return null;
               if (name === 'hq.saveVideo') {
@@ -8691,7 +8695,9 @@ test('v0.6.7: headless Chromium CDP verifies multi-modal UI zoom (buttons, Ctrl/
             async request(name) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               return { ok: true };
             }
@@ -9225,7 +9231,9 @@ test('v0.6.8: Gundam x EVA MAGI Command OS HUD, [H] toggle + guards, triad telem
             async request(name) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               return { ok: true };
             }
@@ -9928,7 +9936,9 @@ test('v0.6.9: headless Chromium CDP verifies WebCodecs faststart CFR MP4 (240 fr
             async request(name, payload) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               if (name === 'hq.getSaveEndpoint') return null;
               if (name === 'hq.saveVideo') {
@@ -11099,7 +11109,9 @@ test('v0.7.0 Chrome 146 CDP dual-state E2E: State 1 (5-host Rex active, OSC 7501
             async request(name, payload) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               if (name === 'hq.inspectSession') {
                 return {
@@ -11678,7 +11690,9 @@ if (joined.includes('whoami --json')) {
             async request(name, payload) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               if (name === 'hq.inspectSession') {
                 window.__inspectPayloads.push(payload);
@@ -11737,12 +11751,12 @@ test('v0.8.0 unit & backend: sanitizeRexTailLines, probeHost severity-sorted tai
   const { spawn } = await import('node:child_process')
   const { fileURLToPath } = await import('node:url')
 
-  // 1. sanitizeRexTailLines: ANSI strip, trailing blanks, secret scrubbing, 3-line slice, <= 160 chars
+  // 1. sanitizeRexTailLines & redactRexSecrets: 7-bit + 8-bit ANSI strip before redaction, env vars, embedded URL creds, <= 160 chars
   assert.deepEqual(main.sanitizeRexTailLines(null), [])
   assert.deepEqual(main.sanitizeRexTailLines('   \n\n\x1b[0m   \r\n'), [])
   const rawSample = [
     '\x1b]0;build-title\x07\x1b[32mline 1 ignored\x1b[0m',
-    'Authorization: Bearer my-super-secret-jwt-token-123456',
+    'Authorization: \x1b[32mBearer\x1b[0m my-super-secret-jwt-token-123456',
     'OPENAI_API_KEY=sk-proj-abcdef1234567890abcdef1234567890 token=ghp_1234567890abcdef1234567890',
     '\x1b[31m' + 'x'.repeat(185) + '\x1b[0m   ',
     '   ',
@@ -11757,6 +11771,34 @@ test('v0.8.0 unit & backend: sanitizeRexTailLines, probeHost severity-sorted tai
   assert.ok(!sanitized[1].includes('ghp_'))
   assert.equal(sanitized[2].length, 160)
   assert.ok(sanitized[2].endsWith('…'))
+
+  const r1RedactionLines = main.sanitizeRexTailLines(
+    [
+      'OPENAI_API_KEY=custom_non_sk_secret_987',
+      'GITHUB_TOKEN=custom_non_ghp_token_987',
+      'DB_PASSWORD=mySuperSecretPassword99',
+      'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      'secret=topsecretvalue123',
+      'https://alice:s3cr3t@github.com/org/repo',
+      'ssh://deploy:s3cr3t@10.0.0.5:22/app',
+      'postgres://admin:p4ss@db.local:5432/prod',
+      '\x1b[32mBearer\x1b[0m ansiTok12345678',
+      '\x9b31mBearer csi8BitTok123456\x9b0m'
+    ].join('\n'),
+    20
+  )
+  assert.deepEqual(r1RedactionLines, [
+    'OPENAI_API_KEY=[REDACTED]',
+    'GITHUB_TOKEN=[REDACTED]',
+    'DB_PASSWORD=[REDACTED]',
+    'AWS_SECRET_ACCESS_KEY=[REDACTED]',
+    'secret=[REDACTED]',
+    'https://alice:[REDACTED]@github.com/org/repo',
+    'ssh://deploy:[REDACTED]@10.0.0.5:22/app',
+    'postgres://admin:[REDACTED]@db.local:5432/prod',
+    'Bearer [REDACTED]',
+    'Bearer [REDACTED]'
+  ])
 
   // 2. defaultRexProbeRunner.probeHost: sessions, severity-sorted capture (<= 6 blocks), graceful failure tolerance
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v080-probe-'))
@@ -11825,7 +11867,11 @@ if (joined.includes('whoami --json')) {
   if (bid === 'block:work-fail') {
     process.exit(1);
   }
-  console.log('\\x1b[36mheader-line-1\\x1b[0m\\nline-2-' + bid + '\\nBearer secret_tok_9876543210\\nfinal-line-' + bid + '\\n\\n');
+  if (bid === 'block:blk-1') {
+    console.log('\\x1b[36mheader-line-1\\x1b[0m\\nOPENAI_API_KEY=custom_non_sk_secret_987\\n\\x9b31mBearer csi8BitTok123456\\x9b0m\\nhttps://alice:s3cr3t@github.com/org/repo\\n\\n');
+  } else {
+    console.log('\\x1b[36mheader-line-1\\x1b[0m\\nline-2-' + bid + '\\nBearer secret_tok_9876543210\\nfinal-line-' + bid + '\\n\\n');
+  }
 } else {
   console.log('{}');
 }
@@ -11849,8 +11895,19 @@ if (joined.includes('whoami --json')) {
     assert.equal(capturedIds.length, 6, 'probeHost must cap capture -b --trim at 6 blocks per host')
     assert.ok(!capturedIds.includes('block:idle-low'), 'Lowest-severity idle block must be skipped when > 6 blocks')
     const blk1 = probed.blocks?.find((b) => b.blockId === 'block:blk-1')
-    assert.deepEqual(blk1?.tailLines, ['line-2-block:blk-1', 'Bearer [REDACTED]', 'final-line-block:blk-1'])
+    assert.deepEqual(blk1?.tailLines, [
+      'OPENAI_API_KEY=[REDACTED]',
+      'Bearer [REDACTED]',
+      'https://alice:[REDACTED]@github.com/org/repo'
+    ])
     assert.ok((blk1?.rawBytes ?? 0) > (blk1?.tailBytes ?? 0))
+    const capBlk = await main.defaultRexProbeRunner.captureBlock!({ hostId: 'local', isLocal: true, blockId: 'block:blk-1' })
+    assert.deepEqual(capBlk?.lines, [
+      'header-line-1',
+      'OPENAI_API_KEY=[REDACTED]',
+      'Bearer [REDACTED]',
+      'https://alice:[REDACTED]@github.com/org/repo'
+    ])
     const failedCapBlk = probed.blocks?.find((b) => b.blockId === 'block:work-fail')
     assert.equal(failedCapBlk?.tailLines, undefined, 'Failed capture must be skipped gracefully without failing probeHost')
 
@@ -11866,10 +11923,23 @@ if (joined.includes('whoami --json')) {
     const mockMetrics: MetricsRunner = async () => ({
       cpuPct: 18, ramPct: 40, ramUsedGb: 12, ramTotalGb: 32, diskPct: 35, diskFreeGb: 200, load1: 0.7, cores: 8, osName: 'Linux', gpu: null
     })
-    const hostCfg = mockHost({ results: { 'settings.get': { settings: { rexIntegration: 'on' } }, 'workspace.list': { workspaces: [] } } })
+    const makeDirectOrcaApi = (results: Record<string, unknown>) =>
+      ({
+        host: {
+          call: async (method: string) => results[method] ?? null
+        },
+        panels: { handle() {}, post() {} },
+        commands: { register() {} },
+        events: { on() {} },
+        log() {}
+      }) as unknown as Parameters<typeof main.collectHqSnapshot>[0]
+    const orcaApi = makeDirectOrcaApi({
+      'settings.get': { settings: { rexIntegration: 'on' } },
+      'workspace.list': { workspaces: [] }
+    })
     const usageStats = { waitAvoidedTurns: 0, capturesCount: 0, failOnlyCapturesCount: 0, capturedTrimBytes: 0, estimatedRawBytes: 0 }
     const snap = await main.collectHqSnapshot(
-      { host: hostCfg } as unknown as Parameters<typeof main.collectHqSnapshot>[0],
+      orcaApi,
       mockCli,
       mockMetrics,
       [],
@@ -11973,7 +12043,11 @@ if (joined.includes('whoami --json')) {
       assert.equal(relayJson.host?.rex?.sessions?.length, 2)
       assert.equal(relayJson.host?.rex?.sessions?.[1]?.label, 'detached-standby')
       const relayBlk = relayJson.host?.rex?.blocks?.find((b) => b.blockId === 'block:blk-1')
-      assert.deepEqual(relayBlk?.tailLines, ['line-2-block:blk-1', 'Bearer [REDACTED]', 'final-line-block:blk-1'])
+      assert.deepEqual(relayBlk?.tailLines, [
+        'OPENAI_API_KEY=[REDACTED]',
+        'Bearer [REDACTED]',
+        'https://alice:[REDACTED]@github.com/org/repo'
+      ])
       assert.ok((relayBlk?.rawBytes ?? 0) > (relayBlk?.tailBytes ?? 0))
     } finally {
       child.kill('SIGTERM')
@@ -12244,7 +12318,9 @@ test('v0.8.0 Chrome 146 CDP dual-state E2E: State 1 (auto REX WAR ROOM, 5 hosts,
             async request(name, payload) {
               if (name === 'hq.getSnapshot') {
                 const r = await fetch('/mock-snap');
-                return r.json();
+                const j = await r.json();
+                window.__lastMockSnap = j;
+                return j;
               }
               if (name === 'hq.inspectSession') {
                 window.__inspectCalls.push(payload);
@@ -12344,14 +12420,46 @@ test('v0.8.0 Chrome 146 CDP dual-state E2E: State 1 (auto REX WAR ROOM, 5 hosts,
         document.getElementById('siCloseBtn')?.click();
         await new Promise((r) => setTimeout(r, 40));
 
-        // Verify click-to-filter/highlight host in War Room
+        // Verify click-to-filter/highlight host in War Room + Escape & blank-space click reset
         document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.click();
         await new Promise((r) => setTimeout(r, 60));
         const filteredBlockCount = document.querySelectorAll('.wr-block-card').length;
         const hostSelected = document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.classList.contains('selected');
+        const scopeChipCountWhileFiltered = document.querySelectorAll('#tacScopeChips [data-clear-scope="wr-host"]').length;
+
+        // Escape clears wrHostFilter, scope chip & restores all cards
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        const afterEscBlockCount = document.querySelectorAll('.wr-block-card').length;
+        const afterEscHostSelected = document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.classList.contains('selected');
+        const afterEscScopeChips = document.querySelectorAll('#tacScopeChips [data-clear-scope="wr-host"]').length;
+
+        // Re-filter and verify blank-space click clears wrHostFilter cleanly
         document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.click();
         await new Promise((r) => setTimeout(r, 60));
+        document.getElementById('wrEnergyStrip')?.click();
+        await new Promise((r) => setTimeout(r, 60));
         const restoredBlockCount = document.querySelectorAll('.wr-block-card').length;
+        const afterBlankHostSelected = document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.classList.contains('selected');
+        const afterBlankScopeChips = document.querySelectorAll('#tacScopeChips [data-clear-scope="wr-host"]').length;
+
+        // Verify host with sessionCount > 0, blocks: [], sessions: [] renders standby WITHOUT synthetic standby-* sessionId or REX.APP button
+        const noSessSnap = JSON.parse(JSON.stringify(window.__lastMockSnap || null));
+        let syntheticStandbySession = 'not-checked';
+        let syntheticStandbyOpenBtnCount = -1;
+        if (noSessSnap) {
+          const qa = noSessSnap.hosts.find((h) => h.id === 'qa-box');
+          if (qa && qa.rex) qa.rex.sessions = [];
+          window.__hqListeners['hq.snapshot'](noSessSnap);
+          await new Promise((r) => setTimeout(r, 60));
+          const standbyEl = document.querySelector('.wr-block-card.session-standby[data-wr-host="qa-box"]');
+          syntheticStandbySession = standbyEl ? (standbyEl.getAttribute('data-wr-session') || '') : 'missing';
+          syntheticStandbyOpenBtnCount = standbyEl ? standbyEl.querySelectorAll('[data-wr-action="open-rex"]').length : -1;
+          // Restore active snap
+          const res = await fetch('/mock-snap');
+          window.__hqListeners['hq.snapshot'](await res.json());
+          await new Promise((r) => setTimeout(r, 60));
+        }
 
         // Toggle [W] -> COMMAND OS (persisted in localStorage) and back to REX WAR ROOM
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
@@ -12385,7 +12493,15 @@ test('v0.8.0 Chrome 146 CDP dual-state E2E: State 1 (auto REX WAR ROOM, 5 hosts,
           siOpen,
           filteredBlockCount,
           hostSelected,
+          scopeChipCountWhileFiltered,
+          afterEscBlockCount,
+          afterEscHostSelected,
+          afterEscScopeChips,
           restoredBlockCount,
+          afterBlankHostSelected,
+          afterBlankScopeChips,
+          syntheticStandbySession,
+          syntheticStandbyOpenBtnCount,
           openRexCalls: window.__openRexCalls.length,
           inspectCalls: window.__inspectCalls.length,
           afterFirstW_war,
@@ -12414,7 +12530,15 @@ test('v0.8.0 Chrome 146 CDP dual-state E2E: State 1 (auto REX WAR ROOM, 5 hosts,
     assert.equal(state1.siOpen, true)
     assert.equal(state1.filteredBlockCount, 1, 'Clicking gpu-box host node must filter block bay to gpu-box')
     assert.equal(state1.hostSelected, true)
-    assert.equal(state1.restoredBlockCount, 5, 'Clicking selected host node again must restore all blocks/sessions')
+    assert.equal(state1.scopeChipCountWhileFiltered, 1)
+    assert.equal(state1.afterEscBlockCount, 5, 'Escape must clear wrHostFilter and restore all block cards')
+    assert.equal(state1.afterEscHostSelected, false)
+    assert.equal(state1.afterEscScopeChips, 0)
+    assert.equal(state1.restoredBlockCount, 5, 'Blank-space click must clear wrHostFilter and restore all blocks/sessions')
+    assert.equal(state1.afterBlankHostSelected, false)
+    assert.equal(state1.afterBlankScopeChips, 0)
+    assert.equal(state1.syntheticStandbySession, '', 'Must NOT emit synthetic standby-<hostId> data-wr-session')
+    assert.equal(state1.syntheticStandbyOpenBtnCount, 0, 'Must omit REX.APP button when real sessionId is absent')
     assert.equal(state1.openRexCalls, 1)
     assert.equal(state1.inspectCalls, 1)
     assert.equal(state1.afterFirstW_war, false, '[W] must switch to COMMAND OS')
@@ -12442,6 +12566,56 @@ test('v0.8.0 Chrome 146 CDP dual-state E2E: State 1 (auto REX WAR ROOM, 5 hosts,
     })).result as { value: any }).value
     assert.equal(eval1280.warActive, true)
     assert.ok(eval1280.docSH <= eval1280.innerH + 1, `1280x800 War Room overflow: ${eval1280.docSH} > ${eval1280.innerH}`)
+
+    // Verify dense 13-card bay fit (wrBlockBay.scrollHeight <= wrBlockBay.clientHeight) at 1920x1080 & 960x540
+    const denseSnap = structuredClone(activeSnap)
+    const extraBlocks = Array.from({ length: 8 }, (_, i) => ({
+      blockId: `block:dense-${i + 1}`,
+      sessionId: `session:local-1`,
+      sessionLabel: 'local',
+      label: `dense-task-${i + 1}`,
+      cwd: `/Users/dev/ws/dense-${i + 1}`,
+      processName: 'codex',
+      oscState: i % 3 === 0 ? 'working' : i % 3 === 1 ? 'done' : 'idle',
+      oscKind: null,
+      oscProgress: i % 3 === 0 ? 55 : null,
+      oscApp: 'codex',
+      oscTitle: `Dense Task ${i + 1}`,
+      oscMsg: 'Checking bay fit scale',
+      restoreTrusted: true,
+      restoreRule: 'codex-resume',
+      tailLines: [`[dense-${i + 1}] line 1`, `[dense-${i + 1}] line 2`],
+      rawBytes: 900,
+      tailBytes: 42
+    }))
+    denseSnap.hosts[0].rex!.blocks.push(...extraBlocks)
+    const evalDenseBayFit = async (vpW: number, vpH: number) => {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: vpW, height: vpH, deviceScaleFactor: 1, mobile: false })
+      await new Promise((r) => setTimeout(r, 80))
+      return ((await cdp('Runtime.evaluate', {
+        awaitPromise: true,
+        returnByValue: true,
+        expression: `(async () => {
+          window.__hqListeners['hq.snapshot'](${JSON.stringify(denseSnap)});
+          await new Promise((r) => setTimeout(r, 120));
+          const bay = document.getElementById('wrBlockBay');
+          return {
+            cards: document.querySelectorAll('#wrBlockBay .wr-block-card').length,
+            scrollH: bay ? bay.scrollHeight : -1,
+            clientH: bay ? bay.clientHeight : -1
+          };
+        })()`
+      })).result as { value: any }).value
+    }
+    const dense1920 = await evalDenseBayFit(1920, 1080)
+    assert.equal(dense1920.cards, 13, 'Dense bay test must render 13 cards')
+    assert.ok(dense1920.scrollH <= dense1920.clientH, `1920x1080 dense wrBlockBay overflow: ${dense1920.scrollH} > ${dense1920.clientH}`)
+    const dense960 = await evalDenseBayFit(960, 540)
+    assert.equal(dense960.cards, 13)
+    assert.ok(dense960.scrollH <= dense960.clientH, `960x540 dense wrBlockBay overflow: ${dense960.scrollH} > ${dense960.clientH}`)
+
+    // Restore standard active snap before State 2
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
 
     // STATE 2: rexAvailable: false / mode: 'off' -> hard silent fallback
     snapMode = 'off'

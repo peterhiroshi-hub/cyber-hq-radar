@@ -3419,6 +3419,15 @@
     color: rgba(140, 178, 212, 0.65);
     font-style: italic;
   }
+  body.density-compact .wr-host-bay,
+  body.density-compact .wr-block-bay { gap: 3px; padding: 4px; }
+  body.density-compact .wr-host-node { padding: 4px 12px 4px 7px; gap: 2px; }
+  body.density-compact .wr-block-card { padding: 3px 6px 3px 11px; gap: 1.5px; }
+  body.density-compact .wr-bc-btn { padding: 1px 5px; font-size: 7px; }
+  body.density-compact .wr-tail-box { padding: 2px 5px; font-size: 7.4px; line-height: 1.22; }
+  body.density-compact .wr-gauge-card { padding: 4px 6px; gap: 2px; }
+  body.density-compact .wr-g-ring { width: 28px; height: 28px; }
+  body.density-compact .wr-g-val { font-size: 12.5px; }
 
   @media (min-width: 960px) {
     body.war-room-active.density-compact .wr-energy-strip { flex-shrink: 0; }
@@ -4131,7 +4140,7 @@
           kind: 'session',
           hostId: h.id,
           hostLabel: h.label,
-          session: { sessionId: 'standby-' + h.id, label: h.label + ' (' + h.rex.sessionCount + ' detached)' },
+          session: { sessionId: null, label: h.label + ' (' + h.rex.sessionCount + ' detached)' },
           rank: 0
         });
       }
@@ -4169,12 +4178,18 @@
     const cardsHtml = visibleItems.map((item) => {
       if (item.kind === 'session') {
         const s = item.session;
-        const sTitle = s.label || s.sessionId;
-        return '<div class="wr-block-card session-standby" data-wr-host="' + escapeHtml(item.hostId) + '" data-wr-session="' + escapeHtml(s.sessionId) + '" data-wr-state="idle" data-wr-title="' + escapeHtml(sTitle) + '">' +
+        const hasRealSessionId = Boolean(s.sessionId);
+        const sTitle = s.label || s.sessionId || (item.hostLabel + ' standby');
+        const openRexHtml = hasRealSessionId
+          ? '<span class="wr-bc-actions"><button type="button" class="wr-bc-btn rex-open" data-wr-action="open-rex" title="Focus in Rex.app">REX.APP ↗</button></span>'
+          : '';
+        return '<div class="wr-block-card session-standby" data-wr-host="' + escapeHtml(item.hostId) + '"' +
+          (hasRealSessionId ? (' data-wr-session="' + escapeHtml(s.sessionId) + '"') : '') +
+          ' data-wr-state="idle" data-wr-title="' + escapeHtml(sTitle) + '">' +
           '<span class="wr-port-in"></span>' +
           '<div class="wr-bc-hdr">' +
             '<span class="wr-bc-title-grp"><span class="wr-osc-lamp idle">STANDBY</span><span class="wr-bc-host">' + escapeHtml(item.hostLabel) + '</span><span class="wr-bc-name">' + escapeHtml(sTitle) + '</span></span>' +
-            '<span class="wr-bc-actions"><button type="button" class="wr-bc-btn rex-open" data-wr-action="open-rex" title="Focus in Rex.app">REX.APP ↗</button></span>' +
+            openRexHtml +
           '</div>' +
           '<div class="wr-tail-box"><div class="wr-tail-line wr-tail-empty">DETACHED REX SESSION · 0 ACTIVE BLOCKS</div></div>' +
         '</div>';
@@ -6131,9 +6146,19 @@
   }
 
   function clearSelection() {
-    if (!pinned && !hovered) return;
+    const hadWrHostFilter = Boolean(wrHostFilter);
+    if (!pinned && !hovered && !hadWrHostFilter) return;
     pinned = null;
     hovered = null;
+    if (hadWrHostFilter) {
+      wrHostFilter = null;
+      if (snap) {
+        lastRenderSig = '';
+        renderDom(snap);
+        updateInspectorForFocus(null);
+        return;
+      }
+    }
     applyHoverClasses();
   }
 
@@ -6864,6 +6889,7 @@
         const host = card.getAttribute('data-wr-host') || 'local';
         const sessionId = card.getAttribute('data-wr-session') || null;
         const blockId = card.getAttribute('data-wr-block') || null;
+        if (!sessionId && !blockId) return;
         showToast('OPENING IN REX.APP...');
         try {
           const out = await apiRequest('hq.openRexSession', { host, sessionId, blockId });
@@ -7949,6 +7975,7 @@
         changed = true;
       }
       if (focusedSquadId) { focusedSquadId = null; changed = true; }
+      if (wrHostFilter) { wrHostFilter = null; changed = true; }
       clearSelection();
       if (changed && snap) { lastRenderSig = ''; renderDom(snap); }
       return;
@@ -8333,15 +8360,16 @@
       scaleEl.style.zoom = zoomStr;
     }
     // Refine against Blink CSS zoom subpixel font/border rounding so scrollHeight <= clientHeight whenever >= FIT_MIN_SCALE
-    for (let pass = 0; pass < 2 && nextScale > FIT_MIN_SCALE && nextScale < 1; pass++) {
+    for (let pass = 0; pass < 4 && nextScale > FIT_MIN_SCALE && (nextScale < 1 || bayEl.scrollHeight > bayEl.clientHeight); pass++) {
       const actualH = Math.max(
         Math.ceil((scaleEl.getBoundingClientRect().height || 0) / userZ),
         (bayEl.scrollHeight || 0) - padY
       );
       if (actualH <= availH && bayEl.scrollHeight <= bayEl.clientHeight) break;
+      const ratioScale = Math.floor((nextScale * (availH / Math.max(availH + 1, actualH))) * 1000) / 1000;
       const refined = Math.max(
         FIT_MIN_SCALE,
-        Math.min(nextScale - 0.002, Math.floor((nextScale * (availH / Math.max(availH + 1, actualH))) * 1000) / 1000)
+        Math.min(nextScale - 0.005, ratioScale)
       );
       if (refined >= nextScale) break;
       nextScale = refined;
