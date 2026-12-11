@@ -17,8 +17,10 @@
  */
 import { execFile } from 'node:child_process'
 import * as crypto from 'node:crypto'
+import * as fs from 'node:fs/promises'
 import * as http from 'node:http'
 import * as os from 'node:os'
+import * as path from 'node:path'
 
 function parseArgs(argv) {
   const out = {}
@@ -136,6 +138,263 @@ async function runOrcaJson(cliArgs, timeoutMs = 15000) {
     return parsed && parsed.ok !== false ? (parsed.result ?? parsed) : null
   } catch {
     return null
+  }
+}
+
+const VALID_REX_OSC_STATES = new Set(['idle', 'working', 'done', 'blocked', 'error'])
+const VALID_REX_OSC_KINDS = new Set(['permission', 'question', 'auth'])
+let cachedRelayRexBin
+
+function isValidRexId(raw) {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  if (trimmed.length < 1 || trimmed.length > 128) return false
+  if (trimmed.startsWith('-')) return false
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return false
+  return /^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/.test(trimmed)
+}
+
+function normalizeRexPwdPath(rawPwd) {
+  if (typeof rawPwd !== 'string') return null
+  const trimmed = rawPwd.trim()
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return null
+  let p = trimmed
+  if (/^file:\/\//i.test(p)) {
+    try {
+      const u = new URL(p)
+      p = decodeURIComponent(u.pathname || '')
+      if (/^\/[a-zA-Z]:\//.test(p)) p = p.slice(1)
+    } catch {
+      return null
+    }
+  }
+  p = p.replace(/\\/g, '/')
+  if (p.length > 1) p = p.replace(/\/+$/, '')
+  return p || null
+}
+
+async function resolveRelayRexBin() {
+  if (cachedRelayRexBin !== undefined) return cachedRelayRexBin
+  const candidates = []
+  if (process.env.REX_BIN) candidates.push(process.env.REX_BIN)
+  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    candidates.push(path.join(dir, 'rex'))
+  }
+  candidates.push(
+    path.join(os.homedir(), '.local', 'bin', 'rex'),
+    '/opt/homebrew/bin/rex',
+    '/usr/local/bin/rex',
+    '/usr/bin/rex'
+  )
+  for (const c of candidates) {
+    try {
+      await fs.access(c, fs.constants.X_OK)
+      cachedRelayRexBin = c
+      return c
+    } catch {}
+  }
+  cachedRelayRexBin = null
+  return null
+}
+
+async function runRelayRexText(rexArgs, timeoutMs = 2400) {
+  const rexBin = await resolveRelayRexBin()
+  if (!rexBin) return null
+  try {
+    const { stdout } = await execFileAsync(
+      rexBin,
+      ['--autostart=false', '--timeout', '2s', ...rexArgs],
+      { timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024 }
+    )
+    return stdout
+  } catch {
+    return null
+  }
+}
+
+async function runRelayRexJson(rexArgs, timeoutMs = 2400) {
+  const out = await runRelayRexText(rexArgs, timeoutMs)
+  if (!out) return null
+  const trimmed = out.trim()
+  if (!trimmed) return null
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+}
+
+function parseRelayOscRecords(raw, ctx) {
+  const list = Array.isArray(raw?.records) ? raw.records : []
+  const out = []
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    if (typeof item.state !== 'string' || !item.state.trim()) continue
+    const st = item.state.trim().toLowerCase()
+    const state = VALID_REX_OSC_STATES.has(st) ? st : 'idle'
+    const kd = typeof item.kind === 'string' ? item.kind.trim().toLowerCase() : ''
+    const kind = VALID_REX_OSC_KINDS.has(kd) ? kd : null
+    const prog = typeof item.progress === 'number' && Number.isFinite(item.progress) && item.progress >= 0 && item.progress <= 100
+      ? Math.round(item.progress)
+      : null
+    out.push({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 120) : null,
+      blockId: ctx.blockId,
+      blockLabel: ctx.blockLabel ?? null,
+      sessionId: ctx.sessionId,
+      sessionLabel: ctx.sessionLabel ?? null,
+      state,
+      kind,
+      progress: prog,
+      app: typeof item.effective_app === 'string' && item.effective_app.trim()
+        ? item.effective_app.trim()
+        : (typeof item.app === 'string' && item.app.trim() ? item.app.trim() : null),
+      title: typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, 140) : null,
+      msg: typeof item.msg === 'string' && item.msg.trim() ? item.msg.trim().slice(0, 220) : null,
+      cwd: ctx.cwd ?? null,
+      updatedAt: typeof item.updated_at === 'string' && item.updated_at.trim() ? item.updated_at.trim() : null
+    })
+  }
+  return out
+}
+
+function pickPrimaryOscRecord(records) {
+  if (!records.length) return null
+  const rank = (s) => (s === 'blocked' ? 5 : s === 'error' ? 4 : s === 'working' ? 3 : s === 'done' ? 2 : 1)
+  return [...records].sort((a, b) => rank(b.state) - rank(a.state))[0] || null
+}
+
+async function collectLocalRexTelemetry() {
+  const t0 = Date.now()
+  const [whoami, lsRaw, clientsRaw] = await Promise.all([
+    runRelayRexJson(['whoami', '--json']),
+    runRelayRexJson(['ls', '--json']),
+    runRelayRexJson(['client', 'ls', '--json'])
+  ])
+  if (!whoami || typeof whoami !== 'object') return null
+
+  const version = typeof whoami.rex_version === 'string' ? whoami.rex_version : null
+  const sessionsList = Array.isArray(lsRaw?.sessions) ? lsRaw.sessions : []
+  const sessionCount = sessionsList.length > 0 ? sessionsList.length : (typeof whoami.session_count === 'number' ? whoami.session_count : 0)
+  const clientsArr = Array.isArray(clientsRaw?.clients) ? clientsRaw.clients : []
+  const hasGuiClient = clientsArr.some((c) => Boolean(c?.info?.kind && c.info.kind !== 'cli' && c.connection_state === 'connected'))
+
+  const boundedSessions = sessionsList.slice(0, 8).filter((s) => isValidRexId(s?.session_id))
+  const sessionViews = await mapConcurrent(boundedSessions, 4, async (sess) => {
+    const sid = String(sess.session_id)
+    const view = await runRelayRexJson(['session', 'inspect', sid, '--json'])
+    return { sid, sLabel: typeof sess.label === 'string' ? sess.label : null, view }
+  })
+
+  const collectedBlocks = []
+  const seenBlockIds = new Set()
+  for (const sv of sessionViews) {
+    if (!sv.view || typeof sv.view !== 'object') continue
+    const windows = Array.isArray(sv.view.windows)
+      ? sv.view.windows
+      : (Array.isArray(sv.view.session?.windows) ? sv.view.session.windows : [])
+    for (const win of windows) {
+      const layers = Array.isArray(win?.layers) ? win.layers : []
+      for (const layer of layers) {
+        const blkArr = Array.isArray(layer?.blocks) ? layer.blocks : []
+        for (const b of blkArr) {
+          const bid = typeof b?.block_id === 'string' ? b.block_id : (typeof b?.id === 'string' ? b.id : '')
+          if (!isValidRexId(bid) || seenBlockIds.has(bid)) continue
+          const creator = typeof b?.creator_name === 'string' ? b.creator_name : ''
+          if (creator && !creator.includes('terminal')) continue
+          seenBlockIds.add(bid)
+          collectedBlocks.push({
+            blockId: bid,
+            sessionId: sv.sid,
+            sessionLabel: sv.sLabel,
+            label: typeof b?.label === 'string' && b.label.trim() ? b.label.trim() : bid.slice(0, 12)
+          })
+          if (collectedBlocks.length >= 12) break
+        }
+        if (collectedBlocks.length >= 12) break
+      }
+      if (collectedBlocks.length >= 12) break
+    }
+    if (collectedBlocks.length >= 12) break
+  }
+
+  const blockDetails = await mapConcurrent(collectedBlocks, 4, async (blk) => {
+    const [statusRaw, resumeRaw, pwdRaw] = await Promise.all([
+      runRelayRexJson(['block', 'call', '-b', blk.blockId, 'program_status', '{}']),
+      runRelayRexJson(['block', 'call', '-b', blk.blockId, 'program_resume_records', '{}']),
+      runRelayRexJson(['block', 'call', '-b', blk.blockId, 'pwd', '{}'])
+    ])
+    return { blk, statusRaw, resumeRaw, pwdRaw }
+  })
+
+  const oscCounts = { working: 0, blocked: 0, done: 0, error: 0 }
+  let restoreTrustedCount = 0
+  let restoreTotalCount = 0
+  const blocks = []
+  const records = []
+
+  for (const { blk, statusRaw, resumeRaw, pwdRaw } of blockDetails) {
+    const resRecs = Array.isArray(resumeRaw?.records) ? resumeRaw.records : []
+    let chosen = null
+    for (const rr of resRecs) {
+      if (!rr || typeof rr !== 'object') continue
+      restoreTotalCount += 1
+      if (rr.trusted === true) restoreTrustedCount += 1
+      if (!chosen || rr.chosen === true) chosen = rr
+    }
+    const restoreTrusted = chosen ? Boolean(chosen.trusted === true) : null
+    const restoreRule = restoreTrusted && typeof chosen?.rule === 'string' ? chosen.rule : null
+    const pwdPath = normalizeRexPwdPath(pwdRaw?.pwd) || normalizeRexPwdPath(chosen?.cwd)
+    const procName = typeof pwdRaw?.owner?.name === 'string' ? pwdRaw.owner.name : null
+
+    const parsedRecs = parseRelayOscRecords(statusRaw, {
+      blockId: blk.blockId,
+      blockLabel: blk.label,
+      sessionId: blk.sessionId,
+      sessionLabel: blk.sessionLabel,
+      cwd: pwdPath
+    })
+    records.push(...parsedRecs)
+    const primary = pickPrimaryOscRecord(parsedRecs)
+    if (primary) {
+      if (primary.state === 'working') oscCounts.working += 1
+      else if (primary.state === 'blocked') oscCounts.blocked += 1
+      else if (primary.state === 'done') oscCounts.done += 1
+      else if (primary.state === 'error') oscCounts.error += 1
+    }
+    blocks.push({
+      blockId: blk.blockId,
+      sessionId: blk.sessionId,
+      sessionLabel: blk.sessionLabel,
+      label: blk.label,
+      cwd: pwdPath,
+      processName: procName,
+      oscState: primary?.state ?? null,
+      oscKind: primary?.kind ?? null,
+      oscProgress: primary?.progress ?? null,
+      oscTitle: primary?.title ?? null,
+      oscMsg: primary?.msg ?? null,
+      oscApp: primary?.app ?? null,
+      restoreTrusted,
+      restoreRule
+    })
+  }
+
+  const latencyMs = Math.max(1, Date.now() - t0)
+  const restorePct = restoreTotalCount > 0 ? Math.round((restoreTrustedCount / restoreTotalCount) * 100) : null
+  return {
+    available: true,
+    version,
+    sessionCount,
+    blockCount: blocks.length,
+    latencyMs,
+    restoreTrustedCount,
+    restoreTotalCount,
+    restorePct,
+    oscCounts,
+    hasGuiClient,
+    blocks,
+    records
   }
 }
 
@@ -425,11 +684,12 @@ function refreshRelaySnapshot(depth = 0, visited = new Set()) {
     const selfId = ENV_HINT.toLowerCase()
     const nextVisited = new Set([...visited, selfId, BIND_HOST.toLowerCase()])
 
-    const [hubMetrics, envsRes, botsRes, localPsRes] = await Promise.all([
+    const [hubMetrics, envsRes, botsRes, localPsRes, hubRex] = await Promise.all([
       collectLocalMetrics(),
       runOrcaJson(['environment', 'list', '--json'], 15000),
       runOrcaJson(['bot', 'list', '--json'], 15000),
-      runOrcaJson(['worktree', 'ps', '--since', '7d', '--json'], 15000)
+      runOrcaJson(['worktree', 'ps', '--since', '7d', '--json'], 15000),
+      collectLocalRexTelemetry()
     ])
     const fetchedEnvs = Array.isArray(envsRes?.environments) ? envsRes.environments : []
     if (fetchedEnvs.length > 0) lastKnownEnvs = fetchedEnvs
@@ -530,7 +790,8 @@ function refreshRelaySnapshot(depth = 0, visited = new Set()) {
             bots: childBots,
             dispatches: childDispatches,
             needsYou: childNeedsYou,
-            metrics
+            metrics,
+            rex: childRelay?.host?.rex ?? null
           },
           nested
         }
@@ -562,7 +823,8 @@ function refreshRelaySnapshot(depth = 0, visited = new Set()) {
         bots: hubBots,
         worktrees: hubWorktrees,
         dispatches: hubDispatches,
-        needsYou: hubNeedsYou
+        needsYou: hubNeedsYou,
+        rex: hubRex
       },
       children
     }
@@ -977,6 +1239,8 @@ const server = http.createServer((req, res) => {
           const workspaceId = body?.workspaceId ? String(body.workspaceId).trim() : ''
           const workspacePath = body?.workspacePath ? String(body.workspacePath).trim() : ''
           const botName = body?.botName ? String(body.botName).trim() : ''
+          const rexBlockId = body?.rexBlockId ? String(body.rexBlockId).trim() : ''
+          const rexSessionId = body?.rexSessionId ? String(body.rexSessionId).trim() : ''
           const rawItemNum = body?.itemNumber
           let itemNumber = null
           if (rawItemNum !== undefined && rawItemNum !== null && rawItemNum !== '') {
@@ -1020,6 +1284,16 @@ const server = http.createServer((req, res) => {
             res.end('{"ok":false,"error":"invalid_params"}')
             return
           }
+          if (rexBlockId && !isValidRexId(rexBlockId)) {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end('{"ok":false,"error":"invalid_params"}')
+            return
+          }
+          if (rexSessionId && !isValidRexId(rexSessionId)) {
+            res.writeHead(400, { 'Content-Type': 'application/json' })
+            res.end('{"ok":false,"error":"invalid_params"}')
+            return
+          }
 
           const isKnownChild = lastKnownEnvs.some(
             (e) => String(e?.name || e?.id || '').toLowerCase() === host.toLowerCase()
@@ -1051,8 +1325,28 @@ const server = http.createServer((req, res) => {
 
           let terminalTail = []
           let terminalStatus = null
+          let captureSource = null
+          let rexOscStatus = null
+          if (isSelfHost && rexBlockId) {
+            const [capText, statusRaw] = await Promise.all([
+              runRelayRexText(['capture', '-b', rexBlockId, '--trim'], 2500),
+              runRelayRexJson(['block', 'call', '-b', rexBlockId, 'program_status', '{}'], 2500)
+            ])
+            const oscRecs = parseRelayOscRecords(statusRaw, { blockId: rexBlockId, sessionId: rexSessionId || '' })
+            rexOscStatus = pickPrimaryOscRecord(oscRecs)
+            if (typeof capText === 'string') {
+              const rawLines = capText.split(/\r?\n/)
+              while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') rawLines.pop()
+              if (rawLines.length > 0) {
+                terminalTail = rawLines.slice(-60)
+                terminalStatus = rexOscStatus?.state || null
+                captureSource = 'rex'
+              }
+            }
+          }
           const effTerm = terminalId || workerShow?.terminal || null
           if (
+            terminalTail.length === 0 &&
             effTerm &&
             effTerm.length <= 160 &&
             /^[a-zA-Z0-9._:-]+$/.test(effTerm) &&
@@ -1076,6 +1370,7 @@ const server = http.createServer((req, res) => {
             }
             terminalTail = extracted.terminalTail
             terminalStatus = extracted.terminalStatus
+            if (terminalTail.length > 0) captureSource = 'orca'
           }
 
           const worktreeExists =
@@ -1092,7 +1387,11 @@ const server = http.createServer((req, res) => {
               terminalStatus,
               botChats,
               needsYouDetail,
-              worktreeExists
+              worktreeExists,
+              rexBlockId: rexBlockId || null,
+              rexSessionId: rexSessionId || null,
+              rexOscStatus,
+              captureSource
             })
           )
         })

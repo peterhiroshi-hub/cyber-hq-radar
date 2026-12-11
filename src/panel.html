@@ -2185,6 +2185,224 @@
   .sat-pill.warn { color: #081220; background: var(--amber); }
   .sat-pill.crit { color: #fff; background: var(--magenta); box-shadow: 0 0 8px rgba(255, 42, 133, 0.5); }
 
+  /* Rex Telemetry & RSI Effectiveness Drawer (Zero-Footprint Dual Mode) */
+  .rex-eff-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--cyan);
+    border-color: rgba(0, 240, 255, 0.45);
+    background: rgba(0, 240, 255, 0.10);
+  }
+  .rex-eff-btn.on {
+    color: var(--emerald);
+    border-color: rgba(0, 255, 157, 0.55);
+    background: rgba(0, 255, 157, 0.12);
+  }
+  .rex-eff-btn.warn {
+    color: #ffd975;
+    border-color: rgba(255, 184, 0, 0.62);
+    background: rgba(255, 184, 0, 0.14);
+  }
+  .rex-eff-btn.crit {
+    color: #ffe3eb;
+    border-color: rgba(255, 42, 133, 0.72);
+    background: rgba(255, 42, 133, 0.20);
+  }
+  .rex-eff-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 6px currentColor;
+    flex-shrink: 0;
+  }
+  .rex-host-pill {
+    font-family: var(--mono);
+    font-size: 7.2px;
+    font-weight: 800;
+    padding: 0.5px 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    border: 1px solid rgba(0, 255, 157, 0.48);
+    color: var(--emerald);
+    background: rgba(0, 255, 157, 0.10);
+  }
+  .rex-host-pill.work {
+    color: var(--cyan);
+    border-color: rgba(0, 240, 255, 0.55);
+    background: rgba(0, 240, 255, 0.12);
+  }
+  .rex-host-pill.warn {
+    color: #081220;
+    border-color: #ffe28a;
+    background: var(--amber);
+  }
+  .rex-host-pill.err {
+    color: #fff;
+    border-color: #ff6b8b;
+    background: rgba(255, 42, 95, 0.88);
+  }
+  .rex-worker-pill {
+    font-family: var(--mono);
+    font-size: 7px;
+    font-weight: 800;
+    padding: 0 4px;
+    border-radius: 3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    border: 1px solid rgba(0, 240, 255, 0.42);
+    color: var(--cyan);
+    background: rgba(0, 240, 255, 0.10);
+  }
+  .rex-worker-pill.working { color: #00f0ff; border-color: rgba(0, 240, 255, 0.65); }
+  .rex-worker-pill.blocked { color: #ffd975; border-color: rgba(255, 184, 0, 0.72); background: rgba(255, 184, 0, 0.14); }
+  .rex-worker-pill.error { color: #ff8ca8; border-color: rgba(255, 42, 95, 0.72); background: rgba(255, 42, 95, 0.16); }
+  .rex-worker-pill.done { color: var(--emerald); border-color: rgba(0, 255, 157, 0.55); }
+  .alert-rex-tag {
+    font-family: var(--mono);
+    font-size: 7.2px;
+    font-weight: 800;
+    padding: 0.5px 4px;
+    border-radius: 3px;
+    color: var(--cyan);
+    border: 1px solid rgba(0, 240, 255, 0.48);
+    background: rgba(0, 240, 255, 0.12);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .si-cap-badge {
+    font-family: var(--mono);
+    font-size: 7.5px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: var(--emerald);
+    border: 1px solid rgba(0, 255, 157, 0.52);
+    background: rgba(0, 255, 157, 0.12);
+    white-space: nowrap;
+  }
+  .si-rex-osc-banner {
+    padding: 7px 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 240, 255, 0.42);
+    background: rgba(7, 17, 36, 0.92);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 9px;
+  }
+  .si-rex-osc-banner.blocked {
+    border-color: rgba(255, 184, 0, 0.68);
+    background: rgba(36, 23, 6, 0.85);
+  }
+  .si-rex-osc-banner.error {
+    border-color: rgba(255, 42, 133, 0.72);
+    background: rgba(42, 10, 26, 0.88);
+  }
+  .si-rex-osc-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-weight: 800;
+    color: var(--cyan);
+  }
+  .rex-drawer { width: min(560px, 94vw); }
+  .rex-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .rex-kpi-card {
+    background: rgba(9, 18, 37, 0.92);
+    border: 1px solid rgba(0, 240, 255, 0.24);
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .rex-kpi-lbl {
+    font-size: 7.8px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .rex-kpi-val {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--cyan);
+    line-height: 1.15;
+  }
+  .rex-kpi-sub {
+    font-size: 8.2px;
+    color: #9ab5d6;
+    line-height: 1.38;
+    overflow-wrap: anywhere;
+  }
+  .rex-redline-badge {
+    font-size: 7.2px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  .rex-redline-badge.pass {
+    color: var(--emerald);
+    background: rgba(0, 255, 157, 0.14);
+    border: 1px solid rgba(0, 255, 157, 0.55);
+  }
+  .rex-redline-badge.fail {
+    color: #ffd975;
+    background: rgba(255, 184, 0, 0.18);
+    border: 1px solid rgba(255, 184, 0, 0.65);
+  }
+  .rex-mesh-table-wrap {
+    overflow-x: auto;
+    border: 1px solid rgba(0, 240, 255, 0.22);
+    border-radius: 6px;
+    background: rgba(6, 13, 28, 0.92);
+  }
+  .rex-mesh-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.5px;
+    text-align: left;
+  }
+  .rex-mesh-table th {
+    padding: 6px 7px;
+    font-size: 7.5px;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    border-bottom: 1px solid rgba(0, 240, 255, 0.20);
+    background: rgba(9, 18, 37, 0.95);
+    white-space: nowrap;
+  }
+  .rex-mesh-table td {
+    padding: 5.5px 7px;
+    border-bottom: 1px solid rgba(120, 144, 178, 0.12);
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .rex-mesh-table tr:last-child td { border-bottom: none; }
+  .rex-mesh-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .rex-mesh-dot.live { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
+  .rex-mesh-dot.off { background: rgba(123, 149, 184, 0.45); }
+
   .worker-slot.failed {
     border-left-color: #ff4d6d; border-color: rgba(255, 77, 109, 0.72);
     background: linear-gradient(90deg, rgba(255, 77, 109, 0.16), rgba(9, 18, 37, 0.95));
@@ -2810,6 +3028,27 @@
   </aside>
 </div>
 
+<!-- ON-DEMAND REX & RSI EFFECTIVENESS DRAWER (HIDDEN WHEN REX INACTIVE) -->
+<div id="rexInactiveTray" style="display:none" aria-hidden="true">
+  <button type="button" class="sfx-btn rex-eff-btn" id="rexEffBtn" style="display:none" title="Open Rex Terminal Telemetry & RSI Effectiveness Drawer"><span class="rex-eff-dot"></span><span id="rexEffLabel">REX</span></button>
+</div>
+<div id="rexDrawerOverlay" class="si-overlay" aria-hidden="true">
+  <div id="rexDrawerBackdrop" class="si-backdrop"></div>
+  <aside id="rexDrawer" class="si-drawer rex-drawer" role="dialog" aria-modal="true" aria-labelledby="rexDrawerTitle">
+    <div class="si-head">
+      <div class="si-head-top">
+        <div class="si-title" id="rexDrawerTitle">REX TELEMETRY // RSI EFFECTIVENESS</div>
+        <button type="button" class="si-close" id="rexDrawerCloseBtn" title="Close Rex Drawer (Esc)">×</button>
+      </div>
+      <div class="si-badges">
+        <span class="pill on" id="rexDrawerStatusPill">ACTIVE</span>
+        <span class="si-host-badge" id="rexDrawerModeBadge">AUTO</span>
+      </div>
+    </div>
+    <div class="si-body" id="rexDrawerBody"></div>
+  </aside>
+</div>
+
 <!-- CUSTOM SQUAD BUILDER MODAL (NO NATIVE PROMPT/CONFIRM) -->
 <div id="sqModalOverlay" class="sq-modal-overlay" aria-hidden="true">
   <div class="sq-modal" role="dialog" aria-modal="true" aria-labelledby="sqModalTitle">
@@ -2871,6 +3110,7 @@
       'hq.inspectSession': '/api/inspect-session',
       'hq.openNeedsYou': '/api/open-needs-you',
       'hq.openTasksView': '/api/open-tasks-view',
+      'hq.openRexSession': '/api/open-rex-session',
       'hq.saveVideo': '/api/save-video'
     };
     const ep = routeMap[name];
@@ -3001,6 +3241,125 @@
   const matrixToggleBtn = document.getElementById('matrixToggleBtn');
   const deckOsBadge = document.getElementById('deckOsBadge');
   const sfxToggleBtn = document.getElementById('sfxToggleBtn');
+  const tacRightEl = document.querySelector('.tac-right');
+  const zoomCtrlEl = document.querySelector('.tac-right .zoom-ctrl');
+  const rexInactiveTray = document.getElementById('rexInactiveTray');
+  const rexEffBtn = document.getElementById('rexEffBtn');
+  const rexEffLabel = document.getElementById('rexEffLabel');
+  const rexDrawerOverlay = document.getElementById('rexDrawerOverlay');
+  const rexDrawerBackdrop = document.getElementById('rexDrawerBackdrop');
+  const rexDrawerCloseBtn = document.getElementById('rexDrawerCloseBtn');
+  const rexDrawerStatusPill = document.getElementById('rexDrawerStatusPill');
+  const rexDrawerModeBadge = document.getElementById('rexDrawerModeBadge');
+  const rexDrawerBody = document.getElementById('rexDrawerBody');
+  let currentRenderRexActive = false;
+
+  function isRexUiActive(data) {
+    return Boolean(data && data.rex && data.rex.rexAvailable && data.rex.mode !== 'off');
+  }
+
+  function isRexDrawerOpen() {
+    return Boolean(rexDrawerOverlay && rexDrawerOverlay.classList.contains('open'));
+  }
+
+  function closeRexDrawer() {
+    if (!rexDrawerOverlay) return;
+    rexDrawerOverlay.classList.remove('open');
+    rexDrawerOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderRexDrawer(data) {
+    if (!rexDrawerBody || !isRexUiActive(data)) return;
+    const rx = data.rex;
+    const rsi = rx.rsiEval || null;
+    if (rexDrawerStatusPill) {
+      const hasErr = (rx.oscCounts?.error || 0) > 0;
+      const hasWarn = (rx.oscCounts?.blocked || 0) > 0 || (rsi?.available && typeof rsi.controllability === 'number' && rsi.controllability < 80);
+      rexDrawerStatusPill.className = 'pill ' + (hasErr ? 'fail' : hasWarn ? 'perm' : 'on');
+      rexDrawerStatusPill.textContent = hasErr ? 'OSC ERROR' : hasWarn ? 'ATTENTION' : 'MESH LIVE';
+    }
+    if (rexDrawerModeBadge) {
+      rexDrawerModeBadge.textContent = 'MODE: ' + String(rx.mode || 'auto').toUpperCase() + ' · ' + rx.enabledHosts + '/' + rx.totalHosts + ' NODES';
+    }
+
+    const tokText = rx.tokenSavingsPct !== null && typeof rx.tokenSavingsPct === 'number'
+      ? ('-' + rx.tokenSavingsPct + '%')
+      : 'STANDBY';
+    const tokSub =
+      (rx.waitAvoidedTurns || 0) + ' OSC 7501 wait cycles · ' +
+      (rx.failOnlyCapturesCount || 0) + '/' + (rx.capturesCount || 0) + ' fail-only/trimmed captures · ' +
+      (rx.capturedTrimBytes || 0) + ' B vs ' + (rx.estimatedRawBytes || 0) + ' B est. raw';
+
+    let rsiValHtml = 'N/A';
+    let rsiBadgeHtml = '';
+    let rsiSub = 'N/A (local rsi-eval absent)';
+    if (rsi && rsi.available && typeof rsi.controllability === 'number') {
+      const pass = rsi.controllability >= 80;
+      rsiValHtml = rsi.controllability + '%';
+      rsiBadgeHtml = '<span class="rex-redline-badge ' + (pass ? 'pass' : 'fail') + '">' + (pass ? '>= 80 REDLINE PASS' : '< 80 ALERT') + '</span>';
+      rsiSub =
+        'Composite ' + (rsi.composite ?? '-') +
+        ' · Eff ' + (rsi.efficiency ?? '-') +
+        ' · Tok ' + (rsi.tokenEconomy ?? '-') +
+        (typeof rsi.depthLe2Pct === 'number' ? (' · Depth<=2 ' + rsi.depthLe2Pct + '%') : '') +
+        ' · Hard Gates ' + (rsi.hardGateViolations ?? 0) +
+        (typeof rsi.botCount === 'number' ? (' · ' + rsi.botCount + ' bots') : '');
+    }
+
+    const restoreVal = rx.restorePct !== null && typeof rx.restorePct === 'number' ? (rx.restorePct + '%') : 'N/A';
+    const osc = rx.oscCounts || { working: 0, blocked: 0, done: 0, error: 0 };
+    const restoreSub =
+      (rx.restoreTrustedCount || 0) + '/' + (rx.restoreTotalCount || 0) + ' trusted rules · ' +
+      'OSC 7501 W:' + (osc.working || 0) + ' B:' + (osc.blocked || 0) + ' D:' + (osc.done || 0) + ' E:' + (osc.error || 0);
+
+    const latVal = rx.avgLatencyMs !== null && typeof rx.avgLatencyMs === 'number' ? (rx.avgLatencyMs + ' ms') : 'N/A';
+    const latSub =
+      'Max RTT ' + (rx.maxLatencyMs !== null && typeof rx.maxLatencyMs === 'number' ? (rx.maxLatencyMs + ' ms') : 'N/A') +
+      ' · ' + (rx.enabledHosts || 0) + '/' + (rx.totalHosts || 0) + ' nodes · ' +
+      (rx.totalSessions || 0) + ' sessions · ' + (rx.totalBlocks || 0) + ' blocks';
+
+    const hostRows = Array.isArray(rx.hosts) ? rx.hosts : [];
+    const tableHtml = hostRows.length > 0
+      ? '<div class="si-section">' +
+          '<div class="si-sec-hdr"><span>MULTI-HOST REX MESH</span><span class="si-sec-sub">' + rx.enabledHosts + '/' + rx.totalHosts + ' ACTIVE</span></div>' +
+          '<div class="rex-mesh-table-wrap"><table class="rex-mesh-table"><thead><tr>' +
+            '<th>HOST</th><th>STATE</th><th>SESSIONS</th><th>BLOCKS</th><th>OSC 7501</th><th>RESTORE %</th><th>RTT</th>' +
+          '</tr></thead><tbody>' +
+          hostRows.map((rh) =>
+            '<tr>' +
+              '<td>' + escapeHtml(rh.label) + (rh.version ? (' <span style="color:var(--muted)">v' + escapeHtml(rh.version) + '</span>') : '') + '</td>' +
+              '<td><span class="rex-mesh-dot ' + (rh.available ? 'live' : 'off') + '"></span>' + (rh.available ? 'LIVE' : 'OFF') + '</td>' +
+              '<td>' + (rh.available ? rh.sessionCount : '-') + '</td>' +
+              '<td>' + (rh.available ? rh.blockCount : '-') + '</td>' +
+              '<td>' + (rh.available ? ('W:' + (rh.oscWorking || 0) + ' B:' + (rh.oscBlocked || 0) + ' E:' + (rh.oscError || 0)) : '-') + '</td>' +
+              '<td>' + (rh.available && rh.restorePct !== null ? (rh.restorePct + '%') : '-') + '</td>' +
+              '<td>' + (rh.available && rh.latencyMs !== null ? (rh.latencyMs + ' ms') : '-') + '</td>' +
+            '</tr>'
+          ).join('') +
+          '</tbody></table></div>' +
+        '</div>'
+      : '';
+
+    rexDrawerBody.innerHTML =
+      '<div class="rex-kpi-grid">' +
+        '<div class="rex-kpi-card"><div class="rex-kpi-lbl"><span>TOKEN SAVINGS</span></div><div class="rex-kpi-val">' + escapeHtml(tokText) + '</div><div class="rex-kpi-sub">' + escapeHtml(tokSub) + '</div></div>' +
+        '<div class="rex-kpi-card"><div class="rex-kpi-lbl"><span>RSI CONTROLLABILITY</span>' + rsiBadgeHtml + '</div><div class="rex-kpi-val">' + escapeHtml(rsiValHtml) + '</div><div class="rex-kpi-sub">' + escapeHtml(rsiSub) + '</div></div>' +
+        '<div class="rex-kpi-card"><div class="rex-kpi-lbl"><span>SESSION RESTORE</span></div><div class="rex-kpi-val">' + escapeHtml(restoreVal) + '</div><div class="rex-kpi-sub">' + escapeHtml(restoreSub) + '</div></div>' +
+        '<div class="rex-kpi-card"><div class="rex-kpi-lbl"><span>MESH LATENCY</span></div><div class="rex-kpi-val">' + escapeHtml(latVal) + '</div><div class="rex-kpi-sub">' + escapeHtml(latSub) + '</div></div>' +
+      '</div>' +
+      tableHtml;
+  }
+
+  function openRexDrawer() {
+    if (!rexDrawerOverlay || !isRexUiActive(snap)) return;
+    renderRexDrawer(snap);
+    rexDrawerOverlay.classList.add('open');
+    rexDrawerOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  if (rexEffBtn) rexEffBtn.addEventListener('click', () => openRexDrawer());
+  if (rexDrawerBackdrop) rexDrawerBackdrop.addEventListener('click', () => closeRexDrawer());
+  if (rexDrawerCloseBtn) rexDrawerCloseBtn.addEventListener('click', () => closeRexDrawer());
   const tacScopeChips = document.getElementById('tacScopeChips');
   const readinessPill = document.getElementById('readinessPill');
   const kpiFleetProgChip = document.getElementById('kpiFleetProgChip');
@@ -3913,6 +4272,10 @@
       ? ('<span class="pill stall" title="Inactive for >= 30m"' + (w.lastActivityAt ? (' data-elapsed-ts="' + Number(w.lastActivityAt) + '" data-elapsed-prefix="STALLED "') : '') + '>STALLED ' + (w.lastActivityAt ? fmtDurationShort(Date.now() - w.lastActivityAt) : '') + '</span>')
       : '';
     const progHtml = renderProgressRow(w.progressPct);
+    const showRexTag = currentRenderRexActive && Boolean(w.rexBlockId);
+    const rexTagHtml = showRexTag
+      ? ('<span class="rex-worker-pill ' + escapeHtml(w.rexOscState || 'idle') + '" title="Rex block ' + escapeHtml(w.rexBlockId) + ' · OSC 7501: ' + escapeHtml((w.rexOscState || 'idle').toUpperCase()) + '">[REX]</span>')
+      : '';
 
     return '<div class="worker-slot ' + escapeHtml(w.state) + (w.stalled ? ' stalled' : '') + '" ' +
       'data-worker-id="' + escapeHtml(w.id) + '" ' +
@@ -3927,6 +4290,7 @@
       'data-wpath="' + escapeHtml(w.workspacePath || '') + '" ' +
       'data-term="' + escapeHtml(w.terminalId || '') + '" ' +
       'data-session="' + escapeHtml(w.sessionId || '') + '" ' +
+      (showRexTag ? ('data-rex-block="' + escapeHtml(w.rexBlockId || '') + '" data-rex-session="' + escapeHtml(w.rexSessionId || '') + '" ') : '') +
       'data-fallback-ws="' + escapeHtml(w.parentBotWorkspaceId || '') + '">' +
       '<span class="w-port-in"></span>' +
       '<div class="ws-top">' +
@@ -3936,6 +4300,7 @@
       '<div class="ws-sub">' +
         '<span class="ws-via">' + escapeHtml(viaBot) + '</span>' +
         '<span class="bot-tags">' +
+          rexTagHtml +
           renderAgentBadgeHtml(w.agent) +
           '<button type="button" class="ws-inspect" title="Inspect session telemetry" aria-label="Inspect session telemetry"><svg class="card-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v4"/><circle cx="8" cy="4.8" r="0.7" fill="currentColor" stroke="none"/></svg></button>' +
           '<span class="ws-jump" title="Jump to Orca session">↗ SESSION</span>' +
@@ -4057,6 +4422,7 @@
 
   function renderAlertDeskTab(data) {
     if (!alertDeskView) return;
+    const rexActive = isRexUiActive(data);
     const cards = [];
     const nyList = Array.isArray(data?.needsYou) ? data.needsYou : [];
     for (const ny of nyList) {
@@ -4064,6 +4430,9 @@
       const waitTxt = ny.updatedAt ? ('WAIT ' + fmtDurationShort(Date.now() - ny.updatedAt)) : 'WAITING';
       const sqLabel = botSquadLabelFor(ny.bot);
       const nyBotId = ny.botId || (data.bots || []).find((b) => b.name === ny.bot)?.id || '';
+      const hasRexNy = rexActive && Boolean(ny.rexBlockId || ny.rexSessionId);
+      const rexTag = hasRexNy ? '<span class="alert-rex-tag">[OSC 7501]</span>' : '';
+      const rexOpenBtn = hasRexNy ? '<button type="button" class="alert-btn" data-ad-action="open-rex">REX.APP ↗</button>' : '';
       cards.push(
         '<div class="alert-card" data-ny-id="' + escapeHtml(ny.id) + '" data-bot-name="' + escapeHtml(ny.bot || '') + '" ' +
           'data-bot-id="' + escapeHtml(nyBotId) + '" ' +
@@ -4071,19 +4440,46 @@
           'data-wpath="' + escapeHtml(ny.workspacePath || '') + '" data-chat-id="' + escapeHtml(ny.chatId || '') + '" ' +
           'data-chat-title="' + escapeHtml(ny.chatTitle || '') + '" ' +
           'data-chat-ws="' + escapeHtml(ny.chatWorkspaceId || '') + '" data-term="' + escapeHtml(ny.terminalId || '') + '" ' +
+          (hasRexNy ? ('data-rex-block="' + escapeHtml(ny.rexBlockId || '') + '" data-rex-session="' + escapeHtml(ny.rexSessionId || '') + '" ') : '') +
           'data-num="' + escapeHtml(ny.number != null ? String(ny.number) : '') + '" data-kind="' + escapeHtml(ny.kind || 'item') + '">' +
           '<div class="alert-top">' +
             '<span class="alert-title">' + escapeHtml((ny.kind === 'permission' ? '[PERM] ' : (ny.number != null ? '#' + ny.number + ' ' : '')) + ny.bot) + ' @' + escapeHtml(hostShort(ny.host)) + '</span>' +
-            '<span class="alert-meta-grp">' + (sqLabel ? '<span class="alert-sq-tag">' + escapeHtml(sqLabel) + '</span>' : '') + '<span class="alert-wait"' + (ny.updatedAt ? (' data-elapsed-ts="' + Number(ny.updatedAt) + '" data-elapsed-prefix="WAIT "') : '') + '>' + escapeHtml(waitTxt) + '</span></span>' +
+            '<span class="alert-meta-grp">' + rexTag + (sqLabel ? '<span class="alert-sq-tag">' + escapeHtml(sqLabel) + '</span>' : '') + '<span class="alert-wait"' + (ny.updatedAt ? (' data-elapsed-ts="' + Number(ny.updatedAt) + '" data-elapsed-prefix="WAIT "') : '') + '>' + escapeHtml(waitTxt) + '</span></span>' +
           '</div>' +
           '<div class="alert-sub">' + escapeHtml(ny.question || ny.title) + '</div>' +
           '<div class="alert-actions">' +
             '<button type="button" class="alert-btn amber" data-ad-action="jump">JUMP ↗</button>' +
+            rexOpenBtn +
             '<button type="button" class="alert-btn" data-ad-action="inspect">INSPECT ⓘ</button>' +
             '<button type="button" class="alert-btn snooze" data-ad-action="snooze">SNOOZE 15m</button>' +
           '</div>' +
         '</div>'
       );
+    }
+
+    if (rexActive) {
+      for (const h of data?.hosts || []) {
+        const recs = Array.isArray(h?.rex?.records) ? h.rex.records : [];
+        for (const rec of recs) {
+          if (rec.state !== 'error') continue;
+          if (!matchesSearchText([rec.title, rec.msg, rec.app, rec.sessionLabel, h.label, h.id])) continue;
+          cards.push(
+            '<div class="alert-card crit" data-host="' + escapeHtml(h.id) + '" ' +
+              'data-rex-block="' + escapeHtml(rec.blockId || '') + '" data-rex-session="' + escapeHtml(rec.sessionId || '') + '" ' +
+              'data-chat-title="' + escapeHtml(rec.sessionLabel || rec.blockLabel || '') + '" data-wpath="' + escapeHtml(rec.cwd || '') + '">' +
+              '<div class="alert-top">' +
+                '<span class="alert-title">REX OSC ERROR · ' + escapeHtml(rec.title || rec.app || rec.sessionLabel || 'Rex') + ' @' + escapeHtml(hostShort(h.id)) + '</span>' +
+                '<span class="alert-meta-grp"><span class="alert-rex-tag">[OSC 7501]</span></span>' +
+              '</div>' +
+              '<div class="alert-sub">' + escapeHtml(rec.msg || 'Program reported OSC 7501 error') + '</div>' +
+              '<div class="alert-actions">' +
+                '<button type="button" class="alert-btn" data-ad-action="open-rex">REX.APP ↗</button>' +
+                '<button type="button" class="alert-btn" data-ad-action="inspect">INSPECT ⓘ</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+      }
     }
 
     for (const w of data?.workers || []) {
@@ -4128,12 +4524,46 @@
 
   function renderDom(data) {
     if (!data) return;
+    currentRenderRexActive = isRexUiActive(data);
     const nyList = Array.isArray(data.needsYou) ? data.needsYou : [];
     const nyCount = typeof data.summary?.needsYouCount === 'number' ? data.summary.needsYouCount : nyList.length;
     const stalledWorkers = (data.workers || []).filter((w) => w.stalled);
     const failedWorkers = (data.workers || []).filter((w) => w.state === 'failed');
     const offlineHosts = (data.hosts || []).filter((h) => !h.online);
     const satHosts = (data.hosts || []).filter((h) => { const s = hostMaxSaturation(h); return Boolean(s && s.v >= 85); });
+
+    if (rexEffBtn && rexEffLabel) {
+      if (currentRenderRexActive) {
+        if (tacRightEl && rexEffBtn.parentElement !== tacRightEl) {
+          if (zoomCtrlEl && zoomCtrlEl.parentElement === tacRightEl) {
+            tacRightEl.insertBefore(rexEffBtn, zoomCtrlEl);
+          } else {
+            tacRightEl.appendChild(rexEffBtn);
+          }
+        }
+        const rx = data.rex;
+        const rsi = rx.rsiEval;
+        const hasErr = (rx.oscCounts?.error || 0) > 0;
+        const hasWarn = (rx.oscCounts?.blocked || 0) > 0 || (rsi?.available && typeof rsi.controllability === 'number' && rsi.controllability < 80);
+        rexEffBtn.className = 'sfx-btn rex-eff-btn ' + (hasErr ? 'crit' : hasWarn ? 'warn' : 'on');
+        rexEffLabel.textContent = (rx.tokenSavingsPct !== null && typeof rx.tokenSavingsPct === 'number')
+          ? ('REX -' + rx.tokenSavingsPct + '% TOK')
+          : ('REX · ' + rx.enabledHosts + 'N ' + rx.totalSessions + 'S');
+        rexEffBtn.title =
+          'Rex Telemetry (' + rx.enabledHosts + '/' + rx.totalHosts + ' nodes · ' + rx.totalSessions + ' sessions)' +
+          (rx.tokenSavingsPct !== null ? (' · Token savings ' + rx.tokenSavingsPct + '%') : '') +
+          (rsi?.available && typeof rsi.controllability === 'number' ? (' · RSI Ctrl ' + rsi.controllability + '%') : '') +
+          (rx.avgLatencyMs !== null ? (' · RTT ' + rx.avgLatencyMs + 'ms') : '');
+        rexEffBtn.style.display = 'inline-flex';
+        if (isRexDrawerOpen()) renderRexDrawer(data);
+      } else {
+        rexEffBtn.style.display = 'none';
+        if (rexInactiveTray && rexEffBtn.parentElement !== rexInactiveTray) {
+          rexInactiveTray.appendChild(rexEffBtn);
+        }
+        if (isRexDrawerOpen()) closeRexDrawer();
+      }
+    }
 
     document.getElementById('clockLine').textContent =
       (wallMode && wallDisconnected)
@@ -4189,7 +4619,8 @@
 
     // Command tab counts + tactical alert badge
     const feedArr = Array.isArray(data.opsFeed) ? data.opsFeed : [];
-    const alertTotal = nyCount + stalledWorkers.length + failedWorkers.length + offlineHosts.length + satHosts.length;
+    const rexErrAlerts = currentRenderRexActive ? (data.rex?.oscCounts?.error || 0) : 0;
+    const alertTotal = nyCount + stalledWorkers.length + failedWorkers.length + offlineHosts.length + satHosts.length + rexErrAlerts;
     const tabJobsCnt = document.getElementById('tabJobsCnt');
     const tabFeedCnt = document.getElementById('tabFeedCnt');
     const tabAlertsCnt = document.getElementById('tabAlertsCnt');
@@ -4220,7 +4651,7 @@
     const useCompactGpuRow = isCompactGpuRowLayout();
     lastCompactGpuRow = useCompactGpuRow;
     const sig = JSON.stringify({
-      h: data.hosts, b: data.bots, w: data.workers, ny: nyList,
+      h: data.hosts, b: data.bots, w: data.workers, ny: nyList, r: data.rex || null,
       e: (data.events || []).slice(0, 6), l: layout, f: feedArr.slice(0, 12),
       ui: { activeTacFilter, searchQuery, focusedSquadId, activeCmdTab, densityCompact, compactGpuRow: useCompactGpuRow, expDone: [...expandedDoneHosts].sort() }
     });
@@ -4382,6 +4813,17 @@
       const satBadge = sat && sat.v >= 85
         ? '<span class="sat-pill ' + (sat.v >= 93 ? 'crit' : 'warn') + '">' + escapeHtml(sat.k + ' ' + sat.v + '%') + '</span>'
         : '';
+      let rexHostPill = '';
+      if (currentRenderRexActive && h.rex && h.rex.available) {
+        const rosc = h.rex.oscCounts || { working: 0, blocked: 0, done: 0, error: 0 };
+        const rexCls = rosc.error > 0 ? 'err' : rosc.blocked > 0 ? 'warn' : rosc.working > 0 ? 'work' : 'ok';
+        const rexTip =
+          'Rex ' + (h.rex.version ? ('v' + h.rex.version + ' ') : '') +
+          '· Restore ' + (h.rex.restorePct !== null && h.rex.restorePct !== undefined ? (h.rex.restorePct + '%') : 'N/A') +
+          ' · RTT ' + (h.rex.latencyMs !== null && h.rex.latencyMs !== undefined ? (h.rex.latencyMs + 'ms') : 'N/A') +
+          ' · OSC 7501 W:' + (rosc.working || 0) + ' B:' + (rosc.blocked || 0) + ' D:' + (rosc.done || 0) + ' E:' + (rosc.error || 0);
+        rexHostPill = '<span class="rex-host-pill ' + rexCls + '" title="' + escapeHtml(rexTip) + '">REX · ' + h.rex.sessionCount + 'S/' + h.rex.blockCount + 'B</span>';
+      }
       const offlineText = !h.online
         ? ('OFFLINE' + (h.offlineSince ? (' ' + fmtDurationShort(Date.now() - h.offlineSince)) : ''))
         : ('ONLINE · ' + h.activeWorkers + 'W');
@@ -4399,7 +4841,7 @@
         '<div class="host-header">' +
           '<div class="host-hdr">' +
             '<span class="host-title-grp"><span class="host-name">' + escapeHtml(h.label) + '</span><span class="host-role-chip">' + escapeHtml(hostMeta.badge) + '</span></span>' +
-            '<span class="host-status-grp">' + satBadge + '<span class="pill ' + (h.online ? 'on' : 'off') + '"' + (!h.online && h.offlineSince ? (' data-elapsed-ts="' + Number(h.offlineSince) + '" data-elapsed-prefix="OFFLINE "') : '') + '>' + escapeHtml(offlineText) + '</span></span>' +
+            '<span class="host-status-grp">' + rexHostPill + satBadge + '<span class="pill ' + (h.online ? 'on' : 'off') + '"' + (!h.online && h.offlineSince ? (' data-elapsed-ts="' + Number(h.offlineSince) + '" data-elapsed-prefix="OFFLINE "') : '') + '>' + escapeHtml(offlineText) + '</span></span>' +
           '</div>' +
           '<div class="host-meta"><span class="host-specs">' + escapeHtml(h.specs) + '</span><span class="host-endpoint">' + escapeHtml(h.endpoint.replace(/^ws:\/\//, '')) + '</span></div>' +
           '<div class="host-owner-line ' + owner.cls + '">' + escapeHtml(owner.text) + '</div>' +
@@ -4797,6 +5239,7 @@
   let siReqSeq = 0;
   let siCurrentRetryPayload = null;
   let siCurrentCliHint = null;
+  let siCurrentRexTarget = null;
 
   function isInspectorOpen() {
     return Boolean(siOverlay && siOverlay.classList.contains('open'));
@@ -4809,6 +5252,7 @@
     siReqSeq += 1;
     siCurrentRetryPayload = null;
     siCurrentCliHint = null;
+    siCurrentRexTarget = null;
   }
 
   function fmtRelTime(ts) {
@@ -4939,11 +5383,30 @@
       ).join('') + '</div>';
     }
 
+    if (res.rexOscStatus) {
+      const osc = res.rexOscStatus;
+      const oscCls = osc.state === 'blocked' ? 'blocked' : osc.state === 'error' ? 'error' : '';
+      const oscMeta = [
+        osc.state ? String(osc.state).toUpperCase() : 'IDLE',
+        osc.kind ? String(osc.kind).toUpperCase() : '',
+        typeof osc.progress === 'number' ? (osc.progress + '%') : '',
+        osc.app || ''
+      ].filter(Boolean).join(' · ');
+      html += '<div class="si-rex-osc-banner ' + oscCls + '">' +
+        '<div class="si-rex-osc-top"><span>REX OSC 7501</span><span>' + escapeHtml(oscMeta) + '</span></div>' +
+        (osc.title ? ('<div style="font-weight:700;color:var(--text)">' + escapeHtml(osc.title) + '</div>') : '') +
+        (osc.msg ? ('<div style="color:#bcd4ee">' + escapeHtml(osc.msg) + '</div>') : '') +
+      '</div>';
+    }
+
     const tail = Array.isArray(res.terminalTail) ? res.terminalTail : [];
     if (tail.length > 0) {
+      const capBadge = res.captureSource === 'rex'
+        ? '<span class="si-cap-badge rex">CAPTURE SOURCE: REX --TRIM</span>'
+        : '';
       const termMeta = res.terminalStatus ? ('STATUS: ' + res.terminalStatus.toUpperCase()) : (tail.length + ' LINES');
       html += '<div class="si-section">' +
-        '<div class="si-sec-hdr"><span>LIVE TERMINAL TAIL</span><span class="si-sec-sub">' + escapeHtml(termMeta) + '</span></div>' +
+        '<div class="si-sec-hdr"><span>LIVE TERMINAL TAIL</span>' + capBadge + '<span class="si-sec-sub">' + escapeHtml(termMeta) + '</span></div>' +
         '<pre class="si-term-box" id="siTermBox">' + escapeHtml(tail.join('\n')) + '</pre>' +
       '</div>';
     }
@@ -5005,8 +5468,14 @@
     }
 
     siCurrentCliHint = res.cliHint || null;
+    siCurrentRexTarget = (res.rexBlockId || res.rexSessionId)
+      ? { host: res.rexHost || res.host || 'local', sessionId: res.rexSessionId || null, blockId: res.rexBlockId || null }
+      : null;
     const isLive = res.kind !== 'bot' && res.reason !== 'archived_worktree';
     let footerHtml = '<button type="button" class="si-btn amber" data-si-action="tasks">OPEN AGENT DASHBOARD ↗</button>';
+    if (siCurrentRexTarget) {
+      footerHtml += '<button type="button" class="si-btn cyan" data-si-action="open-rex">OPEN IN REX.APP ↗</button>';
+    }
     if (isLive && siCurrentRetryPayload) {
       footerHtml += '<button type="button" class="si-btn emerald" data-si-action="retry">RETRY JUMP ↗</button>';
     }
@@ -5021,6 +5490,7 @@
     const reqId = ++siReqSeq;
     siCurrentRetryPayload = retryOpenPayload || null;
     siCurrentCliHint = null;
+    siCurrentRexTarget = null;
     siOverlay.classList.add('open');
     siOverlay.setAttribute('aria-hidden', 'false');
     renderInspectorLoading(inspectInput);
@@ -5085,7 +5555,9 @@
       state: wEl.getAttribute('data-worker-state') || null,
       agent: wEl.getAttribute('data-worker-agent') || null,
       branch: wEl.getAttribute('data-worker-branch') || null,
-      sessionTitle: wEl.getAttribute('data-worker-session-title') || null
+      sessionTitle: wEl.getAttribute('data-worker-session-title') || null,
+      rexBlockId: wEl.getAttribute('data-rex-block') || null,
+      rexSessionId: wEl.getAttribute('data-rex-session') || null
     };
   }
 
@@ -5149,6 +5621,16 @@
         }
         return;
       }
+      if (action === 'open-rex' && siCurrentRexTarget) {
+        showToast('OPENING IN REX.APP...');
+        try {
+          const res = await apiRequest('hq.openRexSession', siCurrentRexTarget);
+          showToast(res?.opened ? ('✓ ' + (res.detail || 'Opened in Rex.app')) : ('ⓘ ' + (res?.detail || 'Rex GUI client unavailable')));
+        } catch {
+          showToast(wallErrToast('! Failed to open Rex session'));
+        }
+        return;
+      }
       if (action === 'copy' && siCurrentCliHint) {
         const copied = await copyTextToClipboard(siCurrentCliHint);
         showToast(copied ? '✓ Copied CLI command to clipboard' : '! Unable to copy CLI command');
@@ -5164,7 +5646,7 @@
       closeSquadColorPopover();
       return;
     }
-    if (target && target.closest && target.closest('#siOverlay')) return;
+    if (target && target.closest && target.closest('#siOverlay, #rexDrawerOverlay')) return;
 
     const wsInspBtn = target && target.closest ? target.closest('.ws-inspect') : null;
     if (wsInspBtn) {
@@ -5692,16 +6174,30 @@
           itemNumber: numRaw ? Number(numRaw) : null,
           kind: card.getAttribute('data-kind') || 'item'
         }, bName || 'Needs You');
+      } else if (action === 'open-rex') {
+        const rexSessionId = card.getAttribute('data-rex-session') || null;
+        const rexBlockId = card.getAttribute('data-rex-block') || null;
+        showToast('OPENING IN REX.APP...');
+        try {
+          const out = await apiRequest('hq.openRexSession', { host, sessionId: rexSessionId, blockId: rexBlockId });
+          showToast(out?.opened ? ('✓ ' + (out.detail || 'Opened in Rex.app')) : ('ⓘ ' + (out?.detail || 'Rex GUI client unavailable')));
+        } catch {
+          showToast(wallErrToast('! Failed to open Rex session'));
+        }
       } else if (action === 'inspect') {
+        const rexBlockId = card.getAttribute('data-rex-block') || null;
+        const rexSessionId = card.getAttribute('data-rex-session') || null;
         void openSessionInspector({
-          kind: card.getAttribute('data-kind') === 'permission' ? 'worker' : 'bot',
+          kind: (card.getAttribute('data-kind') === 'permission' || Boolean(rexBlockId)) ? 'worker' : 'bot',
           host, workspaceId: card.getAttribute('data-ws') || null,
           workspacePath: card.getAttribute('data-wpath') || null,
           terminalId: card.getAttribute('data-term') || null,
           botName: bName, title: card.getAttribute('data-chat-title') || bName || 'Alert',
           chatId: card.getAttribute('data-chat-id') || null,
           chatTitle: card.getAttribute('data-chat-title') || null,
-          itemNumber: numRaw ? Number(numRaw) : null
+          itemNumber: numRaw ? Number(numRaw) : null,
+          rexBlockId,
+          rexSessionId
         }, null);
       } else if (action === 'snooze' && nyId) {
         try {
@@ -6295,6 +6791,7 @@
     if (ev.key === 'Escape') {
       if (isColorPickerOpen()) { closeSquadColorPopover(); return; }
       if (isSquadModalOpen()) { closeSquadModal(); return; }
+      if (isRexDrawerOpen()) { closeRexDrawer(); return; }
       if (isInspectorOpen()) { closeSessionInspector(); return; }
       if (isTyping && hqSearchInput && ev.target === hqSearchInput) hqSearchInput.blur();
       let changed = false;
@@ -6323,6 +6820,7 @@
 
     if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (isColorPickerOpen() || isSquadModalOpen() || isInspectorOpen()) return;
+    if (isRexDrawerOpen()) return;
     if (ev.key === '/') {
       ev.preventDefault();
       if (hqSearchInput) hqSearchInput.focus();
@@ -8579,13 +9077,22 @@
         sc.fillText(sLbl, tx + 4 + sw / 2, 91.5);
       }
 
-      // Tactical Right Controls (Search + FIT SCREEN / SCROLL 1:1 + MATRIX ON/OFF + SFX ON/OFF)
+      // Tactical Right Controls (Search + [REX] + FIT SCREEN / SCROLL 1:1 + MATRIX ON/OFF + SFX ON/OFF)
+      const cinRexActive = isRexUiActive(data);
       const sfxOn = Boolean(cinLayout.sfxEnabled);
       const tacRightBtns = [
         { lbl: sfxOn ? 'SFX ON' : 'SFX OFF', on: sfxOn, col: '#00ff9d' },
         { lbl: matrixRainEnabled ? 'MATRIX ON' : 'MATRIX OFF', on: matrixRainEnabled, col: '#00ff88' },
         { lbl: densityCompact ? 'FIT SCREEN' : 'SCROLL 1:1', on: densityCompact, col: '#00f0ff' }
       ];
+      if (cinRexActive) {
+        const crx = data.rex;
+        const crxLbl = (crx.tokenSavingsPct !== null && typeof crx.tokenSavingsPct === 'number')
+          ? ('REX -' + crx.tokenSavingsPct + '% TOK')
+          : ('REX · ' + crx.enabledHosts + 'N ' + crx.totalSessions + 'S');
+        const crxCol = (crx.oscCounts?.error || 0) > 0 ? '#ff2a85' : (crx.oscCounts?.blocked || 0) > 0 ? '#ffb800' : '#00ff9d';
+        tacRightBtns.push({ lbl: crxLbl, on: true, col: crxCol });
+      }
       let rx = 1888;
       for (const rb of tacRightBtns) {
         const bw = rb.lbl.length * 7 + 18;
@@ -9354,14 +9861,30 @@
             sc.textAlign = 'center';
             sc.fillText(statusText, stX + stW / 2, ry + 14.5);
 
+            let pillLeftX = stX;
             if (sat && sat.v >= 85) {
               const satTxt = sat.k + ' ' + sat.v + '%';
               const sbW = satTxt.length * 6.8 + 12;
-              const sbX = stX - 6 - sbW;
+              const sbX = pillLeftX - 6 - sbW;
               roundRect(sc, sbX, ry + 6, sbW, 16, 3.5);
               sc.fillStyle = satCrit ? '#ff2a85' : '#ffb800'; sc.fill();
               sc.fillStyle = satCrit ? '#ffffff' : '#081220';
               sc.fillText(satTxt, sbX + sbW / 2, ry + 14.5);
+              pillLeftX = sbX;
+            }
+            if (cinRexActive && h.rex && h.rex.available) {
+              const rosc = h.rex.oscCounts || { working: 0, blocked: 0, done: 0, error: 0 };
+              const rexTxt = 'REX · ' + (h.rex.sessionCount || 0) + 'S/' + (h.rex.blockCount || 0) + 'B';
+              const rbW = rexTxt.length * 6.4 + 12;
+              const rbX = pillLeftX - 6 - rbW;
+              const rexBg = rosc.error > 0 ? '#ff2a85' : rosc.blocked > 0 ? '#ffb800' : rosc.working > 0 ? 'rgba(0, 240, 255, 0.16)' : 'rgba(0, 255, 157, 0.14)';
+              const rexFg = rosc.error > 0 ? '#ffffff' : rosc.blocked > 0 ? '#081220' : rosc.working > 0 ? '#00f0ff' : '#00ff9d';
+              const rexBd = rosc.error > 0 ? '#ff6b8b' : rosc.blocked > 0 ? '#ffe28a' : rosc.working > 0 ? 'rgba(0, 240, 255, 0.55)' : 'rgba(0, 255, 157, 0.52)';
+              roundRect(sc, rbX, ry + 6, rbW, 16, 3.5);
+              sc.fillStyle = rexBg; sc.fill();
+              sc.strokeStyle = rexBd; sc.lineWidth = 0.9; sc.stroke();
+              sc.fillStyle = rexFg;
+              sc.fillText(rexTxt, rbX + rbW / 2, ry + 14.5);
             }
 
             // Specs + Endpoint

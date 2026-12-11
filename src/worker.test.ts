@@ -10260,3 +10260,1067 @@ test('v0.6.9: headless Chromium CDP verifies WebCodecs faststart CFR MP4 (240 fr
     await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+test('v0.7.0 unit: OSC 7501 parser, CLI anti-injection validation, pwd/resume parsing & rsi-eval parser', async () => {
+  // 1. OSC 7501 state & kind normalization
+  assert.equal(main.normalizeRexOscState('idle'), 'idle')
+  assert.equal(main.normalizeRexOscState('WORKING'), 'working')
+  assert.equal(main.normalizeRexOscState('done'), 'done')
+  assert.equal(main.normalizeRexOscState('blocked'), 'blocked')
+  assert.equal(main.normalizeRexOscState('error'), 'error')
+  assert.equal(main.normalizeRexOscState('unknown_state'), 'idle')
+  assert.equal(main.normalizeRexOscKind('permission'), 'permission')
+  assert.equal(main.normalizeRexOscKind('QUESTION'), 'question')
+  assert.equal(main.normalizeRexOscKind('auth'), 'auth')
+  assert.equal(main.normalizeRexOscKind('other'), null)
+
+  // 2. JSON OSC 7501 program_status records
+  const parsedJson = main.parseRexProgramStatusRecords(
+    {
+      records: [
+        {
+          id: 'build/test',
+          state: 'blocked',
+          kind: 'permission',
+          progress: 64,
+          app: 'codex',
+          effective_app: 'codex',
+          title: 'Deploy Check',
+          msg: 'Approve database migration?',
+          updated_at: '2026-12-11T04:00:00Z'
+        },
+        {
+          state: 'working',
+          progress: 42,
+          app: 'cargo',
+          msg: 'Compiling release binary'
+        },
+        { state: 'done', msg: 'Tests passed' },
+        { state: 'error', kind: 'auth', msg: 'Token expired' },
+        { state: 'idle' },
+        // Malformed items must be skipped safely
+        null,
+        'not-an-object',
+        { state: '' },
+        { msg: 'missing-state' }
+      ]
+    },
+    { blockId: 'block:b1', sessionId: 'session:s1', sessionLabel: 'dev', blockLabel: 'term-1', cwd: '/Users/dev/app' }
+  )
+  assert.equal(parsedJson.length, 5)
+  assert.equal(parsedJson[0].state, 'blocked')
+  assert.equal(parsedJson[0].kind, 'permission')
+  assert.equal(parsedJson[0].progress, 64)
+  assert.equal(parsedJson[0].app, 'codex')
+  assert.equal(parsedJson[1].state, 'working')
+  assert.equal(parsedJson[2].state, 'done')
+  assert.equal(parsedJson[3].state, 'error')
+  assert.equal(parsedJson[3].kind, 'auth')
+  assert.equal(parsedJson[4].state, 'idle')
+
+  // 3. Colon-pair OSC 7501 payloads (key=val and key:val formats)
+  const colonEq = main.parseRexProgramStatusRecords(
+    'state=blocked:kind=question:progress=75:app=claude:title=Clarify:msg=Pick region',
+    { blockId: 'block:b2', sessionId: 'session:s2' }
+  )
+  assert.equal(colonEq.length, 1)
+  assert.equal(colonEq[0].state, 'blocked')
+  assert.equal(colonEq[0].kind, 'question')
+  assert.equal(colonEq[0].progress, 75)
+  assert.equal(colonEq[0].app, 'claude')
+  assert.equal(colonEq[0].msg, 'Pick region')
+
+  const colonPair = main.parseRexProgramStatusRecords('state:working:progress:88:app:vite', { blockId: 'block:b3', sessionId: 'session:s3' })
+  assert.equal(colonPair.length, 1)
+  assert.equal(colonPair[0].state, 'working')
+  assert.equal(colonPair[0].progress, 88)
+
+  // 4. Malformed / invalid inputs rejected cleanly
+  assert.deepEqual(main.parseRexProgramStatusRecords(null), [])
+  assert.deepEqual(main.parseRexProgramStatusRecords(undefined), [])
+  assert.deepEqual(main.parseRexProgramStatusRecords(12345), [])
+  assert.deepEqual(main.parseRexProgramStatusRecords(''), [])
+  assert.deepEqual(main.parseRexProgramStatusRecords('garbage:no_valid_state'), [])
+  assert.deepEqual(main.parseRexProgramStatusRecords('state=working\x07evil'), [])
+  assert.deepEqual(main.parseRexProgramStatusRecords('{bad json'), [])
+
+  // 5. CLI anti-injection validation
+  assert.equal(main.isValidRexId('block:01234567-89ab-cdef-0123-456789abcdef'), true)
+  assert.equal(main.isValidRexId('session:dev_main.1'), true)
+  assert.equal(main.isValidRexId('gpu-box'), true)
+  assert.equal(main.isValidRexId('-S'), false)
+  assert.equal(main.isValidRexId('--autostart=true'), false)
+  assert.equal(main.isValidRexId('blk;rm -rf /'), false)
+  assert.equal(main.isValidRexId('blk$(whoami)'), false)
+  assert.equal(main.isValidRexId('blk`id`'), false)
+  assert.equal(main.isValidRexId('blk|cat'), false)
+  assert.equal(main.isValidRexId('blk\nnewline'), false)
+  assert.equal(main.isValidRexId(''), false)
+
+  // 6. PWD & program_resume_records parsing (no secret leakage)
+  assert.equal(main.normalizeRexPwdPath('file:///Users/dev/work%20dir/app/'), '/Users/dev/work dir/app')
+  assert.equal(main.normalizeRexPwdPath('/home/dev/repo/'), '/home/dev/repo')
+  const resumeParsed = main.parseRexResumeRecords({
+    records: [
+      {
+        program: 'claude',
+        chosen: true,
+        trusted: true,
+        rule: 'claude',
+        cwd: '/Users/dev/repo/',
+        command: ['claude', '--secret-token=xyz'],
+        env: ['API_KEY=secret'],
+        owner: { pid: 100, name: 'claude' },
+        reported_at: '2026-12-11T04:00:00Z'
+      },
+      {
+        program: 'node',
+        trusted: false,
+        untrusted_reason: 'no_rule',
+        command: ['node', 'server.js'],
+        owner: { pid: 101, name: 'node' },
+        reported_at: '2026-12-11T04:00:00Z'
+      }
+    ]
+  })
+  assert.equal(resumeParsed.trustedCount, 1)
+  assert.equal(resumeParsed.totalCount, 2)
+  assert.equal(resumeParsed.trusted, true)
+  assert.equal(resumeParsed.rule, 'claude')
+  assert.equal(resumeParsed.cwd, '/Users/dev/repo')
+
+  // 7. Exact worker/block matching (no fuzzy guessing)
+  const sampleBlocks = [
+    { blockId: 'block:1', sessionId: 'session:1', label: 'ctx_99', cwd: '/Users/dev/ws/alpha', oscState: 'working' as const },
+    { blockId: 'block:2', sessionId: 'session:1', label: 'shell', cwd: '/Users/dev/ws/beta', oscState: 'blocked' as const }
+  ]
+  assert.equal(main.matchWorkerToRexBlock({ id: 'w1', dispatchId: 'ctx_99', workspacePath: '/other' }, sampleBlocks)?.blockId, 'block:1')
+  assert.equal(main.matchWorkerToRexBlock({ id: 'w2', workspacePath: '/Users/dev/ws/beta/' }, sampleBlocks)?.blockId, 'block:2')
+  assert.equal(main.matchWorkerToRexBlock({ id: 'w3', workspacePath: '/Users/dev/ws/beta-extra' }, sampleBlocks), null)
+
+  // 8. rsi-eval audit JSON parser + missing binary graceful null
+  const parsedRsi = main.parseRsiEvalAuditJson({
+    generated_at: '2026-12-11T04:00:00Z',
+    fleet: {
+      bot_count: 6,
+      avg_controllability: 88.5,
+      avg_efficiency: 84.2,
+      avg_token_economy: 81.7,
+      avg_composite: 86.4,
+      hard_gate_violations_total: 0
+    },
+    telemetry: {
+      orchestration_db: {
+        bot_requests_total: 20,
+        bot_requests_depth_le_2: 19
+      }
+    }
+  })
+  assert.equal(parsedRsi?.available, true)
+  assert.equal(parsedRsi?.botCount, 6)
+  assert.equal(parsedRsi?.controllability, 88.5)
+  assert.equal(parsedRsi?.depthLe2Pct, 95)
+  assert.equal(main.parseRsiEvalAuditJson(null), null)
+  assert.equal(main.parseRsiEvalAuditJson({}), null)
+
+  // Missing rsi-eval binary check (HOME pointed to empty tmpdir)
+  const prevHome = process.env.HOME
+  const fs = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const emptyHome = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-no-rsi-'))
+  try {
+    main.resetRsiEvalCacheForTests()
+    process.env.HOME = emptyHome
+    const missingRsi = await main.defaultRsiEvalRunner()
+    assert.equal(missingRsi, null)
+  } finally {
+    process.env.HOME = prevHome
+    main.resetRsiEvalCacheForTests()
+    await fs.rm(emptyHome, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+test('v0.7.0 integration: rexIntegration auto/on/off, silent zero-rex fallback, 5-host aggregation, rex capture --trim, token savings & hq.openRexSession', async () => {
+  const mockCli: CliRunner = async (args) => {
+    const key = args.slice(0, 3).join(' ')
+    if (key === 'bot list --json') {
+      return {
+        bots: [
+          { id: 'b1', name: 'Orion Copilot', agent: 'antigravity', chats: { count: 2 } },
+          { id: 'b2', name: 'Alpha Delivery', agent: 'codex', chats: { count: 4 } }
+        ]
+      }
+    }
+    if (key === 'environment list --json') {
+      return {
+        environments: [
+          { id: 'e1', name: 'gpu-box', endpoints: [{ endpoint: 'ws://100.64.0.10:6768' }] },
+          { id: 'e2', name: 'build-1', endpoints: [{ endpoint: 'ws://100.64.0.11:6768' }] },
+          { id: 'e3', name: 'build-2', endpoints: [{ endpoint: 'ws://100.64.0.12:6768' }] },
+          { id: 'e4', name: 'qa-box', endpoints: [{ endpoint: 'ws://100.64.0.13:6768' }] }
+        ]
+      }
+    }
+    if (key === 'worktree ps --since') {
+      return {
+        worktrees: [
+          { worktreeId: 'ws-local-1', repo: 'app', path: '/Users/dev/ws/local-app', branch: 'feat/rex', status: 'active', agents: [{ state: 'working', agent: 'codex' }], lastActivityAt: Date.now() }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list' && args.length === 3) {
+      return {
+        workers: [
+          { dispatchId: 'ctx_local_1', state: 'working', liveness: 'live', agent: 'codex', terminal: 'term_local_1', workspace: 'ws-local-1' }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list' && args[3] === 'gpu-box') {
+      return {
+        workers: [
+          { dispatchId: 'ctx_gpu_1', state: 'working', liveness: 'live', agent: 'codex', terminal: 'term_gpu_1', workspace: 'repo::/home/dev/gpu-app' }
+        ]
+      }
+    }
+    if (args[0] === 'terminal' && args[1] === 'read') {
+      return { terminal: { status: 'active', tail: ['orca native line 1', 'orca native line 2'] } }
+    }
+    return null
+  }
+  const mockMetrics: MetricsRunner = async () => ({
+    cpuPct: 22, ramPct: 40, ramUsedGb: 12, ramTotalGb: 32, diskPct: 45, diskFreeGb: 200, load1: 1.1, cores: 8, osName: 'Linux', gpu: null
+  })
+
+  // Case A: 'auto' with ZERO running Rex servers -> completely silent fallback, zero opsFeed/needsYou errors
+  const hostNoRex = mockHost({ results: { 'settings.get': { settings: { rexIntegration: 'auto' } }, 'workspace.list': { workspaces: [] } } })
+  let noRexProbedCount = 0
+  const modNoRex = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, mockMetrics, undefined, async () => true, async () => null, noopHubRelay, undefined, {
+        rexProbeRunner: {
+          async discoverHosts() { return [] },
+          async probeHost() { noRexProbedCount += 1; return null }
+        },
+        rsiEvalRunner: async () => null
+      }),
+    deactivate: main.deactivate
+  }
+  const wNoRex = await mountWorker(modNoRex, { host: hostNoRex })
+  try {
+    const snapNoRex = await wNoRex.request('hq.getSnapshot')
+    assert.ok(noRexProbedCount >= 1)
+    assert.equal(snapNoRex.rex?.rexAvailable, false)
+    assert.equal(snapNoRex.rex?.mode, 'auto')
+    assert.equal(snapNoRex.rex?.enabledHosts, 0)
+    assert.equal(snapNoRex.needsYou?.length ?? 0, 0)
+    assert.equal(snapNoRex.opsFeed?.length ?? 0, 0)
+    const inspOrcaFallback = await wNoRex.request('hq.inspectSession', {
+      kind: 'worker',
+      host: 'local',
+      dispatchId: 'ctx_local_1',
+      terminalId: 'term_local_1',
+      workspacePath: '/Users/dev/ws/local-app'
+    })
+    assert.equal(inspOrcaFallback.captureSource, 'orca')
+    assert.deepEqual(inspOrcaFallback.terminalTail, ['orca native line 1', 'orca native line 2'])
+    assert.equal(inspOrcaFallback.openInRexSupported, false)
+  } finally {
+    await wNoRex.deactivate()
+  }
+
+  // Case B: 'off' mode -> skips ALL Rex probing and returns rexAvailable: false
+  const hostOff = mockHost({ results: { 'settings.get': { settings: { rexIntegration: 'off' } }, 'workspace.list': { workspaces: [] } } })
+  let offProbeCalled = false
+  const modOff = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, mockMetrics, undefined, async () => true, async () => null, noopHubRelay, undefined, {
+        rexProbeRunner: {
+          async discoverHosts() { offProbeCalled = true; return [] },
+          async probeHost() { offProbeCalled = true; return null }
+        },
+        rsiEvalRunner: async () => { offProbeCalled = true; return null }
+      }),
+    deactivate: main.deactivate
+  }
+  const wOff = await mountWorker(modOff, { host: hostOff })
+  try {
+    const snapOff = await wOff.request('hq.getSnapshot')
+    assert.equal(offProbeCalled, false, 'rexIntegration=off must skip all Rex and rsi-eval probes')
+    assert.equal(snapOff.rex?.mode, 'off')
+    assert.equal(snapOff.rex?.rexAvailable, false)
+  } finally {
+    await wOff.deactivate()
+  }
+
+  // Case C: Active 5-host Rex mesh, OSC 7501 blocked/working/error, trimmed capture + savings, and hq.openRexSession
+  let rexModeSetting: 'on' | 'off' = 'on'
+  let captureFailMode = false
+  let gpuErrorCount = 0
+  const hostActive = mockHost({
+    results: {
+      'settings.get': () => ({ settings: { rexIntegration: rexModeSetting, sshTargets: 'gpu-box=dev@100.64.0.10,build-1=dev@100.64.0.11,build-2=dev@100.64.0.12,qa-box=dev@100.64.0.13' } }),
+      'workspace.list': { workspaces: [] }
+    }
+  })
+
+  const openCalls: Array<{ hostId: string; sessionId?: string | null; blockId?: string | null }> = []
+  const modActive = {
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, mockCli, mockMetrics, undefined, async () => true, async () => null, noopHubRelay, undefined, {
+        rexProbeRunner: {
+          async discoverHosts() {
+            return [
+              { label: 'gpu-box', endpointHost: '100.64.0.10' },
+              { label: 'build-1', endpointHost: '100.64.0.11' },
+              { label: 'build-2', endpointHost: '100.64.0.12' },
+              { label: 'qa-box', endpointHost: '100.64.0.13' }
+            ]
+          },
+          async probeHost({ hostId }) {
+            if (hostId === 'local') {
+              return {
+                available: true,
+                version: '1.0.1',
+                sessionCount: 2,
+                blockCount: 2,
+                latencyMs: 6,
+                restoreTrustedCount: 2,
+                restoreTotalCount: 2,
+                restorePct: 100,
+                oscCounts: { working: 1, blocked: 1, done: 0, error: 0 },
+                hasGuiClient: true,
+                blocks: [
+                  {
+                    blockId: 'block:local-1',
+                    sessionId: 'session:local-1',
+                    sessionLabel: 'feat-rex',
+                    label: 'ctx_local_1',
+                    cwd: '/Users/dev/ws/local-app',
+                    oscState: 'working',
+                    oscProgress: 74,
+                    oscApp: 'codex',
+                    oscTitle: 'Rex Telemetry Build',
+                    oscMsg: 'Compiling protocol bindings'
+                  },
+                  {
+                    blockId: 'block:local-2',
+                    sessionId: 'session:local-2',
+                    sessionLabel: 'deploy-gate',
+                    label: 'gate-pane',
+                    cwd: '/Users/dev/ws/gate',
+                    oscState: 'blocked',
+                    oscKind: 'question',
+                    oscApp: 'claude',
+                    oscTitle: 'Confirm Region',
+                    oscMsg: 'Deploy canary to us-west?'
+                  }
+                ],
+                records: [
+                  {
+                    blockId: 'block:local-1',
+                    blockLabel: 'ctx_local_1',
+                    sessionId: 'session:local-1',
+                    sessionLabel: 'feat-rex',
+                    state: 'working',
+                    progress: 74,
+                    app: 'codex',
+                    title: 'Rex Telemetry Build',
+                    msg: 'Compiling protocol bindings',
+                    cwd: '/Users/dev/ws/local-app'
+                  },
+                  {
+                    blockId: 'block:local-2',
+                    blockLabel: 'gate-pane',
+                    sessionId: 'session:local-2',
+                    sessionLabel: 'deploy-gate',
+                    state: 'blocked',
+                    kind: 'question',
+                    app: 'claude',
+                    title: 'Confirm Region',
+                    msg: 'Deploy canary to us-west?',
+                    cwd: '/Users/dev/ws/gate'
+                  }
+                ]
+              }
+            }
+            const latMap: Record<string, number> = { 'gpu-box': 24, 'build-1': 18, 'build-2': 32, 'qa-box': 26 }
+            const errCnt = hostId === 'gpu-box' ? gpuErrorCount : 0
+            return {
+              available: true,
+              version: '1.0.1',
+              sessionCount: 1,
+              blockCount: 1,
+              latencyMs: latMap[hostId] ?? 20,
+              restoreTrustedCount: 1,
+              restoreTotalCount: 2,
+              restorePct: 50,
+              oscCounts: { working: hostId === 'gpu-box' && errCnt === 0 ? 1 : 0, blocked: 0, done: hostId === 'qa-box' ? 1 : 0, error: errCnt },
+              hasGuiClient: false,
+              blocks: [
+                {
+                  blockId: `block:${hostId}-1`,
+                  sessionId: `session:${hostId}-1`,
+                  sessionLabel: hostId,
+                  label: hostId === 'gpu-box' ? 'ctx_gpu_1' : 'shell',
+                  cwd: hostId === 'gpu-box' ? '/home/dev/gpu-app' : `/home/dev/${hostId}`,
+                  oscState: errCnt > 0 ? 'error' : (hostId === 'gpu-box' ? 'working' : 'idle'),
+                  oscProgress: hostId === 'gpu-box' ? 58 : null,
+                  oscTitle: hostId === 'gpu-box' ? 'CUDA Kernel' : 'Shell'
+                }
+              ],
+              records: errCnt > 0
+                ? [{ blockId: `block:${hostId}-1`, sessionId: `session:${hostId}-1`, state: 'error', title: 'CUDA OOM', msg: 'Out of memory' }]
+                : []
+            }
+          },
+          async captureBlock({ blockId }) {
+            if (captureFailMode) return null
+            return {
+              lines: ['rex trimmed line 1', `rex trimmed output for ${blockId}`],
+              rawBytes: 180,
+              oscStatus: {
+                blockId,
+                sessionId: 'session:local-1',
+                state: 'working',
+                progress: 74,
+                app: 'codex',
+                title: 'Rex Telemetry Build',
+                msg: 'Compiling protocol bindings'
+              }
+            }
+          },
+          async openSession(params) {
+            openCalls.push({ hostId: params.hostId, sessionId: params.sessionId, blockId: params.blockId })
+            return { opened: true, mode: 'client_action', detail: `Selected Rex session ${params.sessionId}` }
+          }
+        },
+        rsiEvalRunner: async () => ({
+          available: true,
+          generatedAt: '2026-12-11T04:00:00Z',
+          botCount: 6,
+          controllability: 91.5,
+          efficiency: 85.0,
+          tokenEconomy: 83.2,
+          composite: 88.4,
+          hardGateViolations: 0,
+          depthLe2Pct: 96.0
+        })
+      }),
+    deactivate: main.deactivate
+  }
+
+  const wActive = await mountWorker(modActive, { host: hostActive })
+  try {
+    const snap1 = await wActive.request('hq.getSnapshot')
+  assert.equal(snap1.rex?.rexAvailable, true)
+  assert.equal(snap1.rex?.enabledHosts, 5)
+  assert.equal(snap1.rex?.totalHosts, 5)
+  assert.equal(snap1.rex?.totalSessions, 6)
+  assert.equal(snap1.rex?.totalBlocks, 6)
+  assert.equal(snap1.rex?.avgLatencyMs, 21)
+  assert.equal(snap1.rex?.maxLatencyMs, 32)
+  assert.equal(snap1.rex?.restoreTrustedCount, 6)
+  assert.equal(snap1.rex?.restoreTotalCount, 10)
+  assert.equal(snap1.rex?.restorePct, 60)
+  assert.equal(snap1.rex?.waitAvoidedTurns, 1)
+  assert.equal(snap1.rex?.rsiEval?.controllability, 91.5)
+
+  // Verify worker-to-block correlation & OSC 7501 progress + needsYou mapping
+  const localW = snap1.workers.find((w) => w.dispatchId === 'ctx_local_1' || w.id === 'ctx_local_1')
+  assert.equal(localW?.rexBlockId, 'block:local-1')
+  assert.equal(localW?.rexSessionId, 'session:local-1')
+  assert.equal(localW?.rexOscState, 'working')
+  assert.equal(localW?.progressPct, 74)
+  assert.equal(localW?.progressSource, 'rex_osc7501')
+
+  const rexNy = snap1.needsYou?.find((ny) => ny.id === 'rex-osc:local:block:local-2')
+  assert.ok(rexNy, 'OSC 7501 blocked question must surface in needsYou')
+  assert.equal(rexNy?.kind, 'item')
+  assert.equal(rexNy?.rexSessionId, 'session:local-2')
+  assert.equal(rexNy?.rexBlockId, 'block:local-2')
+  assert.equal(rexNy?.rexOscKind, 'question')
+
+  // Inspect prioritizes rex capture --trim
+  const inspRex = await wActive.request('hq.inspectSession', {
+    kind: 'worker',
+    host: 'local',
+    dispatchId: 'ctx_local_1',
+    terminalId: 'term_local_1',
+    workspacePath: '/Users/dev/ws/local-app'
+  })
+  assert.equal(inspRex.captureSource, 'rex')
+  assert.equal(inspRex.rexBlockId, 'block:local-1')
+  assert.equal(inspRex.rexSessionId, 'session:local-1')
+  assert.equal(inspRex.openInRexSupported, true)
+  assert.equal(inspRex.rexOscStatus?.app, 'codex')
+  assert.deepEqual(inspRex.terminalTail, ['rex trimmed line 1', 'rex trimmed output for block:local-1'])
+  assert.equal(inspRex.cliHint, 'rex capture -b block:local-1 --trim')
+
+  // Seamless fallback to native Orca when rex capture fails
+  captureFailMode = true
+  const inspFallback = await wActive.request('hq.inspectSession', {
+    kind: 'worker',
+    host: 'local',
+    dispatchId: 'ctx_local_1',
+    terminalId: 'term_local_1',
+    workspacePath: '/Users/dev/ws/local-app'
+  })
+  assert.equal(inspFallback.captureSource, 'orca')
+  assert.deepEqual(inspFallback.terminalTail, ['orca native line 1', 'orca native line 2'])
+  captureFailMode = false
+
+  // Verify token savings accumulated + OSC error triggers opsFeed crit delta
+  gpuErrorCount = 1
+  const snap2 = await wActive.request('hq.refresh')
+  assert.equal(snap2.rex?.capturesCount, 1)
+  assert.ok((snap2.rex?.tokenSavingsPct ?? 0) >= 60, `Expected honest tokenSavingsPct >= 60, got ${snap2.rex?.tokenSavingsPct}`)
+  assert.ok(snap2.opsFeed?.some((e) => e.severity === 'crit' && e.message.includes('REX OSC ERROR')), 'OSC error transition must emit crit opsFeed entry')
+
+  // hq.openRexSession + validation + wallboard /api/open-rex-session
+  const openOk = await wActive.request('hq.openRexSession', { host: 'local', sessionId: 'session:local-1', blockId: 'block:local-1' })
+  assert.equal(openOk.opened, true)
+  assert.equal(openOk.mode, 'client_action')
+  assert.equal(openCalls.length, 1)
+
+  const openBad = await wActive.request('hq.openRexSession', { host: 'local', sessionId: 'bad;rm -rf' })
+  assert.equal(openBad.opened, false)
+  assert.equal(openBad.mode, 'none')
+
+  const wall = await wActive.request('hq.openFullscreenWall')
+  assert.ok(wall.url)
+  const wallToken = new URL(wall.url!).searchParams.get('token') || ''
+  const wallPort = new URL(wall.url!).port
+  const httpRes = await fetch(`http://127.0.0.1:${wallPort}/api/open-rex-session?token=${encodeURIComponent(wallToken)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ host: 'local', sessionId: 'session:local-2', blockId: 'block:local-2' })
+  })
+  const httpJson = (await httpRes.json()) as { opened?: boolean; mode?: string }
+  assert.equal(httpJson.opened, true)
+  assert.equal(httpJson.mode, 'client_action')
+
+    // Toggle to 'off' mid-flight verifies clean fallback
+    rexModeSetting = 'off'
+    const snapOff2 = await wActive.request('hq.refresh')
+    assert.equal(snapOff2.rex?.rexAvailable, false)
+    assert.equal(snapOff2.rex?.mode, 'off')
+  } finally {
+    await wActive.deactivate()
+  }
+})
+
+test('v0.7.0 Chrome 146 CDP dual-state E2E: State 1 (5-host Rex active, OSC 7501, RSI drawer, trimmed inspector) & State 2 (no Rex silent degradation)', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.7.0 dual-state CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const makeBaseHosts = (withRex: boolean) =>
+    [
+      { id: 'local', label: 'DEV-HOST', role: 'CONTROL PLANE', specs: '10C · 32GB · Linux', ep: 'local', sess: 3, blk: 4, lat: 5, rest: 100, osc: { working: 1, blocked: 1, done: 1, error: 0 } },
+      { id: 'gpu-box', label: 'GPU-BOX', role: 'GPU COMPUTE NODE', specs: '32C · 128GB · Linux', ep: 'ws://100.64.0.10:6768', sess: 2, blk: 3, lat: 24, rest: 80, osc: { working: 1, blocked: 0, done: 1, error: 1 } },
+      { id: 'build-1', label: 'BUILD-1', role: 'PAIRED COMPUTE NODE', specs: '16C · 64GB · Linux', ep: 'ws://100.64.0.11:6768', sess: 1, blk: 2, lat: 19, rest: 100, osc: { working: 1, blocked: 0, done: 1, error: 0 } },
+      { id: 'build-2', label: 'BUILD-2', role: 'PAIRED COMPUTE NODE', specs: '16C · 64GB · Linux', ep: 'ws://100.64.0.12:6768', sess: 1, blk: 1, lat: 31, rest: 50, osc: { working: 0, blocked: 0, done: 1, error: 0 } },
+      { id: 'qa-box', label: 'QA-BOX', role: 'PAIRED COMPUTE NODE', specs: '16C · 64GB · Linux', ep: 'ws://100.64.0.13:6768', sess: 1, blk: 1, lat: 27, rest: 100, osc: { working: 0, blocked: 0, done: 1, error: 0 } }
+    ].map((x) => ({
+      id: x.id,
+      label: x.label,
+      role: x.role,
+      specs: x.specs,
+      endpoint: x.ep,
+      online: true,
+      offlineSince: null,
+      isControlPlane: x.id === 'local',
+      activeWorkers: x.id === 'local' || x.id === 'gpu-box' || x.id === 'build-1' ? 1 : 0,
+      totalWorkspaces: 1,
+      metrics: {
+        cpuPct: 30,
+        ramPct: 45,
+        ramUsedGb: 14.4,
+        ramTotalGb: 32,
+        diskPct: 48,
+        diskFreeGb: 250,
+        load1: 1.2,
+        cores: 16,
+        osName: 'Linux',
+        gpu: x.id === 'gpu-box' ? { name: 'RTX 4090', utilPct: 68, tempC: 62, powerW: 280, vramUsedMiB: 12288, vramTotalMiB: 24576 } : null
+      },
+      rex: withRex
+        ? {
+            available: true,
+            version: '1.0.1',
+            sessionCount: x.sess,
+            blockCount: x.blk,
+            latencyMs: x.lat,
+            restoreTrustedCount: x.rest === 100 ? 2 : 1,
+            restoreTotalCount: 2,
+            restorePct: x.rest,
+            oscCounts: x.osc,
+            hasGuiClient: x.id === 'local',
+            blocks: [
+              {
+                blockId: `block:${x.id}-1`,
+                sessionId: `session:${x.id}-1`,
+                sessionLabel: x.id,
+                label: 'worker-main',
+                cwd: `/Users/dev/ws/${x.id}`,
+                oscState: x.osc.blocked > 0 ? 'blocked' : x.osc.working > 0 ? 'working' : 'done',
+                oscKind: x.osc.blocked > 0 ? 'permission' : null,
+                oscProgress: x.osc.working > 0 ? 78 : null,
+                oscApp: 'codex',
+                oscTitle: `${x.label} Task`,
+                oscMsg: x.osc.blocked > 0 ? 'Approve migration?' : 'Running checks'
+              }
+            ],
+            records: x.osc.error > 0
+              ? [{ blockId: `block:${x.id}-err`, sessionId: `session:${x.id}-err`, state: 'error', app: 'cargo', title: 'Build Failed', msg: 'Linker exited with code 1' }]
+              : []
+          }
+        : null
+    }))
+
+  const activeRexSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'DEV-HOST',
+    summary: { totalBots: 2, workingBots: 2, onlineHosts: 5, activeWorkers: 3, recentWorkers: 3, needsYouCount: 1 },
+    hosts: makeBaseHosts(true),
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: 'gpu-box', targetHosts: ['local', 'gpu-box'],
+        agent: 'antigravity', state: 'working', chatsCount: 3, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 1, activeSessionTitle: 'Coordinate fleet',
+        activeToolName: 'run_command', lastActivityAt: now - 1000, needsYouCount: 1, needsYouSummary: 'Approve migration?', progressPct: 78
+      },
+      {
+        id: 'b2', name: 'Alpha Delivery', shortName: 'AlphaDel', role: 'delivery', squad: 'alpha',
+        botHost: 'local', primaryHost: 'gpu-box', secondaryHost: 'build-1', targetHosts: ['local', 'gpu-box', 'build-1'],
+        agent: 'codex', state: 'working', chatsCount: 2, workspaceId: 'ws-b2',
+        workspacePath: '/bots/alpha', activeDispatchCount: 2, activeSessionTitle: 'Train GPU pipeline',
+        activeToolName: 'edit_file', lastActivityAt: now - 2000, needsYouCount: 0, needsYouSummary: null, progressPct: 65
+      }
+    ],
+    workers: [
+      {
+        id: 'w-local', title: 'feat-terminal-telemetry', branch: 'feat/v070', bot: 'Orion Copilot', host: 'local',
+        agent: 'codex', state: 'working', sessionTitle: 'Wire OSC 7501 telemetry', activeToolName: 'edit_file',
+        workspaceId: 'ws-w1', workspacePath: '/Users/dev/ws/local', lastActivityAt: now - 400, stalled: false,
+        progressPct: 78, progressSource: 'rex_osc7501', rexBlockId: 'block:local-1', rexSessionId: 'session:local-1', rexOscState: 'working'
+      },
+      {
+        id: 'w-gpu', title: 'cuda-eval-job', branch: 'feat/eval', bot: 'Alpha Delivery', host: 'gpu-box',
+        agent: 'codex', state: 'working', sessionTitle: 'Run CUDA eval', activeToolName: 'run_command',
+        workspaceId: 'ws-w2', workspacePath: '/Users/dev/ws/gpu-box', lastActivityAt: now - 600, stalled: false,
+        progressPct: 65, progressSource: 'rex_osc7501', rexBlockId: 'block:gpu-box-1', rexSessionId: 'session:gpu-box-1', rexOscState: 'working'
+      },
+      {
+        id: 'w-b1', title: 'ci-build-1', branch: 'feat/ci', bot: 'Alpha Delivery', host: 'build-1',
+        agent: 'claude', state: 'working', sessionTitle: 'Package release', activeToolName: 'run_command',
+        workspaceId: 'ws-w3', workspacePath: '/Users/dev/ws/build-1', lastActivityAt: now - 800, stalled: false,
+        progressPct: 50, progressSource: 'rex_osc7501', rexBlockId: 'block:build-1-1', rexSessionId: 'session:build-1-1', rexOscState: 'working'
+      }
+    ],
+    needsYou: [
+      {
+        id: 'rex-osc:local:block:local-1',
+        kind: 'permission',
+        number: null,
+        bot: 'Orion Copilot',
+        botId: 'b1',
+        host: 'local',
+        title: 'DEV-HOST Gate',
+        question: 'Approve migration?',
+        replyCount: 0,
+        chatId: null,
+        chatTitle: 'dev-main',
+        workspaceId: 'ws-w1',
+        workspacePath: '/Users/dev/ws/local',
+        terminalId: null,
+        updatedAt: now - 900,
+        rexSessionId: 'session:local-1',
+        rexBlockId: 'block:local-1',
+        rexOscKind: 'permission'
+      }
+    ],
+    events: [{ ts: now - 500, kind: 'system', message: 'CYBER HQ RADAR ONLINE · REX MESH LINKED' }],
+    opsFeed: [{ id: 'op1', ts: now - 500, severity: 'warn', category: 'needs_you', message: 'NEED ME · Orion Copilot: DEV-HOST Gate', host: 'local' }],
+    layout: { version: 1, sfxEnabled: false, squads: [], items: [{ kind: 'bot', botKey: 'Orion Copilot' }, { kind: 'bot', botKey: 'Alpha Delivery' }] },
+    rex: {
+      mode: 'auto',
+      rexAvailable: true,
+      enabledHosts: 5,
+      totalHosts: 5,
+      totalSessions: 8,
+      totalBlocks: 11,
+      avgLatencyMs: 21,
+      maxLatencyMs: 31,
+      restoreTrustedCount: 9,
+      restoreTotalCount: 10,
+      restorePct: 90,
+      oscCounts: { working: 3, blocked: 1, done: 5, error: 1 },
+      tokenSavingsPct: 84,
+      capturedTrimBytes: 1420,
+      estimatedRawBytes: 8800,
+      waitAvoidedTurns: 12,
+      capturesCount: 3,
+      failOnlyCapturesCount: 1,
+      hosts: [
+        { hostId: 'local', label: 'DEV-HOST', available: true, version: '1.0.1', sessionCount: 3, blockCount: 4, latencyMs: 5, restorePct: 100, oscBlocked: 1, oscWorking: 1, oscError: 0 },
+        { hostId: 'gpu-box', label: 'GPU-BOX', available: true, version: '1.0.1', sessionCount: 2, blockCount: 3, latencyMs: 24, restorePct: 80, oscBlocked: 0, oscWorking: 1, oscError: 1 },
+        { hostId: 'build-1', label: 'BUILD-1', available: true, version: '1.0.1', sessionCount: 1, blockCount: 2, latencyMs: 19, restorePct: 100, oscBlocked: 0, oscWorking: 1, oscError: 0 },
+        { hostId: 'build-2', label: 'BUILD-2', available: true, version: '1.0.1', sessionCount: 1, blockCount: 1, latencyMs: 31, restorePct: 50, oscBlocked: 0, oscWorking: 0, oscError: 0 },
+        { hostId: 'qa-box', label: 'QA-BOX', available: true, version: '1.0.1', sessionCount: 1, blockCount: 1, latencyMs: 27, restorePct: 100, oscBlocked: 0, oscWorking: 0, oscError: 0 }
+      ],
+      rsiEval: {
+        available: true,
+        generatedAt: '2026-12-11T04:00:00Z',
+        botCount: 6,
+        controllability: 92.4,
+        efficiency: 86.1,
+        tokenEconomy: 84.0,
+        composite: 89.2,
+        hardGateViolations: 0,
+        depthLe2Pct: 97.5
+      }
+    }
+  }
+
+  const inactiveRexSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'DEV-HOST',
+    summary: { totalBots: 2, workingBots: 0, onlineHosts: 5, activeWorkers: 0, recentWorkers: 0, needsYouCount: 0 },
+    hosts: makeBaseHosts(false).map((h) => ({ ...h, activeWorkers: 0 })),
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'antigravity', state: 'idle', chatsCount: 3, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 5000, needsYouCount: 0, needsYouSummary: null
+      },
+      {
+        id: 'b2', name: 'Alpha Delivery', shortName: 'AlphaDel', role: 'delivery', squad: 'alpha',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'codex', state: 'idle', chatsCount: 2, workspaceId: 'ws-b2',
+        workspacePath: '/bots/alpha', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 5000, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [],
+    needsYou: [],
+    events: [{ ts: now - 500, kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }],
+    opsFeed: [],
+    layout: { version: 1, sfxEnabled: false, squads: [], items: [{ kind: 'bot', botKey: 'Orion Copilot' }, { kind: 'bot', botKey: 'Alpha Delivery' }] },
+    rex: {
+      mode: 'off',
+      rexAvailable: false,
+      enabledHosts: 0,
+      totalHosts: 5,
+      totalSessions: 0,
+      totalBlocks: 0,
+      avgLatencyMs: null,
+      maxLatencyMs: null,
+      restoreTrustedCount: 0,
+      restoreTotalCount: 0,
+      restorePct: null,
+      oscCounts: { working: 0, blocked: 0, done: 0, error: 0 },
+      tokenSavingsPct: null,
+      capturedTrimBytes: 0,
+      estimatedRawBytes: 0,
+      waitAvoidedTurns: 0,
+      capturesCount: 0,
+      failOnlyCapturesCount: 0,
+      hosts: [],
+      rsiEval: null
+    }
+  }
+
+  let currentSnapMode: 'active' | 'off' = 'active'
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(currentSnapMode === 'active' ? activeRexSnap : inactiveRexSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v070-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.__openRexCalls = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
+        const origErr = console.error;
+        console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.__hqListeners = {};
+        window.orca = {
+          plugin: {
+            on(ev, fn) { window.__hqListeners[ev] = fn; },
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              if (name === 'hq.inspectSession') {
+                return {
+                  ok: true,
+                  kind: 'worker',
+                  host: payload?.host || 'local',
+                  title: payload?.title || 'feat-terminal-telemetry',
+                  state: 'working',
+                  agent: 'codex',
+                  botName: 'Orion Copilot',
+                  branch: 'feat/v070',
+                  workspaceId: 'ws-w1',
+                  workspacePath: '/Users/dev/ws/local',
+                  dispatchId: 'ctx_local_1',
+                  reason: 'live_remote',
+                  reasonText: 'Live session telemetry.',
+                  pairedLocally: true,
+                  worktreeExists: true,
+                  workerShow: null,
+                  terminalTail: ['[rex --trim] build step 1', '[rex --trim] 100% ready'],
+                  terminalStatus: 'working',
+                  botChats: [],
+                  needsYouItems: [],
+                  cliHint: 'rex capture -b block:local-1 --trim',
+                  rexBlockId: payload?.rexBlockId || 'block:local-1',
+                  rexSessionId: payload?.rexSessionId || 'session:local-1',
+                  rexHost: payload?.host || 'local',
+                  captureSource: 'rex',
+                  openInRexSupported: true,
+                  rexOscStatus: {
+                    blockId: 'block:local-1',
+                    sessionId: 'session:local-1',
+                    state: 'working',
+                    progress: 78,
+                    app: 'codex',
+                    title: 'Terminal Telemetry Build',
+                    msg: 'Compiling protocol bindings'
+                  }
+                };
+              }
+              if (name === 'hq.openRexSession') {
+                window.__openRexCalls.push(payload);
+                return { opened: true, mode: 'client_action', detail: 'Selected Rex session' };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+
+    // STATE 1: Rex Active (5 hosts, OSC 7501 blocked + working + error, RSI metrics)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.host-pod').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 5) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 150))
+
+    const state1 = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const effBtn = document.getElementById('rexEffBtn');
+        const effRect = effBtn.getBoundingClientRect();
+        const tacRects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+        const tacTops = tacRects.map((r) => Math.round(r.top));
+        const tacSingleRow = Math.max(...tacTops) - Math.min(...tacTops) <= 4;
+        const hostPills = document.querySelectorAll('.rex-host-pill').length;
+        const workerPills = document.querySelectorAll('.rex-worker-pill').length;
+        const needMeVal = document.getElementById('kpiNeedsYou')?.textContent?.trim();
+        const docSH1920 = document.documentElement.scrollHeight;
+        const innerH1920 = window.innerHeight;
+
+        // Open Alert Desk and inspect Rex OSC 7501 cards
+        document.querySelector('[data-cmd-tab="alerts"]').click();
+        await new Promise((r) => setTimeout(r, 60));
+        const alertHtml = document.getElementById('alertDeskView')?.innerHTML || '';
+        const hasOscBadge = alertHtml.includes('[OSC 7501]');
+        const hasOpenRexAlertBtn = Boolean(document.querySelector('#alertDeskView [data-ad-action="open-rex"]'));
+        document.querySelector('[data-cmd-tab="jobs"]').click();
+
+        // Open Rex & RSI Effectiveness Drawer
+        effBtn.click();
+        await new Promise((r) => setTimeout(r, 80));
+        const drawerOpen = document.getElementById('rexDrawerOverlay')?.classList.contains('open');
+        const drawerTxt = document.getElementById('rexDrawerBody')?.innerText || '';
+        const meshRows = document.querySelectorAll('.rex-mesh-table tbody tr').length;
+        document.getElementById('rexDrawerCloseBtn').click();
+        const drawerClosed = !document.getElementById('rexDrawerOverlay')?.classList.contains('open');
+
+        // Open Session Inspector on Rex-matched worker
+        document.querySelector('.worker-slot .ws-inspect')?.click();
+        await new Promise((r) => setTimeout(r, 140));
+        const siHtml = document.getElementById('siBody')?.innerHTML || '';
+        const openRexBtn = document.querySelector('#siFooter [data-si-action="open-rex"]');
+        if (openRexBtn) openRexBtn.click();
+        await new Promise((r) => setTimeout(r, 60));
+        document.getElementById('siCloseBtn')?.click();
+
+        return {
+          effDisplay: getComputedStyle(effBtn).display,
+          effText: effBtn.textContent?.trim(),
+          effWidth: effRect.width,
+          tacSingleRow,
+          hostPills,
+          workerPills,
+          needMeVal,
+          docSH1920,
+          innerH1920,
+          hasOscBadge,
+          hasOpenRexAlertBtn,
+          drawerOpen,
+          drawerHasRedline: drawerTxt.includes('>= 80 REDLINE PASS'),
+          drawerHasTokenSavings: drawerTxt.includes('-84%'),
+          drawerHasRestore: drawerTxt.includes('90%'),
+          drawerHasRtt: drawerTxt.includes('21 ms'),
+          meshRows,
+          drawerClosed,
+          hasCapBadge: siHtml.includes('CAPTURE SOURCE: REX --TRIM'),
+          hasOscBanner: siHtml.includes('REX OSC 7501'),
+          hasOpenInRexBtn: Boolean(openRexBtn),
+          openRexCalls: window.__openRexCalls.length,
+          pageErrors: window.__pageErrors,
+          consoleErrors: window.__consoleErrors
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.notEqual(state1.effDisplay, 'none', '#rexEffBtn must be visible when Rex is active')
+    assert.ok(state1.effWidth > 20, '#rexEffBtn must have non-zero width')
+    assert.ok(state1.effText?.includes('REX -84% TOK'), `Expected token savings pill, got ${state1.effText}`)
+    assert.equal(state1.tacSingleRow, true, '.tac-right must remain single-row at 1920x1080 with #rexEffBtn')
+    assert.equal(state1.hostPills, 5, 'All 5 Rex hosts must render .rex-host-pill')
+    assert.ok(state1.workerPills >= 3, 'Matched workers must render [REX] tag')
+    assert.equal(state1.needMeVal, '1', 'OSC 7501 blocked must populate NEED ME KPI')
+    assert.ok(state1.docSH1920 <= state1.innerH1920 + 1, `1920x1080 FIT SCREEN overflow: ${state1.docSH1920} > ${state1.innerH1920}`)
+    assert.equal(state1.hasOscBadge, true, 'Alert Desk must show [OSC 7501] badge')
+    assert.equal(state1.hasOpenRexAlertBtn, true, 'Alert Desk must show REX.APP jump button')
+    assert.equal(state1.drawerOpen, true)
+    assert.equal(state1.drawerHasRedline, true, 'Drawer must show >= 80 REDLINE PASS badge')
+    assert.equal(state1.drawerHasTokenSavings, true)
+    assert.equal(state1.drawerHasRestore, true)
+    assert.equal(state1.drawerHasRtt, true)
+    assert.equal(state1.meshRows, 5, 'Drawer must render 5-host Rex mesh table')
+    assert.equal(state1.drawerClosed, true)
+    assert.equal(state1.hasCapBadge, true, 'Inspector must render CAPTURE SOURCE: REX --TRIM')
+    assert.equal(state1.hasOscBanner, true, 'Inspector must render REX OSC 7501 status banner')
+    assert.equal(state1.hasOpenInRexBtn, true, 'Inspector footer must render OPEN IN REX.APP button')
+    assert.equal(state1.openRexCalls, 1)
+    assert.deepEqual(state1.pageErrors, [])
+    assert.deepEqual(state1.consoleErrors, [])
+
+    // Also verify 1280x800 FIT SCREEN + single-row .tac-right
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 120))
+    const eval1280 = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        document.getElementById('zoomAutoBtn')?.click();
+        const tacRects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+        const tacTops = tacRects.map((r) => Math.round(r.top));
+        return {
+          docSH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+          tacSingleRow: Math.max(...tacTops) - Math.min(...tacTops) <= 4
+        };
+      })()`
+    })).result as { value: any }).value
+    assert.ok(eval1280.docSH <= eval1280.innerH + 1, `1280x800 FIT SCREEN overflow: ${eval1280.docSH} > ${eval1280.innerH}`)
+    assert.equal(eval1280.tacSingleRow, true, '.tac-right must remain single-row at 1280x800 with #rexEffBtn')
+
+    // STATE 2: No Rex / rexIntegration: 'off' Graceful Degradation
+    currentSnapMode = 'off'
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    const state2 = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const res = await fetch('/mock-snap');
+        const nextSnap = await res.json();
+        window.__hqListeners['hq.snapshot'](nextSnap);
+        await new Promise((r) => setTimeout(r, 120));
+        const effBtn = document.getElementById('rexEffBtn');
+        const containers = ['tacticalBar', 'brainBay', 'computeBay', 'alertDeskView', 'opsFeedView'];
+        const leakedRexText = containers.filter((id) => {
+          const txt = document.getElementById(id)?.innerText || '';
+          return /\\brex\\b/i.test(txt);
+        });
+        const tacRects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
+        const tacTops = tacRects.map((r) => Math.round(r.top));
+        return {
+          effDisplay: getComputedStyle(effBtn).display,
+          effOffsetW: effBtn.offsetWidth,
+          hostPills: document.querySelectorAll('.rex-host-pill').length,
+          workerPills: document.querySelectorAll('.rex-worker-pill').length,
+          readiness: document.getElementById('readinessPill')?.textContent?.trim(),
+          hasDefcon: document.body.classList.contains('has-defcon'),
+          leakedRexText,
+          tacSingleRow: Math.max(...tacTops) - Math.min(...tacTops) <= 4,
+          pageErrors: window.__pageErrors,
+          consoleErrors: window.__consoleErrors
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(state2.effDisplay, 'none', '#rexEffBtn must be display:none when Rex is off/unavailable')
+    assert.equal(state2.effOffsetW, 0, '#rexEffBtn offsetWidth must be 0 when inactive')
+    assert.equal(state2.hostPills, 0, '0 .rex-host-pill when Rex is inactive')
+    assert.equal(state2.workerPills, 0, '0 .rex-worker-pill when Rex is inactive')
+    assert.equal(state2.readiness, 'NOMINAL', 'Readiness must stay NOMINAL with 0 DEFCON false alarms')
+    assert.equal(state2.hasDefcon, false)
+    assert.deepEqual(state2.leakedRexText, [], `Zero Rex text allowed when inactive, found in: ${state2.leakedRexText.join(',')}`)
+    assert.equal(state2.tacSingleRow, true, '.tac-right must remain single-row when Rex is inactive')
+    assert.deepEqual(state2.pageErrors, [])
+    assert.deepEqual(state2.consoleErrors, [])
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})

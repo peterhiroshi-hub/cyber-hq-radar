@@ -22,6 +22,115 @@ export type HostMetrics = {
   gpu?: GpuMetrics | null
 }
 
+export type RexIntegrationMode = 'auto' | 'on' | 'off'
+export type RexOscState = 'idle' | 'working' | 'done' | 'blocked' | 'error'
+export type RexOscKind = 'permission' | 'question' | 'auth'
+
+export type RexProgramStatusRecord = {
+  id?: string | null
+  blockId: string
+  blockLabel?: string | null
+  sessionId: string
+  sessionLabel?: string | null
+  state: RexOscState
+  kind?: RexOscKind | null
+  progress?: number | null
+  app?: string | null
+  title?: string | null
+  msg?: string | null
+  cwd?: string | null
+  updatedAt?: string | null
+}
+
+export type RexBlockInfo = {
+  blockId: string
+  sessionId: string
+  sessionLabel?: string | null
+  label: string
+  cwd?: string | null
+  processName?: string | null
+  oscState?: RexOscState | null
+  oscKind?: RexOscKind | null
+  oscProgress?: number | null
+  oscTitle?: string | null
+  oscMsg?: string | null
+  oscApp?: string | null
+  restoreTrusted?: boolean | null
+  restoreRule?: string | null
+}
+
+export type HostRexTelemetry = {
+  available: boolean
+  version?: string | null
+  sessionCount: number
+  blockCount: number
+  latencyMs?: number | null
+  restoreTrustedCount: number
+  restoreTotalCount: number
+  restorePct?: number | null
+  oscCounts: {
+    working: number
+    blocked: number
+    done: number
+    error: number
+  }
+  hasGuiClient?: boolean
+  blocks?: RexBlockInfo[]
+  records?: RexProgramStatusRecord[]
+}
+
+export type RsiEvalMetrics = {
+  available: boolean
+  generatedAt?: string | null
+  botCount?: number
+  controllability?: number | null
+  efficiency?: number | null
+  tokenEconomy?: number | null
+  composite?: number | null
+  hardGateViolations?: number
+  depthLe2Pct?: number | null
+}
+
+export type RexFleetOverview = {
+  mode: RexIntegrationMode
+  rexAvailable: boolean
+  enabledHosts: number
+  totalHosts: number
+  totalSessions: number
+  totalBlocks: number
+  avgLatencyMs: number | null
+  maxLatencyMs: number | null
+  restoreTrustedCount: number
+  restoreTotalCount: number
+  restorePct: number | null
+  oscCounts: {
+    working: number
+    blocked: number
+    done: number
+    error: number
+  }
+  tokenSavingsPct: number | null
+  capturedTrimBytes: number
+  estimatedRawBytes: number
+  waitAvoidedTurns: number
+  capturesCount: number
+  failOnlyCapturesCount: number
+  hosts: Array<{
+    hostId: HostId
+    label: string
+    available: boolean
+    version?: string | null
+    sessionCount: number
+    blockCount: number
+    latencyMs: number | null
+    restorePct: number | null
+    oscBlocked: number
+    oscWorking: number
+    oscError: number
+  }>
+  rsiEval?: RsiEvalMetrics | null
+}
+
 export type HostNodeInfo = {
   id: HostId
   label: string
@@ -34,6 +143,7 @@ export type HostNodeInfo = {
   totalWorkspaces: number
   specs: string
   metrics: HostMetrics | null
+  rex?: HostRexTelemetry | null
 }
 
 export type BotSquad = string
@@ -64,6 +174,24 @@ export type BotNodeInfo = {
   needsYouSummary?: string | null
   progressPct?: number | null
   progressSource?: string | null
+  rexBlockId?: string | null
+  rexSessionId?: string | null
+  rexHost?: HostId | null
+  rexOscStatus?: RexProgramStatusRecord | null
+  captureSource?: 'rex' | 'orca' | null
+  openInRexSupported?: boolean
+}
+
+export type OpenRexSessionInput = {
+  host?: HostId | null
+  sessionId?: string | null
+  blockId?: string | null
+}
+
+export type OpenRexSessionOutput = {
+  opened: boolean
+  mode: 'client_action' | 'app_launch' | 'none'
+  detail: string
 }
 
 export type NeedsYouItem = {
@@ -83,6 +211,9 @@ export type NeedsYouItem = {
   workspacePath: string | null
   terminalId: string | null
   updatedAt: number | null
+  rexSessionId?: string | null
+  rexBlockId?: string | null
+  rexOscKind?: RexOscKind | null
 }
 
 export type WorkerNodeInfo = {
@@ -107,6 +238,9 @@ export type WorkerNodeInfo = {
   progressPct?: number | null
   progressSource?: string | null
   stalled?: boolean
+  rexBlockId?: string | null
+  rexSessionId?: string | null
+  rexOscState?: RexOscState | null
 }
 
 export type HqSquadNamedColor =
@@ -182,6 +316,7 @@ export type HqSnapshot = {
   events: HqEventEntry[]
   opsFeed?: HqOpsFeedEntry[]
   layout?: HqLayoutConfig
+  rex?: RexFleetOverview | null
   summary: {
     totalBots: number
     workingBots: number
@@ -294,6 +429,8 @@ export type InspectSessionInput = {
   chatId?: string | null
   chatTitle?: string | null
   itemNumber?: number | null
+  rexBlockId?: string | null
+  rexSessionId?: string | null
 }
 
 export type InspectSessionOutput = {
@@ -320,6 +457,24 @@ export type InspectSessionOutput = {
   cliHint: string | null
   progressPct?: number | null
   progressSource?: string | null
+  rexBlockId?: string | null
+  rexSessionId?: string | null
+  rexHost?: HostId | null
+  rexOscStatus?: RexProgramStatusRecord | null
+  captureSource?: 'rex' | 'orca' | null
+  openInRexSupported?: boolean
+}
+
+export type OpenRexSessionInput = {
+  host?: HostId | null
+  sessionId?: string | null
+  blockId?: string | null
+}
+
+export type OpenRexSessionOutput = {
+  opened: boolean
+  mode: 'client_action' | 'app_launch' | 'none'
+  detail: string
 }
 
 export type SaveVideoInput = {
@@ -375,6 +530,7 @@ declare module 'orca' {
     'hq.openWorkspace': { input: { workspaceId: string }; output: { opened: boolean } }
     'hq.openSession': { input: OpenSessionInput; output: OpenSessionOutput }
     'hq.inspectSession': { input: InspectSessionInput; output: InspectSessionOutput }
+    'hq.openRexSession': { input: OpenRexSessionInput; output: OpenRexSessionOutput }
     'hq.openNeedsYou': { input: OpenNeedsYouInput; output: OpenNeedsYouOutput }
     'hq.openTasksView': { output: OpenNeedsYouOutput }
     'hq.saveVideo': { input: SaveVideoInput; output: SaveVideoOutput }
