@@ -22,7 +22,7 @@ Verified against live `rex 1.0.1` (`api: revision 31`) CLI and server API schema
 | Working directory (OSC 7) | `rex --autostart=false --timeout 2s block call -b <bid> pwd '{}'` | `pwd` (`file://` URL or plain path), `owner.{name, pid}` |
 | Trimmed screen capture | `rex --autostart=false --timeout 2s capture -b <bid> --trim` | Plain-text scrollback/screen trimmed of trailing blank lines |
 | Connected GUI clients | `rex --autostart=false --timeout 2s client ls --json` | `clients[].{client_id, info.{kind, platform, name, version}, connection_state}` |
-| Focus session in Rex.app | `rex --autostart=false -C <clientId> do session.select session_id=<sid>` (+ optional `focus <bid>`) | Selects target session/block in connected GUI client |
+| Focus session/block in Rex.app | `rex --autostart=false -C <clientId> do session.select session_id=<sid>` + `rex --autostart=false -C <clientId> focus <bid>` | Selects target session and/or focuses block in connected GUI `'app'` client |
 
 Additionally, background `rsi-eval` telemetry checks `~/.local/bin/rsi-eval` (`python3 <bin> audit --json`) on a non-blocking 60s stale-while-revalidate TTL cache, extracting `fleet.{bot_count, avg_controllability, avg_efficiency, avg_token_economy, avg_composite, hard_gate_violations_total}` and `telemetry.orchestration_db` (`depth<=2` percentage). When `~/.local/bin/rsi-eval` is absent or returns non-zero, it degrades silently to `null`.
 
@@ -55,18 +55,19 @@ readPluginConfig().rexIntegration
 
 ## 3. Security & Anti-Injection Validation
 
-1. **Strict Identifier Regex**: Every Rex host label, client ID, session ID, and block ID passed to `rex` CLI or SSH/HTTP relay MUST pass `isValidRexId(raw)`:
-   - Non-empty string, `1 <= length <= 128`
-   - Must NOT begin with `-` (prevents CLI option injection)
-   - Matches `^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$` (blocks spaces, quotes, `;`, `|`, `&`, `$`, backticks, newlines, and path traversal)
+1. **Strict Identifier & SSH Target Validation**:
+   - Every Rex host label, client ID, session ID, and block ID passed to `rex` CLI or SSH/HTTP relay MUST pass `isValidRexId(raw)`: non-empty string, `1 <= length <= 128`, no leading `-`, matches `^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$`.
+   - Every SSH target passed to `ssh` MUST pass `isValidSshTarget(raw)` (`!/^-/.test(raw) && /^[a-zA-Z0-9][a-zA-Z0-9._@-]*$/.test(raw)`), with `--` always inserted immediately before the SSH target in `ssh` argv.
+   - `handleInspectSession`, `handleOpenRexSession`, `POST /api/inspect-session`, and `POST /api/open-rex-session` reject invalid `host` values (`host !== 'local' && !isValidRexId(host)`) before invoking any probe or SSH command (returning HTTP `400` on invalid loopback requests).
 2. **Subprocess Invocation Safety**:
-   - All subprocess invocations (`rex`, `ssh`, `python3`, `open`) use `execFile` with explicit argument arrays (`shell: false` default) and bounded timeouts (`2000ms` for Rex probes, `2800ms` for `rsi-eval`, `2500ms` for `open`).
+   - All subprocess invocations (`rex`, `ssh`, `python3`, `open`) use `execFile` with explicit argument arrays (`shell: false` default) and bounded timeouts (`2000ms` CLI timeout / `<= 3000ms` SSH wrapper timeout for Rex probes, `2800ms` for `rsi-eval`, `2500ms` for `open`).
    - Always pass `--autostart=false` and `--timeout 2s` to `rex` so Cyber HQ Radar never spawns a Rex daemon unexpectedly or blocks the sweep loop.
+   - GUI client detection (`isRexGuiClient`) strictly matches `info.kind === 'app' && connection_state !== 'lost'` (excluding `'agent'` and `'cli'` clients).
 3. **Secret & Bounded Output Hygiene**:
    - Never log or serialize `program_resume_records` `env`, `command`, or `reported_command` arrays (only extract boolean `trusted`, `rule`, `program`, and normalized `cwd`).
-   - Cap inspected sessions per host (`<= 8`), terminal blocks per host (`<= 12`), and captured tail lines (`<= 60`, bounded bytes) to keep sweep latency predictable.
+   - Cap inspected sessions per host (`<= 8`), terminal blocks per host (`<= 12`), and captured tail lines (`<= 60`, bounded bytes) to keep sweep latency predictable, and attempt `rexProbeRunner.captureBlock` at most once per inspect request.
 4. **Loopback & Relay Validation**:
-   - Validate `/api/open-rex-session` and `/v1/inspect-session` JSON inputs before invoking any CLI command; escape all HTML strings via `escapeHtml()` in `src/panel.html`.
+   - Validate `/api/open-rex-session`, `/api/inspect-session`, and `/v1/inspect-session` JSON inputs before invoking any CLI command; escape all HTML strings via `escapeHtml()` in `src/panel.html`.
 
 ---
 

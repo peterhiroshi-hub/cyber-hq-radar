@@ -277,7 +277,7 @@ async function collectLocalRexTelemetry() {
   const sessionsList = Array.isArray(lsRaw?.sessions) ? lsRaw.sessions : []
   const sessionCount = sessionsList.length > 0 ? sessionsList.length : (typeof whoami.session_count === 'number' ? whoami.session_count : 0)
   const clientsArr = Array.isArray(clientsRaw?.clients) ? clientsRaw.clients : []
-  const hasGuiClient = clientsArr.some((c) => Boolean(c?.info?.kind && c.info.kind !== 'cli' && c.connection_state === 'connected'))
+  const hasGuiClient = clientsArr.some((c) => Boolean(c && c.info?.kind === 'app' && c.connection_state !== 'lost'))
 
   const boundedSessions = sessionsList.slice(0, 8).filter((s) => isValidRexId(s?.session_id))
   const sessionViews = await mapConcurrent(boundedSessions, 4, async (sess) => {
@@ -470,7 +470,7 @@ async function collectLocalMetrics() {
 }
 
 async function collectRemoteMetrics(sshTarget) {
-  if (!sshTarget || !/^[a-zA-Z0-9._@-]+$/.test(sshTarget)) return null
+  if (!sshTarget || /^-/.test(sshTarget) || !/^[a-zA-Z0-9][a-zA-Z0-9._@-]*$/.test(sshTarget)) return null
   const remoteScript = [
     'OS=$(uname -s); echo "OS:$OS";',
     'if [ "$OS" = "Darwin" ]; then',
@@ -500,6 +500,7 @@ async function collectRemoteMetrics(sshTarget) {
         '-o', 'ControlMaster=auto',
         '-o', 'ControlPersist=120',
         '-o', 'ControlPath=/tmp/orca-hq-relay-ssh-%C',
+        '--',
         sshTarget,
         remoteScript
       ],

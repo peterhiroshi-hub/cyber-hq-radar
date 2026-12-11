@@ -174,24 +174,6 @@ export type BotNodeInfo = {
   needsYouSummary?: string | null
   progressPct?: number | null
   progressSource?: string | null
-  rexBlockId?: string | null
-  rexSessionId?: string | null
-  rexHost?: HostId | null
-  rexOscStatus?: RexProgramStatusRecord | null
-  captureSource?: 'rex' | 'orca' | null
-  openInRexSupported?: boolean
-}
-
-export type OpenRexSessionInput = {
-  host?: HostId | null
-  sessionId?: string | null
-  blockId?: string | null
-}
-
-export type OpenRexSessionOutput = {
-  opened: boolean
-  mode: 'client_action' | 'app_launch' | 'none'
-  detail: string
 }
 
 export type NeedsYouItem = {

@@ -4420,6 +4420,51 @@
     ).join('');
   }
 
+  function getRexErrorAlerts(data) {
+    if (!isRexUiActive(data)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const h of data?.hosts || []) {
+      const recs = Array.isArray(h?.rex?.records) ? h.rex.records : [];
+      for (const rec of recs) {
+        if (!rec || rec.state !== 'error') continue;
+        const key = h.id + ':' + (rec.blockId || rec.id || (rec.sessionId || '') + ':' + (rec.title || ''));
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          hostId: h.id,
+          hostLabel: h.label,
+          blockId: rec.blockId || '',
+          sessionId: rec.sessionId || '',
+          sessionLabel: rec.sessionLabel || rec.blockLabel || '',
+          cwd: rec.cwd || '',
+          title: rec.title || rec.app || rec.sessionLabel || 'Rex',
+          msg: rec.msg || 'Program reported OSC 7501 error',
+          app: rec.app || ''
+        });
+      }
+      const blocks = Array.isArray(h?.rex?.blocks) ? h.rex.blocks : [];
+      for (const b of blocks) {
+        if (!b || b.oscState !== 'error') continue;
+        const key = h.id + ':' + (b.blockId || b.label || '');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          hostId: h.id,
+          hostLabel: h.label,
+          blockId: b.blockId || '',
+          sessionId: b.sessionId || '',
+          sessionLabel: b.sessionLabel || b.label || '',
+          cwd: b.cwd || '',
+          title: b.oscTitle || b.oscApp || b.sessionLabel || b.label || 'Rex',
+          msg: b.oscMsg || 'Program reported OSC 7501 error',
+          app: b.oscApp || ''
+        });
+      }
+    }
+    return out;
+  }
+
   function renderAlertDeskTab(data) {
     if (!alertDeskView) return;
     const rexActive = isRexUiActive(data);
@@ -4457,29 +4502,23 @@
       );
     }
 
-    if (rexActive) {
-      for (const h of data?.hosts || []) {
-        const recs = Array.isArray(h?.rex?.records) ? h.rex.records : [];
-        for (const rec of recs) {
-          if (rec.state !== 'error') continue;
-          if (!matchesSearchText([rec.title, rec.msg, rec.app, rec.sessionLabel, h.label, h.id])) continue;
-          cards.push(
-            '<div class="alert-card crit" data-host="' + escapeHtml(h.id) + '" ' +
-              'data-rex-block="' + escapeHtml(rec.blockId || '') + '" data-rex-session="' + escapeHtml(rec.sessionId || '') + '" ' +
-              'data-chat-title="' + escapeHtml(rec.sessionLabel || rec.blockLabel || '') + '" data-wpath="' + escapeHtml(rec.cwd || '') + '">' +
-              '<div class="alert-top">' +
-                '<span class="alert-title">REX OSC ERROR · ' + escapeHtml(rec.title || rec.app || rec.sessionLabel || 'Rex') + ' @' + escapeHtml(hostShort(h.id)) + '</span>' +
-                '<span class="alert-meta-grp"><span class="alert-rex-tag">[OSC 7501]</span></span>' +
-              '</div>' +
-              '<div class="alert-sub">' + escapeHtml(rec.msg || 'Program reported OSC 7501 error') + '</div>' +
-              '<div class="alert-actions">' +
-                '<button type="button" class="alert-btn" data-ad-action="open-rex">REX.APP ↗</button>' +
-                '<button type="button" class="alert-btn" data-ad-action="inspect">INSPECT ⓘ</button>' +
-              '</div>' +
-            '</div>'
-          );
-        }
-      }
+    for (const errItem of getRexErrorAlerts(data)) {
+      if (!matchesSearchText([errItem.title, errItem.msg, errItem.app, errItem.sessionLabel, errItem.hostLabel, errItem.hostId])) continue;
+      cards.push(
+        '<div class="alert-card crit" data-host="' + escapeHtml(errItem.hostId) + '" ' +
+          'data-rex-block="' + escapeHtml(errItem.blockId) + '" data-rex-session="' + escapeHtml(errItem.sessionId) + '" ' +
+          'data-chat-title="' + escapeHtml(errItem.sessionLabel) + '" data-wpath="' + escapeHtml(errItem.cwd) + '">' +
+          '<div class="alert-top">' +
+            '<span class="alert-title">REX OSC ERROR · ' + escapeHtml(errItem.title) + ' @' + escapeHtml(hostShort(errItem.hostId)) + '</span>' +
+            '<span class="alert-meta-grp"><span class="alert-rex-tag">[OSC 7501]</span></span>' +
+          '</div>' +
+          '<div class="alert-sub">' + escapeHtml(errItem.msg) + '</div>' +
+          '<div class="alert-actions">' +
+            '<button type="button" class="alert-btn" data-ad-action="open-rex">REX.APP ↗</button>' +
+            '<button type="button" class="alert-btn" data-ad-action="inspect">INSPECT ⓘ</button>' +
+          '</div>' +
+        '</div>'
+      );
     }
 
     for (const w of data?.workers || []) {
@@ -4619,7 +4658,7 @@
 
     // Command tab counts + tactical alert badge
     const feedArr = Array.isArray(data.opsFeed) ? data.opsFeed : [];
-    const rexErrAlerts = currentRenderRexActive ? (data.rex?.oscCounts?.error || 0) : 0;
+    const rexErrAlerts = getRexErrorAlerts(data).length;
     const alertTotal = nyCount + stalledWorkers.length + failedWorkers.length + offlineHosts.length + satHosts.length + rexErrAlerts;
     const tabJobsCnt = document.getElementById('tabJobsCnt');
     const tabFeedCnt = document.getElementById('tabFeedCnt');
@@ -6151,7 +6190,8 @@
             kind: 'worker', host: w.host, dispatchId: w.dispatchId || null,
             workspaceId: w.workspaceId || null, workspacePath: w.workspacePath || null,
             terminalId: w.terminalId || null, botName: w.bot || null, title: w.title,
-            state: w.state, agent: w.agent, branch: w.branch || null, sessionTitle: w.sessionTitle || null
+            state: w.state, agent: w.agent, branch: w.branch || null, sessionTitle: w.sessionTitle || null,
+            rexBlockId: w.rexBlockId || null, rexSessionId: w.rexSessionId || null
           }, null);
         }
         return;
@@ -8736,7 +8776,8 @@
       const cinOfflineHosts = (data.hosts || []).filter((h) => !h.online);
       const cinSatHosts = (data.hosts || []).filter((h) => { const s = hostMaxSaturation(h); return Boolean(s && s.v >= 85); });
       const cinMagi = computeMagiConsensus(data);
-      const alertTotal = cinNyCount + cinStalledWorkers.length + cinFailedWorkers.length + cinOfflineHosts.length + cinSatHosts.length;
+      const cinRexErrAlerts = getRexErrorAlerts(data);
+      const alertTotal = cinNyCount + cinStalledWorkers.length + cinFailedWorkers.length + cinOfflineHosts.length + cinSatHosts.length + cinRexErrAlerts.length;
       const feedArr = Array.isArray(data.opsFeed) ? data.opsFeed : [];
       const botHostSet = new Set((data.bots || []).map((b) => b.botHost || data.controlHostId || 'local'));
       const ctrlLabel = data.controlHostLabel || 'LOCAL';
@@ -9650,6 +9691,17 @@
             sub: ny.question || ny.title || 'Needs decision',
             badge: botSquadLabelFor(ny.bot) || '',
             actions: 'JUMP ↗  ·  INSPECT ⓘ  ·  SNOOZE 15m'
+          });
+        }
+        for (const errItem of cinRexErrAlerts) {
+          if (!matchesSearchText([errItem.title, errItem.msg, errItem.app, errItem.sessionLabel, errItem.hostLabel, errItem.hostId])) continue;
+          alertCards.push({
+            crit: true,
+            title: 'REX OSC ERROR · ' + errItem.title + ' @' + hostShort(errItem.hostId),
+            wait: '[OSC 7501]',
+            sub: errItem.msg,
+            badge: '',
+            actions: 'REX.APP ↗  ·  INSPECT ⓘ'
           });
         }
         for (const w of data.workers || []) {
