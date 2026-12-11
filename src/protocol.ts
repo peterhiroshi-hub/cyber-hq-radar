@@ -60,6 +60,15 @@ export type RexBlockInfo = {
   tailLines?: string[]
   rawBytes?: number | null
   tailBytes?: number | null
+  matchedWorkerId?: string | null
+  matchedWorkerTitle?: string | null
+  matchedBranch?: string | null
+  matchedBotName?: string | null
+  matchedBotId?: string | null
+  matchedBotSquad?: string | null
+  matchedNeedsYouId?: string | null
+  matchedItemNumber?: number | null
+  matchedWorkspaceId?: string | null
 }
 
 export type HostRexTelemetry = {

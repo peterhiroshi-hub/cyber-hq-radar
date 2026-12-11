@@ -3292,7 +3292,7 @@
     align-items: center;
     gap: 5px;
     min-width: 0;
-    flex: 1 1 200px;
+    flex: 1 1 110px;
     font-family: var(--mono);
   }
   .wr-osc-lamp {
@@ -3419,12 +3419,82 @@
     color: rgba(140, 178, 212, 0.65);
     font-style: italic;
   }
+  .wr-section-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 7.4px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+  .wr-section-hdr.priority {
+    color: #ffd975;
+    border: 1px solid rgba(255, 184, 0, 0.56);
+    background: linear-gradient(90deg, rgba(255, 184, 0, 0.16), rgba(255, 42, 133, 0.10));
+  }
+  .wr-section-hdr.matrix {
+    color: #9ec0e6;
+    border: 1px solid rgba(0, 240, 255, 0.24);
+    background: rgba(0, 240, 255, 0.06);
+  }
+  .wr-bc-attr-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .wr-attr-pill {
+    font-family: var(--mono);
+    font-size: 7px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wr-attr-pill.bot {
+    color: #e6f7ff;
+    border: 1px solid color-mix(in srgb, var(--sq-col, #00f0ff) 65%, transparent);
+    background: color-mix(in srgb, var(--sq-col, #00f0ff) 16%, rgba(5, 11, 24, 0.92));
+  }
+  .wr-attr-pill.branch {
+    color: #9de8ff;
+    border: 1px solid rgba(0, 240, 255, 0.34);
+    background: rgba(0, 240, 255, 0.08);
+  }
+  .wr-attr-pill.item {
+    color: #ffd975;
+    border: 1px solid rgba(255, 184, 0, 0.62);
+    background: rgba(255, 184, 0, 0.16);
+  }
+  .wr-bc-btn.orca-open {
+    color: #ffd975;
+    border-color: rgba(255, 184, 0, 0.56);
+    background: rgba(255, 184, 0, 0.14);
+  }
+  .wr-bc-btn.orca-open:hover { background: rgba(255, 184, 0, 0.28); color: #fff; }
+  .mesh-pill.calibrating {
+    color: #ffd975;
+    border-color: rgba(255, 184, 0, 0.68);
+    background: rgba(255, 184, 0, 0.14);
+  }
   body.density-compact .wr-host-bay,
-  body.density-compact .wr-block-bay { gap: 3px; padding: 4px; }
+  body.density-compact .wr-block-bay { gap: 2.5px; padding: 4px; }
   body.density-compact .wr-host-node { padding: 4px 12px 4px 7px; gap: 2px; }
-  body.density-compact .wr-block-card { padding: 3px 6px 3px 11px; gap: 1.5px; }
+  body.density-compact .wr-block-card { padding: 2px 6px 2px 11px; gap: 1px; }
+  body.density-compact .wr-section-hdr { padding: 1.5px 5px; font-size: 6.8px; }
+  body.density-compact .wr-attr-pill { padding: 0.5px 4px; font-size: 6.8px; }
   body.density-compact .wr-bc-btn { padding: 1px 5px; font-size: 7px; }
-  body.density-compact .wr-tail-box { padding: 2px 5px; font-size: 7.4px; line-height: 1.22; }
+  body.density-compact .wr-tail-box { padding: 1.5px 5px; font-size: 7.3px; line-height: 1.16; }
   body.density-compact .wr-gauge-card { padding: 4px 6px; gap: 2px; }
   body.density-compact .wr-g-ring { width: 28px; height: 28px; }
   body.density-compact .wr-g-val { font-size: 12.5px; }
@@ -3885,6 +3955,55 @@
   } catch {}
   let currentViewMode = 'command-os';
   let wrHostFilter = null;
+  let wrRefreshInFlight = false;
+  let wrSyncUntil = 0;
+  let wrSyncStart = 0;
+  let wrSyncDuration = 1100;
+  let wrSyncDoneTimer = 0;
+  let wrPrevViewMode = 'command-os';
+
+  function isWrCalibrating() {
+    return Boolean(wrRefreshInFlight || Date.now() < wrSyncUntil);
+  }
+
+  function updateWrMeshStatusPill(data) {
+    if (!wrMeshStatusPill) return;
+    const calibrating = isWrCalibrating();
+    wrMeshStatusPill.classList.toggle('calibrating', calibrating);
+    if (calibrating) {
+      wrMeshStatusPill.textContent = wrRefreshInFlight ? 'PHASE SYNC // SCANNING' : 'PHASE SYNC // LOCKING';
+      return;
+    }
+    const osc = data?.rex?.oscCounts || { working: 0, blocked: 0, done: 0, error: 0 };
+    wrMeshStatusPill.textContent = (osc.blocked || 0) > 0
+      ? ('! ' + osc.blocked + ' WAIT ON YOU')
+      : (osc.error || 0) > 0
+        ? ('! ' + osc.error + ' OSC ERROR')
+        : (osc.working || 0) > 0
+          ? (osc.working + ' ACTIVE FLOWS')
+          : 'COMMAND LOCKED';
+  }
+
+  function triggerWrSync(durationMs) {
+    const dur = Math.max(200, Number(durationMs) || 1100);
+    const nowTs = Date.now();
+    if (!isWrCalibrating()) wrSyncStart = nowTs;
+    wrSyncDuration = dur;
+    wrSyncUntil = Math.max(wrSyncUntil, nowTs + dur);
+    if (wrSyncDoneTimer) clearTimeout(wrSyncDoneTimer);
+    wrSyncDoneTimer = setTimeout(() => {
+      wrSyncDoneTimer = 0;
+      updateWrMeshStatusPill(snap);
+      if (typeof drawFrame === 'function' && (!rafId || (reducedMotionQuery && reducedMotionQuery.matches))) {
+        drawFrame();
+      }
+    }, Math.max(20, wrSyncUntil - nowTs + 25));
+    updateWrMeshStatusPill(snap);
+    if (typeof startLoop === 'function') startLoop();
+    if (reducedMotionQuery && reducedMotionQuery.matches && typeof drawFrame === 'function') {
+      drawFrame();
+    }
+  }
 
   function isRexUiActive(data) {
     return Boolean(data && data.rex && data.rex.rexAvailable && data.rex.mode !== 'off');
@@ -3912,6 +4031,9 @@
     document.body.classList.toggle('war-room-active', effMode === 'war-room');
     if (effMode !== 'war-room') {
       wrHostFilter = null;
+      wrSyncUntil = 0;
+      wrRefreshInFlight = false;
+      if (wrSyncDoneTimer) { clearTimeout(wrSyncDoneTimer); wrSyncDoneTimer = 0; }
     }
     if (snap) {
       lastRenderSig = '';
@@ -4092,19 +4214,13 @@
       (hostNodesHtml || '<div class="hw-empty">NO PAIRED HOSTS</div>');
 
     // Band 2 Center status pill
-    if (wrMeshStatusPill) {
-      wrMeshStatusPill.textContent = (osc.blocked || 0) > 0
-        ? ('! ' + osc.blocked + ' WAIT ON YOU')
-        : (osc.error || 0) > 0
-          ? ('! ' + osc.error + ' OSC ERROR')
-          : (osc.working || 0) > 0
-            ? (osc.working + ' ACTIVE FLOWS')
-            : 'SYNCHRO LIVE';
-    }
+    updateWrMeshStatusPill(data);
 
     // Band 2 Right: Strict 1-Column Stacked Block Cards + Idle Standby Session Cards
     const workersByHostBlock = new Map();
+    const workersById = new Map();
     for (const w of data.workers || []) {
+      workersById.set(w.id, w);
       if (w.rexBlockId) workersByHostBlock.set(w.host + '::' + w.rexBlockId, w);
     }
 
@@ -4115,12 +4231,16 @@
       const seenSessionsWithBlocks = new Set();
       for (const blk of blks) {
         if (blk.sessionId) seenSessionsWithBlocks.add(blk.sessionId);
+        const matchedWorker =
+          workersByHostBlock.get(h.id + '::' + blk.blockId) ||
+          (blk.matchedWorkerId ? workersById.get(blk.matchedWorkerId) : null) ||
+          null;
         rawItems.push({
           kind: 'block',
           hostId: h.id,
           hostLabel: h.label,
           block: blk,
-          worker: workersByHostBlock.get(h.id + '::' + blk.blockId) || null,
+          worker: matchedWorker,
           rank: wrOscRank(blk.oscState)
         });
       }
@@ -4171,11 +4291,15 @@
         blk.oscMsg,
         blk.oscApp,
         blk.processName,
+        blk.matchedBotName,
+        blk.matchedBranch,
+        blk.matchedWorkerTitle,
+        typeof blk.matchedItemNumber === 'number' ? ('#' + blk.matchedItemNumber) : null,
         ...(Array.isArray(blk.tailLines) ? blk.tailLines : [])
       ]);
     });
 
-    const cardsHtml = visibleItems.map((item) => {
+    const renderWrItemCard = (item) => {
       if (item.kind === 'session') {
         const s = item.session;
         const hasRealSessionId = Boolean(s.sessionId);
@@ -4213,7 +4337,42 @@
         ? tailArr.map((ln) => '<div class="wr-tail-line">' + escapeHtml(ln) + '</div>').join('')
         : '<div class="wr-tail-line wr-tail-empty">STANDBY · NO RECENT OUTPUT CAPTURED</div>';
 
-      return '<div class="wr-block-card osc-' + escapeHtml(st) + '" data-wr-block="' + escapeHtml(blk.blockId) + '" data-wr-host="' + escapeHtml(item.hostId) + '" data-wr-session="' + escapeHtml(blk.sessionId || '') + '" data-wr-state="' + escapeHtml(st) + '" data-wr-title="' + escapeHtml(titleLabel) + '" data-wr-cwd="' + escapeHtml(blk.cwd || '') + '" data-wr-app="' + escapeHtml(appOrProc) + '"' + (item.worker ? (' data-wr-worker="' + escapeHtml(item.worker.id) + '"') : '') + '>' +
+      const workerId = blk.matchedWorkerId || item.worker?.id || null;
+      const botName = blk.matchedBotName || item.worker?.bot || null;
+      const botId = blk.matchedBotId || null;
+      const botSquad = blk.matchedBotSquad || (item.worker?.bot ? item.worker.squad : null) || null;
+      const branchName = blk.matchedBranch || item.worker?.branch || null;
+      const workspaceId = blk.matchedWorkspaceId || item.worker?.workspaceId || null;
+      const needsYouId = blk.matchedNeedsYouId || null;
+      const itemNumber = typeof blk.matchedItemNumber === 'number' && Number.isFinite(blk.matchedItemNumber) ? blk.matchedItemNumber : null;
+      const hasOrcaLink = Boolean(needsYouId || workspaceId || botName || item.worker || st === 'blocked');
+
+      let attrRowHtml = '';
+      if (botName || branchName || itemNumber !== null) {
+        const botPill = botName
+          ? '<span class="wr-attr-pill bot" style="--sq-col:' + escapeHtml(botSquad ? squadColor(botSquad) : '#00f0ff') + '" title="Correlated Orca Bot">' + escapeHtml(botName) + '</span>'
+          : '';
+        const branchPill = branchName
+          ? '<span class="wr-attr-pill branch" title="Branch: ' + escapeHtml(branchName) + '">' + escapeHtml(branchName) + '</span>'
+          : '';
+        const itemPill = itemNumber !== null
+          ? '<span class="wr-attr-pill item" title="Orca Needs You item #' + escapeHtml(String(itemNumber)) + '">#' + escapeHtml(String(itemNumber)) + '</span>'
+          : '';
+        attrRowHtml = '<div class="wr-bc-attr-row">' + botPill + branchPill + itemPill + '</div>';
+      }
+
+      const orcaBtnHtml = hasOrcaLink
+        ? '<button type="button" class="wr-bc-btn orca-open" data-wr-action="open-orca" title="Jump to correlated Orca Bot / Needs You / Session">ORCA ↗</button>'
+        : '';
+
+      return '<div class="wr-block-card osc-' + escapeHtml(st) + '" data-wr-block="' + escapeHtml(blk.blockId) + '" data-wr-host="' + escapeHtml(item.hostId) + '" data-wr-session="' + escapeHtml(blk.sessionId || '') + '" data-wr-state="' + escapeHtml(st) + '" data-wr-title="' + escapeHtml(titleLabel) + '" data-wr-cwd="' + escapeHtml(blk.cwd || '') + '" data-wr-app="' + escapeHtml(appOrProc) + '"' +
+        (workerId ? (' data-wr-worker="' + escapeHtml(workerId) + '"') : '') +
+        (botName ? (' data-wr-bot="' + escapeHtml(botName) + '"') : '') +
+        (botId ? (' data-wr-bot-id="' + escapeHtml(botId) + '"') : '') +
+        (workspaceId ? (' data-wr-ws="' + escapeHtml(workspaceId) + '"') : '') +
+        (needsYouId ? (' data-wr-ny-id="' + escapeHtml(needsYouId) + '"') : '') +
+        (itemNumber !== null ? (' data-wr-item-num="' + escapeHtml(String(itemNumber)) + '"') : '') +
+        '>' +
         '<span class="wr-port-in"></span>' +
         '<div class="wr-bc-hdr">' +
           '<span class="wr-bc-title-grp">' +
@@ -4223,10 +4382,12 @@
           '</span>' +
           '<span class="wr-bc-actions">' +
             '<span class="wr-restore-pill ' + trustCls + '" title="' + escapeHtml(trustTitle) + '">' + trustTxt + '</span>' +
+            orcaBtnHtml +
             '<button type="button" class="wr-bc-btn" data-wr-action="inspect" title="Open Session Inspector">(i) INSPECT</button>' +
             '<button type="button" class="wr-bc-btn rex-open" data-wr-action="open-rex" title="Focus session/block in Rex.app">REX.APP ↗</button>' +
           '</span>' +
         '</div>' +
+        attrRowHtml +
         '<div class="wr-bc-sub">' +
           '<span class="wr-bc-cwd" title="' + escapeHtml(blk.cwd || '') + '">' + escapeHtml(blk.cwd || '—') + '</span>' +
           (subMsg ? ('<span class="wr-bc-msg" title="' + escapeHtml(subMsg) + '">' + escapeHtml(subMsg) + '</span>') : '') +
@@ -4234,11 +4395,36 @@
         progHtml +
         '<div class="wr-tail-box">' + tailHtml + '</div>' +
       '</div>';
-    }).join('');
+    };
+
+    const priorityItems = [];
+    const matrixItems = [];
+    for (const item of visibleItems) {
+      if (item.kind === 'block' && (item.block.oscState === 'blocked' || item.block.oscState === 'error')) {
+        priorityItems.push(item);
+      } else {
+        matrixItems.push(item);
+      }
+    }
+
+    let bodyHtml = '';
+    if (priorityItems.length > 0) {
+      bodyHtml +=
+        '<div class="wr-section-hdr priority"><span>COMMANDER DECISION LOCK · ' + priorityItems.length + '</span><span>PRIORITY ACTION</span></div>' +
+        priorityItems.map(renderWrItemCard).join('');
+    }
+    if (matrixItems.length > 0) {
+      bodyHtml +=
+        '<div class="wr-section-hdr matrix"><span>FLEET EXECUTION MATRIX · ' + matrixItems.length + '</span><span>' + (priorityItems.length > 0 ? 'ACTIVE / RECENT' : 'ALL SYSTEMS NOMINAL') + '</span></div>' +
+        matrixItems.map(renderWrItemCard).join('');
+    }
+    if (!bodyHtml) {
+      bodyHtml = '<div class="hw-empty">NO MATCHING REX BLOCKS OR SESSIONS</div>';
+    }
 
     wrBlockScale.innerHTML =
       '<div class="bay-banner"><span>LIVE REX BLOCKS &amp; TRIMMED TAILS</span><span class="host-pill">' + visibleItems.length + ' TRACKED</span></div>' +
-      (cardsHtml || '<div class="hw-empty">NO MATCHING REX BLOCKS OR SESSIONS</div>');
+      bodyHtml;
   }
 
   function isRexDrawerOpen() {
@@ -5549,7 +5735,12 @@
     currentRenderRexActive = isRexUiActive(data);
     currentViewMode = resolveEffectiveViewMode(data);
     const warRoomOn = currentViewMode === 'war-room';
+    const enteredWarRoom = warRoomOn && wrPrevViewMode !== 'war-room';
+    wrPrevViewMode = currentViewMode;
     document.body.classList.toggle('war-room-active', warRoomOn);
+    if (enteredWarRoom) {
+      triggerWrSync(1100);
+    }
     const topbarElRef = document.querySelector('.topbar');
     const topRightElRef = topbarElRef?.querySelector('.top-right');
     if (viewModeSwitch) {
@@ -6881,6 +7072,86 @@
 
   if (wrBlockBay) {
     wrBlockBay.addEventListener('click', async (ev) => {
+      const orcaBtn = ev.target?.closest?.('[data-wr-action="open-orca"]');
+      if (orcaBtn) {
+        ev.stopPropagation();
+        const card = orcaBtn.closest('.wr-block-card');
+        if (!card || !snap) return;
+        const host = card.getAttribute('data-wr-host') || 'local';
+        const blockId = card.getAttribute('data-wr-block') || null;
+        const sessionId = card.getAttribute('data-wr-session') || null;
+        const workerId = card.getAttribute('data-wr-worker') || null;
+        const nyId = card.getAttribute('data-wr-ny-id') || null;
+        const itemNumRaw = card.getAttribute('data-wr-item-num');
+        const itemNumber = itemNumRaw !== null && itemNumRaw !== '' && Number.isFinite(Number(itemNumRaw)) ? Number(itemNumRaw) : null;
+        const botName = card.getAttribute('data-wr-bot') || null;
+        const botId = card.getAttribute('data-wr-bot-id') || null;
+        const wsId = card.getAttribute('data-wr-ws') || null;
+        const oscState = (card.getAttribute('data-wr-state') || '').toLowerCase();
+        const cwd = card.getAttribute('data-wr-cwd') || null;
+        const title = card.getAttribute('data-wr-title') || 'Rex Session';
+        const w = workerId ? (snap.workers || []).find((x) => x.id === workerId) : null;
+        const nyMatch = (snap.needsYou || []).find((x) =>
+          (nyId && x.id === nyId) ||
+          (blockId && x.rexBlockId === blockId && x.host === host) ||
+          (itemNumber !== null && x.number === itemNumber && (!botName || x.bot === botName))
+        ) || null;
+        if (oscState === 'blocked' || Boolean(nyId) || itemNumber !== null || Boolean(nyMatch)) {
+          await jumpToNeedsYou({
+            host: nyMatch?.host || host,
+            botName: nyMatch?.bot || botName || w?.bot || null,
+            botId: nyMatch?.botId || botId || null,
+            workspaceId: nyMatch?.workspaceId || wsId || w?.workspaceId || null,
+            workspacePath: nyMatch?.workspacePath || cwd || w?.workspacePath || null,
+            chatId: nyMatch?.chatId || null,
+            chatTitle: nyMatch?.chatTitle || null,
+            chatWorkspaceId: nyMatch?.chatWorkspaceId || null,
+            terminalId: nyMatch?.terminalId || w?.terminalId || null,
+            itemNumber: nyMatch?.number ?? itemNumber,
+            kind: nyMatch?.kind || (oscState === 'blocked' ? 'permission' : 'item')
+          }, nyMatch?.bot || botName || title);
+        } else {
+          showToast('OPENING IN ORCA...');
+          const openPayload = {
+            workspaceId: wsId || w?.workspaceId || null,
+            host: w?.host || host,
+            workspacePath: cwd || w?.workspacePath || null,
+            botName: botName || w?.bot || null,
+            botId: botId || null,
+            title: w?.title || title,
+            terminalId: w?.terminalId || null,
+            sessionId: w?.sessionId || sessionId || null,
+            fallbackWorkspaceId: w?.parentBotWorkspaceId || null
+          };
+          try {
+            const res = await apiRequest('hq.openSession', openPayload);
+            if (res?.opened) {
+              showToast('✓ ' + (res.detail || 'Opened in Orca'));
+            } else {
+              showToast('ⓘ ' + (res?.detail || 'Opening inspector'));
+              void openSessionInspector({
+                kind: w ? 'worker' : 'bot',
+                host,
+                dispatchId: w?.dispatchId || null,
+                workspaceId: openPayload.workspaceId,
+                workspacePath: openPayload.workspacePath,
+                terminalId: openPayload.terminalId,
+                botName: openPayload.botName,
+                title: openPayload.title,
+                state: oscState || w?.state || null,
+                agent: card.getAttribute('data-wr-app') || w?.agent || null,
+                branch: w?.branch || null,
+                sessionTitle: w?.sessionTitle || null,
+                rexBlockId: blockId,
+                rexSessionId: sessionId
+              }, openPayload);
+            }
+          } catch {
+            showToast(wallErrToast('! Failed to open Orca session'));
+          }
+        }
+        return;
+      }
       const openBtn = ev.target?.closest?.('[data-wr-action="open-rex"]');
       if (openBtn) {
         ev.stopPropagation();
@@ -6911,30 +7182,35 @@
       const state = card.getAttribute('data-wr-state') || w?.state || null;
       const cwd = card.getAttribute('data-wr-cwd') || w?.workspacePath || null;
       const app = card.getAttribute('data-wr-app') || w?.agent || null;
+      const attrBot = card.getAttribute('data-wr-bot') || null;
+      const attrWs = card.getAttribute('data-wr-ws') || null;
+      const attrItemRaw = card.getAttribute('data-wr-item-num');
+      const attrItemNum = attrItemRaw !== null && attrItemRaw !== '' && Number.isFinite(Number(attrItemRaw)) ? Number(attrItemRaw) : null;
       void openSessionInspector({
         kind: 'worker',
         host,
         dispatchId: w?.dispatchId || null,
-        workspaceId: w?.workspaceId || null,
+        workspaceId: w?.workspaceId || attrWs || null,
         workspacePath: cwd,
         terminalId: w?.terminalId || null,
-        botName: w?.bot || null,
+        botName: w?.bot || attrBot || null,
         title,
         state,
         agent: app,
         branch: w?.branch || null,
         sessionTitle: w?.sessionTitle || null,
+        itemNumber: attrItemNum,
         rexBlockId: blockId,
         rexSessionId: sessionId
-      }, w ? {
-        workspaceId: w.workspaceId || null,
-        host: w.host,
-        workspacePath: w.workspacePath || null,
-        botName: w.bot || null,
-        title: w.title,
-        terminalId: w.terminalId || null,
-        sessionId: w.sessionId || null,
-        fallbackWorkspaceId: w.parentBotWorkspaceId || null
+      }, (w || attrWs || attrBot) ? {
+        workspaceId: w?.workspaceId || attrWs || null,
+        host: w?.host || host,
+        workspacePath: w?.workspacePath || cwd || null,
+        botName: w?.bot || attrBot || null,
+        title: w?.title || title,
+        terminalId: w?.terminalId || null,
+        sessionId: w?.sessionId || sessionId || null,
+        fallbackWorkspaceId: w?.parentBotWorkspaceId || null
       } : null);
     });
   }
@@ -8156,6 +8432,9 @@
     cachedLayout = { w, h, cx, cy, maxR, laneBox, brainBox, visBot, brainRect, computeRect, clipRect };
     if (typeof window !== 'undefined') {
       window.__hqLayoutMetrics = () => cachedLayout ? {
+        isWarRoom: isWarRoomActive(),
+        wrCoreKind: isWarRoomActive() ? 'commander-octahedron' : 'mesh-radar',
+        wrSyncState: isWrCalibrating() ? 'calibrating' : 'locked',
         cx: cachedLayout.cx,
         cy: cachedLayout.cy,
         maxR: cachedLayout.maxR,
@@ -8855,6 +9134,304 @@
     };
   }
 
+  function cubicTangentFast(c, t) {
+    const it = 1 - t;
+    const dx = 3 * it * it * (c.c1x - c.src.x) + 6 * it * t * (c.c2x - c.c1x) + 3 * t * t * (c.dst.x - c.c2x);
+    const dy = 3 * it * it * (c.c1y - c.src.y) + 6 * it * t * (c.c2y - c.c1y) + 3 * t * t * (c.dst.y - c.c2y);
+    return { dx, dy, angle: Math.atan2(dy, dx) };
+  }
+
+  const WR_OCT_VERTS = [
+    [0, -1, 0],
+    [1, 0, 0],
+    [0, 0, 1],
+    [-1, 0, 0],
+    [0, 0, -1],
+    [0, 1, 0]
+  ];
+  const WR_OCT_EDGES = [
+    [0, 1], [0, 2], [0, 3], [0, 4],
+    [5, 1], [5, 2], [5, 3], [5, 4],
+    [1, 2], [2, 3], [3, 4], [4, 1]
+  ];
+
+  function drawCommanderBlueprintGrid(targetCtx, laneBox, clipTop, clipBottom, isAmber) {
+    if (!laneBox || laneBox.width < 40) return;
+    const gx0 = laneBox.left;
+    const gx1 = laneBox.left + laneBox.width;
+    const gy0 = Math.max(clipTop, laneBox.top);
+    const gy1 = Math.min(clipBottom, laneBox.bottom);
+    if (gy1 <= gy0 + 10) return;
+    targetCtx.save();
+    targetCtx.globalAlpha = 1;
+    try {
+      const step = 32;
+      targetCtx.strokeStyle = isAmber ? 'rgba(255, 184, 0, 0.055)' : 'rgba(0, 240, 255, 0.052)';
+      targetCtx.lineWidth = 1;
+      targetCtx.beginPath();
+      for (let x = gx0 + (step / 2); x < gx1; x += step) {
+        targetCtx.moveTo(x, gy0);
+        targetCtx.lineTo(x, gy1);
+      }
+      for (let y = gy0 + (step / 2); y < gy1; y += step) {
+        targetCtx.moveTo(gx0, y);
+        targetCtx.lineTo(gx1, y);
+      }
+      targetCtx.stroke();
+
+      targetCtx.strokeStyle = isAmber ? 'rgba(255, 184, 0, 0.14)' : 'rgba(0, 255, 157, 0.13)';
+      targetCtx.beginPath();
+      for (let x = gx0 + (step / 2); x < gx1; x += step * 3) {
+        for (let y = gy0 + (step / 2); y < gy1; y += step * 3) {
+          targetCtx.moveTo(x - 4, y);
+          targetCtx.lineTo(x + 4, y);
+          targetCtx.moveTo(x, y - 4);
+          targetCtx.lineTo(x, y + 4);
+        }
+      }
+      targetCtx.moveTo(gx0 + 5, gy0 + 8);
+      targetCtx.lineTo(gx0 + 5, gy1 - 8);
+      targetCtx.moveTo(gx1 - 5, gy0 + 8);
+      targetCtx.lineTo(gx1 - 5, gy1 - 8);
+      targetCtx.stroke();
+    } finally {
+      targetCtx.restore();
+    }
+  }
+
+  function drawCommanderOctahedronCore(targetCtx, cx, cy, maxR, laneBox, clipTop, visBot, wavePhase, ringAngle, magi, calibrating, syncFrac, activeWorkersCount, needsYouCount) {
+    if (maxR < 26) return;
+    targetCtx.save();
+    targetCtx.globalAlpha = 1;
+    try {
+      const isAmber = magi?.alertLevel === 'PATTERN_AMBER' || needsYouCount > 0;
+      const primHex = isAmber ? '#ffb800' : '#00f0ff';
+      const secHex = isAmber ? '#ff2a85' : '#00ff9d';
+      const primRgb = isAmber ? '255, 184, 0' : '0, 240, 255';
+      const secRgb = isAmber ? '255, 42, 133' : '0, 255, 157';
+
+      // Phase-Lock Telemetry Scan Sweep Wave & Contracting Octagonal Phase Rings
+      if (calibrating) {
+        if (laneBox && laneBox.width > 40) {
+          const syTop = Math.max(clipTop, laneBox.top);
+          const syBot = Math.min(visBot, laneBox.bottom);
+          const sySpan = Math.max(40, syBot - syTop);
+          const sweepY = syTop + ((syncFrac * 1.45) % 1) * sySpan;
+          const bandGrad = targetCtx.createLinearGradient(0, sweepY - 26, 0, sweepY + 26);
+          bandGrad.addColorStop(0, 'rgba(' + primRgb + ', 0)');
+          bandGrad.addColorStop(0.5, 'rgba(' + primRgb + ', 0.24)');
+          bandGrad.addColorStop(1, 'rgba(' + primRgb + ', 0)');
+          targetCtx.fillStyle = bandGrad;
+          targetCtx.fillRect(laneBox.left + 4, sweepY - 26, Math.max(10, laneBox.width - 8), 52);
+          targetCtx.strokeStyle = 'rgba(' + primRgb + ', 0.85)';
+          targetCtx.lineWidth = 1.4;
+          targetCtx.beginPath();
+          targetCtx.moveTo(laneBox.left + 6, sweepY);
+          targetCtx.lineTo(laneBox.left + laneBox.width - 6, sweepY);
+          targetCtx.stroke();
+        }
+
+        const drawSegOctagon = (radius, rot, col, lw) => {
+          targetCtx.save();
+          targetCtx.translate(cx, cy);
+          targetCtx.rotate(rot);
+          targetCtx.strokeStyle = col;
+          targetCtx.lineWidth = lw;
+          for (let k = 0; k < 8; k++) {
+            const a0 = (k / 8) * Math.PI * 2 + 0.08;
+            const a1 = ((k + 1) / 8) * Math.PI * 2 - 0.08;
+            targetCtx.beginPath();
+            targetCtx.moveTo(Math.cos(a0) * radius, Math.sin(a0) * radius);
+            targetCtx.lineTo(Math.cos(a1) * radius, Math.sin(a1) * radius);
+            targetCtx.stroke();
+          }
+          targetCtx.restore();
+        };
+
+        const contractR1 = maxR * (1.22 - 0.34 * syncFrac);
+        const contractR2 = maxR * (0.96 - 0.22 * syncFrac);
+        drawSegOctagon(contractR1, wavePhase * 0.75, 'rgba(' + primRgb + ', 0.78)', 1.7);
+        drawSegOctagon(contractR2, -wavePhase * 1.05, 'rgba(' + secRgb + ', 0.66)', 1.4);
+      }
+
+      // Outer Orbital Azimuth Arc Segments + Radial Ticks
+      const rOrbit = maxR * 0.94;
+      targetCtx.strokeStyle = 'rgba(' + primRgb + ', 0.36)';
+      targetCtx.lineWidth = 1.3;
+      const orbArcs = [[18, 72], [108, 162], [198, 252], [288, 342]];
+      for (let q = 0; q < orbArcs.length; q++) {
+        const a0 = ((orbArcs[q][0] * Math.PI) / 180) + ringAngle * 0.6;
+        const a1 = ((orbArcs[q][1] * Math.PI) / 180) + ringAngle * 0.6;
+        targetCtx.beginPath();
+        targetCtx.arc(cx, cy, rOrbit, a0, a1);
+        targetCtx.stroke();
+      }
+      targetCtx.strokeStyle = 'rgba(' + secRgb + ', 0.28)';
+      targetCtx.lineWidth = 1;
+      targetCtx.beginPath();
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2 - ringAngle * 0.8;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const rIn = k % 2 === 0 ? rOrbit - 5 : rOrbit - 3;
+        targetCtx.moveTo(cx + ca * rIn, cy + sa * rIn);
+        targetCtx.lineTo(cx + ca * (rOrbit + 3), cy + sa * (rOrbit + 3));
+      }
+      targetCtx.stroke();
+
+      // 4-Corner Gundam Optical Target-Lock Reticles
+      const retDist = maxR * 0.88 + (calibrating ? (1 - syncFrac) * 10 : Math.sin(wavePhase * 0.8) * 1.5);
+      const retLeg = Math.max(7, maxR * 0.16);
+      targetCtx.strokeStyle = calibrating ? secHex : primHex;
+      targetCtx.lineWidth = calibrating ? 1.8 : 1.4;
+      targetCtx.globalAlpha = calibrating ? 0.92 : 0.72;
+      targetCtx.beginPath();
+      targetCtx.moveTo(cx - retDist, cy - retDist + retLeg); targetCtx.lineTo(cx - retDist, cy - retDist); targetCtx.lineTo(cx - retDist + retLeg, cy - retDist);
+      targetCtx.moveTo(cx + retDist - retLeg, cy - retDist); targetCtx.lineTo(cx + retDist, cy - retDist); targetCtx.lineTo(cx + retDist, cy - retDist + retLeg);
+      targetCtx.moveTo(cx + retDist, cy + retDist - retLeg); targetCtx.lineTo(cx + retDist, cy + retDist); targetCtx.lineTo(cx + retDist - retLeg, cy + retDist);
+      targetCtx.moveTo(cx - retDist + retLeg, cy + retDist); targetCtx.lineTo(cx - retDist, cy + retDist); targetCtx.lineTo(cx - retDist, cy + retDist - retLeg);
+      targetCtx.stroke();
+      targetCtx.globalAlpha = 1;
+
+      // True 3D Projected Rotating Holographic Octahedron Core
+      const ry = wavePhase * (calibrating ? 0.82 : 0.44);
+      const rx = 0.46 + Math.sin(wavePhase * 0.28) * 0.18;
+      const cosY = Math.cos(ry), sinY = Math.sin(ry);
+      const cosX = Math.cos(rx), sinX = Math.sin(rx);
+      const scaleR = maxR * 0.62;
+      const camDist = 3.2;
+      const proj = [];
+      for (let i = 0; i < WR_OCT_VERTS.length; i++) {
+        const vx = WR_OCT_VERTS[i][0];
+        const vy = WR_OCT_VERTS[i][1];
+        const vz = WR_OCT_VERTS[i][2];
+        const x1 = vx * cosY + vz * sinY;
+        const z1 = -vx * sinY + vz * cosY;
+        const y2 = vy * cosX - z1 * sinX;
+        const z2 = vy * sinX + z1 * cosX;
+        const persp = camDist / (camDist - z2);
+        proj.push({ x: cx + x1 * scaleR * persp, y: cy + y2 * scaleR * persp, z: z2 });
+      }
+
+      // Subtle translucent equatorial diamond fill
+      targetCtx.beginPath();
+      targetCtx.moveTo(proj[1].x, proj[1].y);
+      targetCtx.lineTo(proj[2].x, proj[2].y);
+      targetCtx.lineTo(proj[3].x, proj[3].y);
+      targetCtx.lineTo(proj[4].x, proj[4].y);
+      targetCtx.closePath();
+      targetCtx.fillStyle = 'rgba(' + primRgb + ', 0.08)';
+      targetCtx.fill();
+
+      // Depth-sorted 12 edges (zero shadowBlur dual-pass glow on front edges)
+      const sortedEdges = WR_OCT_EDGES.map((e) => ({
+        a: proj[e[0]],
+        b: proj[e[1]],
+        z: (proj[e[0]].z + proj[e[1]].z) * 0.5
+      })).sort((u, v) => u.z - v.z);
+
+      for (let i = 0; i < sortedEdges.length; i++) {
+        const ed = sortedEdges[i];
+        const isFront = ed.z >= 0;
+        if (isFront) {
+          targetCtx.beginPath();
+          targetCtx.moveTo(ed.a.x, ed.a.y);
+          targetCtx.lineTo(ed.b.x, ed.b.y);
+          targetCtx.strokeStyle = primHex;
+          targetCtx.globalAlpha = 0.18;
+          targetCtx.lineWidth = 4.0;
+          targetCtx.stroke();
+        }
+        targetCtx.beginPath();
+        targetCtx.moveTo(ed.a.x, ed.a.y);
+        targetCtx.lineTo(ed.b.x, ed.b.y);
+        targetCtx.strokeStyle = isFront ? primHex : secHex;
+        targetCtx.globalAlpha = isFront ? (0.76 + Math.min(0.22, ed.z * 0.18)) : 0.34;
+        targetCtx.lineWidth = isFront ? 1.65 : 1.0;
+        targetCtx.stroke();
+      }
+      targetCtx.globalAlpha = 1;
+
+      // Projected 6 Vertex Nodes
+      for (let i = 0; i < proj.length; i++) {
+        const pt = proj[i];
+        const front = pt.z >= 0;
+        targetCtx.beginPath();
+        targetCtx.arc(pt.x, pt.y, front ? 3.0 : 1.8, 0, Math.PI * 2);
+        targetCtx.fillStyle = front ? '#ffffff' : secHex;
+        targetCtx.globalAlpha = front ? 0.94 : 0.55;
+        targetCtx.fill();
+      }
+      targetCtx.globalAlpha = 1;
+
+      // Pulsing Inner Reactor Core (zero shadowBlur dual-circle)
+      const corePulse = 1 + 0.18 * Math.sin(wavePhase * 1.8);
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, 8.5 * corePulse, 0, Math.PI * 2);
+      targetCtx.fillStyle = 'rgba(' + secRgb + ', 0.22)';
+      targetCtx.fill();
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+      targetCtx.fillStyle = secHex;
+      targetCtx.fill();
+
+      // Stepping MAGI Phase-Check / Steady-State Status Readout below Core
+      const radarVisBot = visBot || (laneBox ? laneBox.bottom : cy + maxR + 60);
+      if (laneBox && laneBox.width >= 145 && cy + maxR + 28 < radarVisBot - 52) {
+        targetCtx.font = '700 8.2px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        targetCtx.textAlign = 'center';
+        targetCtx.textBaseline = 'top';
+        let statusTxt;
+        if (calibrating) {
+          statusTxt = syncFrac < 0.36
+            ? 'PHASE // CHECKING'
+            : syncFrac < 0.76
+              ? 'PHASE // LOCKING'
+              : 'PHASE // TARGET LOCKED';
+          targetCtx.fillStyle = '#ffd975';
+        } else if (needsYouCount > 0) {
+          statusTxt = 'DECISION LOCK // ' + needsYouCount + ' WAIT';
+          targetCtx.fillStyle = 'rgba(255, 184, 0, 0.88)';
+        } else if (activeWorkersCount > 0) {
+          statusTxt = 'COMMAND LOCKED // ' + activeWorkersCount + ' FLOWS';
+          targetCtx.fillStyle = 'rgba(0, 255, 157, 0.84)';
+        } else {
+          statusTxt = 'COMMAND CORE // STANDBY';
+          targetCtx.fillStyle = 'rgba(0, 240, 255, 0.74)';
+        }
+        targetCtx.fillText(statusTxt, cx, cy + maxR + 18);
+      }
+    } finally {
+      targetCtx.restore();
+    }
+  }
+
+  function drawCommanderBeamChevrons(targetCtx, c, wavePhase, idx, baseAlpha) {
+    if (!c || c.edgeClamped) return;
+    targetCtx.save();
+    try {
+      for (let k = 0; k < 2; k++) {
+        const t = ((wavePhase * 0.08 + k * 0.5 + idx * 0.13) % 1 + 1) % 1;
+        if (t < 0.08 || t > 0.92) continue;
+        const pt = cubicPointFast(c, t);
+        const tan = cubicTangentFast(c, t);
+        targetCtx.save();
+        targetCtx.translate(pt.x, pt.y);
+        targetCtx.rotate(tan.angle);
+        targetCtx.beginPath();
+        targetCtx.moveTo(-4, -3.2);
+        targetCtx.lineTo(3, 0);
+        targetCtx.lineTo(-4, 3.2);
+        targetCtx.strokeStyle = '#ffffff';
+        targetCtx.globalAlpha = Math.min(0.95, baseAlpha * 0.92);
+        targetCtx.lineWidth = 1.4;
+        targetCtx.stroke();
+        targetCtx.restore();
+      }
+    } finally {
+      targetCtx.restore();
+    }
+  }
+
   function drawFrame() {
     if (document.hidden || isRecording) {
       rafId = 0;
@@ -8868,6 +9445,7 @@
       return;
     }
 
+    const isWarRoom = document.body.classList.contains('war-room-active');
     const reducedMotion = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
     const activeWorkersCount = snap?.summary?.activeWorkers || 0;
     const hasNeedsYou = (snap?.summary?.needsYouCount || 0) > 0;
@@ -8885,6 +9463,7 @@
       const maxRows = Math.ceil(h / MATRIX_CELL_H) + 2;
       const speedMult = activeWorkersCount > 0 ? 1.25 : 1.0;
       const tickBucket = Math.floor(wavePhase * 0.85);
+      const wrRainDim = isWarRoom ? 0.52 : 1.0;
       ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
@@ -8910,18 +9489,18 @@
           if (inCorridor) {
             const isGlitch = activeWorkersCount > 0 && ((col + row + tickBucket) % 9 === 0) && step <= 2;
             if (step === 0) {
-              ctx.globalAlpha = 0.72;
+              ctx.globalAlpha = 0.72 * wrRainDim;
               ctx.fillStyle = isGlitch ? (s.glitchMod < 4 ? '#00f0ff' : '#ff2a85') : '#e9fff4';
             } else if (step === 1) {
-              ctx.globalAlpha = 0.58;
+              ctx.globalAlpha = 0.58 * wrRainDim;
               ctx.fillStyle = isGlitch ? '#00f0ff' : '#7effc2';
             } else {
               const frac = 1 - step / (s.trailLen + 1);
-              ctx.globalAlpha = 0.08 + frac * 0.36;
+              ctx.globalAlpha = (0.08 + frac * 0.36) * wrRainDim;
               ctx.fillStyle = frac > 0.62 ? '#00ff88' : frac > 0.32 ? '#00b860' : '#004224';
             }
           } else {
-            ctx.globalAlpha = step === 0 ? 0.085 : Math.max(0.02, 0.065 * (1 - step / (s.trailLen + 1)));
+            ctx.globalAlpha = (step === 0 ? 0.085 : Math.max(0.02, 0.065 * (1 - step / (s.trailLen + 1)))) * wrRainDim;
             ctx.fillStyle = step === 0 ? '#7effc2' : '#00b860';
           }
           ctx.fillText(ch, x, py);
@@ -8938,190 +9517,283 @@
     ctx.rect(0, clipTop, w, clipHeight);
     ctx.clip();
 
-    // 0.5 Intra-Brain Command Spine along Left Edge (zero shadowBlur)
-    if (brainBox && brainBox.syBot > brainBox.syTop + 20) {
-      ctx.beginPath();
-      ctx.moveTo(brainBox.sx, brainBox.syTop);
-      ctx.lineTo(brainBox.sx, brainBox.syBot);
-      ctx.strokeStyle = 'rgba(0, 240, 255, 0.42)';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      const sparkY = brainBox.syTop + ((wavePhase * 0.09) % 1) * (brainBox.syBot - brainBox.syTop);
-      ctx.beginPath();
-      ctx.arc(brainBox.sx, sparkY, 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 240, 255, 0.22)';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(brainBox.sx, sparkY, 2.3, 0, Math.PI * 2);
-      ctx.fillStyle = '#00f0ff';
-      ctx.fill();
-    }
-
-    // 1. Holographic Counter-Rotating Cyber + Matrix Radar
-    for (let i = 1; i <= 4; i++) {
-      const r = (maxR / 4) * i;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      if (i === 4 && hasNeedsYou) {
-        ctx.strokeStyle = 'rgba(255, 184, 0, 0.62)';
-        ctx.lineWidth = 1.4;
-      } else {
-        ctx.strokeStyle = i === 4 ? 'rgba(0, 255, 136, 0.28)' : i === 2 ? 'rgba(0, 240, 255, 0.16)' : 'rgba(0, 255, 136, 0.12)';
-        ctx.lineWidth = 1;
+    if (isWarRoom) {
+      const wrCalibrating = isWrCalibrating();
+      if (!wrCalibrating && wrMeshStatusPill && wrMeshStatusPill.classList.contains('calibrating')) {
+        updateWrMeshStatusPill(snap);
       }
-      if (i === 2 || i === 3) ctx.setLineDash([4, 5]);
-      else ctx.setLineDash([]);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
+      const nowSync = Date.now();
+      const syncFrac = wrRefreshInFlight
+        ? (((nowSync - wrSyncStart) % 1100) / 1100)
+        : Math.max(0, Math.min(1, (nowSync - wrSyncStart) / Math.max(200, wrSyncDuration)));
 
-    // Cardinal crosshair reticle (N / E / S / W)
-    if (maxR >= 44) {
+      drawCommanderBlueprintGrid(ctx, laneBox, clipTop, clipRect ? clipRect.bottom : h, hasNeedsYou);
+      drawCommanderOctahedronCore(
+        ctx,
+        cx,
+        cy,
+        maxR,
+        laneBox,
+        clipTop,
+        visBot || (laneBox ? laneBox.bottom : h),
+        wavePhase,
+        ringAngle,
+        magi,
+        wrCalibrating,
+        syncFrac,
+        activeWorkersCount,
+        snap?.summary?.needsYouCount || 0
+      );
+      if (laneBox) {
+        const triadTopY = laneBox.top + 30;
+        const triadAvailH = (cy - maxR - 18) - triadTopY;
+        drawMagiTriadHud(ctx, cx, triadTopY, triadAvailH, laneBox.width, magi, wavePhase);
+      }
+
+      // High-Energy Commander Beam Conduits (dual-pass glow + directional chevrons, zero shadowBlur)
+      const hasFocus = Boolean(activeFocus());
+      for (let i = 0; i < cachedConduits.length; i++) {
+        const c = cachedConduits[i];
+        const isLive = c.kind === 'worker-live' || c.kind === 'bot-live' || c.kind === 'needs-you';
+        const isAlertBeam = c.kind === 'needs-you' || c.color === '#ff2a85';
+        const dimmed = hasFocus && !c.highlighted;
+        let alpha = c.kind === 'standby' ? 0.22 : c.kind === 'worker-recent' ? 0.50 : 0.92;
+        if (c.highlighted) alpha = 0.98;
+        else if (dimmed) alpha = 0.06;
+        const lw = c.highlighted ? 2.5 : isLive ? 2.2 : c.kind === 'worker-recent' ? 1.5 : 1.05;
+
+        ctx.beginPath();
+        ctx.moveTo(c.src.x, c.src.y);
+        ctx.bezierCurveTo(c.c1x, c.c1y, c.c2x, c.c2y, c.dst.x, c.dst.y);
+
+        if (c.edgeClamped) {
+          ctx.setLineDash([4, 5]);
+          ctx.strokeStyle = c.color;
+          ctx.globalAlpha = dimmed ? 0.05 : 0.26;
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+          continue;
+        }
+
+        if ((isLive || c.highlighted || wrCalibrating) && !dimmed) {
+          ctx.setLineDash([]);
+          ctx.strokeStyle = c.color;
+          ctx.globalAlpha = c.highlighted ? 0.22 : 0.16;
+          ctx.lineWidth = lw * 3.8;
+          ctx.stroke();
+        }
+
+        if (c.kind === 'standby' && !c.highlighted) ctx.setLineDash([4, 4]);
+        else ctx.setLineDash([]);
+        ctx.strokeStyle = c.color;
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+
+        if ((isLive || c.highlighted || c.kind === 'worker-recent') && !dimmed) {
+          drawCommanderBeamChevrons(ctx, c, wavePhase, i, alpha);
+        }
+
+        // Steady-state impact ring pulse on blocked/error targets
+        if (isAlertBeam && !dimmed && !reducedMotion) {
+          const impFrac = ((wavePhase * 0.16 + i * 0.27) % 1 + 1) % 1;
+          ctx.beginPath();
+          ctx.arc(c.dst.x, c.dst.y, 4 + impFrac * 10, 0, Math.PI * 2);
+          ctx.strokeStyle = c.color;
+          ctx.globalAlpha = 0.45 * (1 - impFrac);
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      drawTargetLockReticles(ctx, cachedConduits, wavePhase, clipTop, clipRect ? clipRect.bottom : h);
+    } else {
+      // 0.5 Intra-Brain Command Spine along Left Edge (zero shadowBlur)
+      if (brainBox && brainBox.syBot > brainBox.syTop + 20) {
+        ctx.beginPath();
+        ctx.moveTo(brainBox.sx, brainBox.syTop);
+        ctx.lineTo(brainBox.sx, brainBox.syBot);
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.42)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        const sparkY = brainBox.syTop + ((wavePhase * 0.09) % 1) * (brainBox.syBot - brainBox.syTop);
+        ctx.beginPath();
+        ctx.arc(brainBox.sx, sparkY, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0, 240, 255, 0.22)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(brainBox.sx, sparkY, 2.3, 0, Math.PI * 2);
+        ctx.fillStyle = '#00f0ff';
+        ctx.fill();
+      }
+
+      // 1. Holographic Counter-Rotating Cyber + Matrix Radar
+      for (let i = 1; i <= 4; i++) {
+        const r = (maxR / 4) * i;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        if (i === 4 && hasNeedsYou) {
+          ctx.strokeStyle = 'rgba(255, 184, 0, 0.62)';
+          ctx.lineWidth = 1.4;
+        } else {
+          ctx.strokeStyle = i === 4 ? 'rgba(0, 255, 136, 0.28)' : i === 2 ? 'rgba(0, 240, 255, 0.16)' : 'rgba(0, 255, 136, 0.12)';
+          ctx.lineWidth = 1;
+        }
+        if (i === 2 || i === 3) ctx.setLineDash([4, 5]);
+        else ctx.setLineDash([]);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Cardinal crosshair reticle (N / E / S / W)
+      if (maxR >= 44) {
+        ctx.beginPath();
+        ctx.moveTo(cx - maxR - 6, cy);
+        ctx.lineTo(cx - maxR * 0.25, cy);
+        ctx.moveTo(cx + maxR * 0.25, cy);
+        ctx.lineTo(cx + maxR + 6, cy);
+        ctx.moveTo(cx, cy - maxR - 6);
+        ctx.lineTo(cx, cy - maxR * 0.25);
+        ctx.moveTo(cx, cy + maxR * 0.25);
+        ctx.lineTo(cx, cy + maxR + 6);
+        ctx.strokeStyle = 'rgba(0, 255, 136, 0.18)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.78)' : 'rgba(0, 255, 136, 0.56)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('N', cx, cy - maxR - 11);
+        ctx.fillText('S', cx, cy + maxR + 11);
+        ctx.fillText('W', cx - maxR - 12, cy);
+        ctx.fillText('E', cx + maxR + 12, cy);
+      }
+
+      // 24 counter-rotating degree hash marks
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ringAngle);
       ctx.beginPath();
-      ctx.moveTo(cx - maxR - 6, cy);
-      ctx.lineTo(cx - maxR * 0.25, cy);
-      ctx.moveTo(cx + maxR * 0.25, cy);
-      ctx.lineTo(cx + maxR + 6, cy);
-      ctx.moveTo(cx, cy - maxR - 6);
-      ctx.lineTo(cx, cy - maxR * 0.25);
-      ctx.moveTo(cx, cy + maxR * 0.25);
-      ctx.lineTo(cx, cy + maxR + 6);
-      ctx.strokeStyle = 'rgba(0, 255, 136, 0.18)';
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const inner = k % 2 === 0 ? maxR - 6 : maxR - 3;
+        const outer = k % 2 === 0 ? maxR + 4 : maxR + 2;
+        ctx.moveTo(ca * inner, sa * inner);
+        ctx.lineTo(ca * outer, sa * outer);
+      }
+      ctx.strokeStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.36)' : 'rgba(0, 240, 255, 0.28)';
       ctx.lineWidth = 1;
       ctx.stroke();
+      ctx.restore();
 
-      ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-      ctx.fillStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.78)' : 'rgba(0, 255, 136, 0.56)';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('N', cx, cy - maxR - 11);
-      ctx.fillText('S', cx, cy + maxR + 11);
-      ctx.fillText('W', cx - maxR - 12, cy);
-      ctx.fillText('E', cx + maxR + 12, cy);
-    }
-
-    // 24 counter-rotating degree hash marks
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(ringAngle);
-    ctx.beginPath();
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * Math.PI * 2;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const inner = k % 2 === 0 ? maxR - 6 : maxR - 3;
-      const outer = k % 2 === 0 ? maxR + 4 : maxR + 2;
-      ctx.moveTo(ca * inner, sa * inner);
-      ctx.lineTo(ca * outer, sa * outer);
-    }
-    ctx.strokeStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.36)' : 'rgba(0, 240, 255, 0.28)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-
-    // Dual-color phosphor sweep sector (cyber cyan + Matrix emerald)
-    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR);
-    grad.addColorStop(0, 'rgba(0, 255, 136, 0.24)');
-    grad.addColorStop(0.55, 'rgba(0, 240, 255, 0.12)');
-    grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, maxR, sweepAngle - 0.70, sweepAngle);
-    ctx.closePath();
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    // Expanding center pulse ping
-    const pingFrac = (wavePhase * 0.085) % 1;
-    const pingR = 8 + pingFrac * Math.max(12, maxR - 10);
-    ctx.beginPath();
-    ctx.arc(cx, cy, pingR, 0, Math.PI * 2);
-    ctx.strokeStyle = hasNeedsYou ? 'rgba(255, 184, 0, ' + (0.42 * (1 - pingFrac)).toFixed(3) + ')' : 'rgba(0, 255, 136, ' + (0.38 * (1 - pingFrac)).toFixed(3) + ')';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    // Central core halo (dual circle, zero shadowBlur)
-    ctx.beginPath();
-    ctx.arc(cx, cy, 9, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 255, 136, 0.20)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#00ff88';
-    ctx.fill();
-
-    // Subtle Matrix status readout below radar (clears .mesh-pill and oscilloscope)
-    const radarVisBot = visBot || (laneBox ? laneBox.bottom : h);
-    if (laneBox && laneBox.width >= 150 && cy + maxR + 30 < radarVisBot - 58) {
-      ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.78)' : activeWorkersCount > 0 ? 'rgba(0, 255, 136, 0.72)' : 'rgba(140, 178, 212, 0.62)';
-      const statusTxt = hasNeedsYou
-        ? ('ALERT // ' + (snap?.summary?.needsYouCount || 0) + ' NEED ME')
-        : activeWorkersCount > 0
-          ? ('MATRIX SYNC // ' + activeWorkersCount + ' ACTIVE')
-          : 'NEURAL CORRIDOR // STANDBY';
-      ctx.fillText(statusTxt, cx, cy + maxR + 20);
-    }
-
-    // 1.5 Gundam x EVA MAGI Triad & AT-Field / Gimbal Overlay (zero shadowBlur)
-    drawMechaRadarOverlay(ctx, cx, cy, maxR, wavePhase, ringAngle, sweepAngle, magi);
-    if (laneBox) {
-      const triadTopY = laneBox.top + 30;
-      const triadAvailH = (cy - maxR - 18) - triadTopY;
-      drawMagiTriadHud(ctx, cx, triadTopY, triadAvailH, laneBox.width, magi, wavePhase);
-    }
-
-    // 2. Dual-Pass Neon Conduits (10x faster than shadowBlur)
-    const hasFocus = Boolean(activeFocus());
-    for (let i = 0; i < cachedConduits.length; i++) {
-      const c = cachedConduits[i];
-      const isLive = c.kind === 'worker-live' || c.kind === 'bot-live' || c.kind === 'needs-you';
-      const isHistory = c.kind === 'history';
-      const dimmed = hasFocus && !c.highlighted;
-      let alpha =
-        c.kind === 'standby' ? 0.14 :
-        isHistory ? 0.24 :
-        c.kind === 'worker-recent' ? 0.42 : 0.88;
-      if (c.highlighted) alpha = isHistory ? 0.58 : 0.96;
-      else if (dimmed) alpha = 0.05;
-
-      const lw = isHistory
-        ? (c.highlighted ? 1.5 : 1.05)
-        : (c.highlighted ? 2.3 : isLive ? 2.0 : c.kind === 'worker-recent' ? 1.35 : 0.9);
+      // Dual-color phosphor sweep sector (cyber cyan + Matrix emerald)
+      const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR);
+      grad.addColorStop(0, 'rgba(0, 255, 136, 0.24)');
+      grad.addColorStop(0.55, 'rgba(0, 240, 255, 0.12)');
+      grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
       ctx.beginPath();
-      ctx.moveTo(c.src.x, c.src.y);
-      ctx.bezierCurveTo(c.c1x, c.c1y, c.c2x, c.c2y, c.dst.x, c.dst.y);
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, maxR, sweepAngle - 0.70, sweepAngle);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
 
-      if (c.edgeClamped) {
-        ctx.setLineDash([4, 5]);
-        ctx.strokeStyle = c.color;
-        ctx.globalAlpha = dimmed ? 0.05 : 0.24;
-        ctx.lineWidth = 1.25;
-        ctx.stroke();
-        continue;
-      }
-
-      // Soft outer neon bloom pass (no Gaussian shadowBlur; never bloom historical lines)
-      if ((isLive || (c.highlighted && !isHistory)) && !dimmed) {
-        ctx.setLineDash([]);
-        ctx.strokeStyle = c.color;
-        ctx.globalAlpha = c.highlighted ? 0.24 : 0.18;
-        ctx.lineWidth = lw * 3.4;
-        ctx.stroke();
-      }
-
-      if (isHistory) ctx.setLineDash([4, 7]);
-      else if (c.kind === 'standby' && !c.highlighted) ctx.setLineDash([3, 4]);
-      else ctx.setLineDash([]);
-      ctx.strokeStyle = c.color;
-      ctx.globalAlpha = alpha;
-      ctx.lineWidth = lw;
+      // Expanding center pulse ping
+      const pingFrac = (wavePhase * 0.085) % 1;
+      const pingR = 8 + pingFrac * Math.max(12, maxR - 10);
+      ctx.beginPath();
+      ctx.arc(cx, cy, pingR, 0, Math.PI * 2);
+      ctx.strokeStyle = hasNeedsYou ? 'rgba(255, 184, 0, ' + (0.42 * (1 - pingFrac)).toFixed(3) + ')' : 'rgba(0, 255, 136, ' + (0.38 * (1 - pingFrac)).toFixed(3) + ')';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
+
+      // Central core halo (dual circle, zero shadowBlur)
+      ctx.beginPath();
+      ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 255, 136, 0.20)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#00ff88';
+      ctx.fill();
+
+      // Subtle Matrix status readout below radar (clears .mesh-pill and oscilloscope)
+      const radarVisBot = visBot || (laneBox ? laneBox.bottom : h);
+      if (laneBox && laneBox.width >= 150 && cy + maxR + 30 < radarVisBot - 58) {
+        ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = hasNeedsYou ? 'rgba(255, 184, 0, 0.78)' : activeWorkersCount > 0 ? 'rgba(0, 255, 136, 0.72)' : 'rgba(140, 178, 212, 0.62)';
+        const statusTxt = hasNeedsYou
+          ? ('ALERT // ' + (snap?.summary?.needsYouCount || 0) + ' NEED ME')
+          : activeWorkersCount > 0
+            ? ('MATRIX SYNC // ' + activeWorkersCount + ' ACTIVE')
+            : 'NEURAL CORRIDOR // STANDBY';
+        ctx.fillText(statusTxt, cx, cy + maxR + 20);
+      }
+
+      // 1.5 Gundam x EVA MAGI Triad & AT-Field / Gimbal Overlay (zero shadowBlur)
+      drawMechaRadarOverlay(ctx, cx, cy, maxR, wavePhase, ringAngle, sweepAngle, magi);
+      if (laneBox) {
+        const triadTopY = laneBox.top + 30;
+        const triadAvailH = (cy - maxR - 18) - triadTopY;
+        drawMagiTriadHud(ctx, cx, triadTopY, triadAvailH, laneBox.width, magi, wavePhase);
+      }
+
+      // 2. Dual-Pass Neon Conduits (10x faster than shadowBlur)
+      const hasFocus = Boolean(activeFocus());
+      for (let i = 0; i < cachedConduits.length; i++) {
+        const c = cachedConduits[i];
+        const isLive = c.kind === 'worker-live' || c.kind === 'bot-live' || c.kind === 'needs-you';
+        const isHistory = c.kind === 'history';
+        const dimmed = hasFocus && !c.highlighted;
+        let alpha =
+          c.kind === 'standby' ? 0.14 :
+          isHistory ? 0.24 :
+          c.kind === 'worker-recent' ? 0.42 : 0.88;
+        if (c.highlighted) alpha = isHistory ? 0.58 : 0.96;
+        else if (dimmed) alpha = 0.05;
+
+        const lw = isHistory
+          ? (c.highlighted ? 1.5 : 1.05)
+          : (c.highlighted ? 2.3 : isLive ? 2.0 : c.kind === 'worker-recent' ? 1.35 : 0.9);
+        ctx.beginPath();
+        ctx.moveTo(c.src.x, c.src.y);
+        ctx.bezierCurveTo(c.c1x, c.c1y, c.c2x, c.c2y, c.dst.x, c.dst.y);
+
+        if (c.edgeClamped) {
+          ctx.setLineDash([4, 5]);
+          ctx.strokeStyle = c.color;
+          ctx.globalAlpha = dimmed ? 0.05 : 0.24;
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+          continue;
+        }
+
+        // Soft outer neon bloom pass (no Gaussian shadowBlur; never bloom historical lines)
+        if ((isLive || (c.highlighted && !isHistory)) && !dimmed) {
+          ctx.setLineDash([]);
+          ctx.strokeStyle = c.color;
+          ctx.globalAlpha = c.highlighted ? 0.24 : 0.18;
+          ctx.lineWidth = lw * 3.4;
+          ctx.stroke();
+        }
+
+        if (isHistory) ctx.setLineDash([4, 7]);
+        else if (c.kind === 'standby' && !c.highlighted) ctx.setLineDash([3, 4]);
+        else ctx.setLineDash([]);
+        ctx.strokeStyle = c.color;
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      drawTargetLockReticles(ctx, cachedConduits, wavePhase, clipTop, clipRect ? clipRect.bottom : h);
     }
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-    drawTargetLockReticles(ctx, cachedConduits, wavePhase, clipTop, clipRect ? clipRect.bottom : h);
 
     // 3. Spawn & Animate Neon Comet Packets (zero shadowBlur)
     if (cachedLiveConduits.length && Math.random() < 0.22) {
@@ -11710,8 +12382,13 @@
         c.beginPath(); c.arc(rcx, rcy, 4.5, 0, Math.PI * 2);
         c.fillStyle = '#00ff88'; c.fill();
 
-        // Shared Gundam x EVA MAGI Triad & AT-Field / Gimbal Overlay (zero shadowBlur)
-        drawMechaRadarOverlay(c, rcx, rcy, rMax, tSec * 2.4, -tSec * 0.45, swA, cinMagi);
+        // Shared Gundam x EVA MAGI Triad & AT-Field / Gimbal / Commander Octahedron Overlay (zero shadowBlur)
+        if (isWarRoomActive()) {
+          drawCommanderBlueprintGrid(c, { left: corridorBox.x, top: corridorBox.y, width: corridorBox.w, bottom: corridorBox.y + corridorBox.h }, corridorBox.y + 34, corridorBox.y + corridorBox.h - 34, cinNyCount > 0);
+          drawCommanderOctahedronCore(c, rcx, rcy, rMax, { left: corridorBox.x, top: corridorBox.y, width: corridorBox.w, bottom: corridorBox.y + corridorBox.h }, corridorBox.y + 34, corridorBox.y + corridorBox.h - 34, tSec * 2.4, -tSec * 0.45, cinMagi, false, 1, data.summary.activeWorkers || 0, cinNyCount);
+        } else {
+          drawMechaRadarOverlay(c, rcx, rcy, rMax, tSec * 2.4, -tSec * 0.45, swA, cinMagi);
+        }
         const cinTriadTop = corridorBox.y + 40;
         drawMagiTriadHud(c, rcx, cinTriadTop, (rcy - rMax - 24) - cinTriadTop, corridorBox.w, cinMagi, tSec * 2.4);
 
@@ -12166,15 +12843,26 @@
 
   scanBtn.addEventListener('click', async () => {
     scanBtn.textContent = '...';
+    const warRoomOn = isWarRoomActive();
+    if (warRoomOn) {
+      wrRefreshInFlight = true;
+      wrSyncStart = Date.now();
+      updateWrMeshStatusPill(snap);
+      if (typeof startLoop === 'function') startLoop();
+      if (reducedMotionQuery && reducedMotionQuery.matches && typeof drawFrame === 'function') drawFrame();
+    }
     try {
       const next = await apiRequest('hq.refresh');
       if (wallMode) setWallDisconnected(false);
       applyIncomingSnapshot(next);
+      if (isWarRoomActive()) triggerWrSync(800);
       showToast(isInteractionLocked() ? '✓ RADAR SWEEP QUEUED' : '✓ RADAR SWEEP COMPLETE');
     } catch {
       if (wallMode) setWallDisconnected(true);
       showToast(wallErrToast('! Radar sweep failed'));
     } finally {
+      wrRefreshInFlight = false;
+      if (isWarRoomActive()) updateWrMeshStatusPill(snap);
       scanBtn.textContent = 'SCAN';
     }
   });
