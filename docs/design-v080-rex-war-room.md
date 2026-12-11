@@ -46,10 +46,10 @@ Snapshot received + localStorage['hqRadarViewMode']
 
 ## 3. Safe Trimmed Capture Pipeline (`src/worker.ts` & `scripts/hub-relay.mjs`)
 
-1. **Pure Sanitization Helpers** (`redactRexSecrets` + `sanitizeRexTailLines(rawText, maxLines = 3)` in `src/worker.ts`, mirrored in `scripts/hub-relay.mjs`):
-   - Strip ANSI/OSC/CSI/control escape sequences (`\x1b\[[0-9;?]*[ -/]*[@-~]`, OSC `\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`, single-char ESC, `\r`, and residual C0 control bytes except `\t`).
+1. **Pure Sanitization Helpers** (`stripAnsiEscapes` + `redactRexSecrets` + `sanitizeRexTailLines(rawText, maxLines = 3)` in `src/worker.ts`, mirrored in `scripts/hub-relay.mjs`):
+   - Strip all 7-bit (`\x1b...`) and 8-bit (`\x9b...` / `\x9d...`) ANSI/OSC/CSI/DCS/control escape sequences FIRST via `stripAnsiEscapes` before redacting secrets (applied consistently across `sanitizeRexTailLines`, `captureBlock`, and `/v1/inspect-session`).
    - Split lines, trim trailing whitespace/blank lines, filter to non-empty lines, and slice the last `maxLines` (`3` by default).
-   - Scrub common secret token patterns (`Bearer <tok>`, `sk-...`, `ghp_...`, `gho_...`, `github_pat_...`, `xox[baprs]-...`, `AKIA...`, `AIza...`, `api_key=...`, `token=...`, `password=...`, `secret=...`) to `[REDACTED]`.
+   - Scrub secret token patterns via `redactRexSecrets`: embedded URL/SSH/DB credentials (`https://user:pass@host`, `ssh://user:pass@host`, `postgres://user:pass@host`), `Bearer`/`Basic`, `sk-`/`pk-`, `gh..._`/`github_pat_`, `xox...`, `AKIA...`, `AIza...`, and underscore-prefixed env vars / bare secrets (`OPENAI_API_KEY=...`, `GITHUB_TOKEN=...`, `DB_PASSWORD=...`, `AWS_SECRET_ACCESS_KEY=...`, `secret=...`) to `[REDACTED]`.
    - Cap each line cleanly at `160` characters (`line.slice(0, 159) + '…'` when `> 160` or `<= 160` slice) so War Room cards never overflow horizontally.
 2. **Severity-Prioritized Capture in `probeHost` & `collectLocalRexTelemetry`**:
    - Sort `collectedBlocks` after metadata probing (`program_status`, `program_resume_records`, `pwd`) by OSC 7501 severity: `blocked` (5) > `error` (4) > `working` (3) > `done` (2) > `idle` (1).
@@ -77,7 +77,7 @@ Inside `#deckStage` when `body.war-room-active` is set:
 2. **Band 2 — Unoccluded 3-Column Mesh Cockpit (`#wrCockpitGrid`)**:
    - **Left (`#wrHostBay` -> `#wrHostScale`)**: All paired/discovered Mesh hosts (`rex.hosts` joined with `snap.hosts`) rendering online dot, host label, RTT `ms`, `XS / YB` counts, Restore `%` bar, OSC mini badges, click-to-filter/highlight host, and `.wr-port-out` on the right edge.
    - **Center (`#wrMeshCorridor`)**: Clean unobstructed central holographic corridor where `#meshCanvas` draws Matrix Digital Rain + central AT-Field Hex Radar + MAGI 3-core Triad + **live animated energy conduits with comet pulse packets** connecting `.wr-host-node .wr-port-out` to `.wr-block-card .wr-port-in` (colored by OSC 7501 severity). Zero DOM cards inside `#wrMeshCorridor` (`0px` conduit occlusion).
-   - **Right (`#wrBlockBay` -> `#wrBlockScale`)**: Strict **1-column** stacked tactical cards for all active/recent Rex Blocks (sorted by severity `blocked > error > working > done > idle`), plus standby cards for idle Rex Sessions on hosts with `0` blocks. Each `.wr-block-card` contains:
+   - **Right (`#wrBlockBay` -> `#wrBlockScale`)**: Strict **1-column** stacked tactical cards for all active/recent Rex Blocks (sorted by severity `blocked > error > working > done > idle`), plus standby cards for idle Rex Sessions on hosts with `0` blocks (omitting `REX.APP` and synthetic `sessionId` values when `sessions[]` is empty). Each `.wr-block-card` contains:
      - Left `.wr-port-in` aligned cleanly to `#meshCanvas`.
      - Header: OSC 7501 state lamp (`WAIT ON YOU` / `ERROR` / `WORKING` / `DONE` / `IDLE`), host badge, `sessionLabel / block.label`, Restore trust badge (`TRUSTED` / `UNVERIFIED`), `(i) INSPECT` (`hq.inspectSession`), and `REX.APP` (`hq.openRexSession`). Clicking the card opens Session Inspector; clicking `REX.APP` focuses `Rex.app`.
      - Subline: `cwd` + `oscApp` / `processName` + OSC message / progress bar.
