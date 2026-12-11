@@ -4743,6 +4743,86 @@ export async function collectHqSnapshot(
     }
   })
 
+  if (rexAvailable) {
+    const botInfoByNameLower = new Map<string, BotNodeInfo>()
+    for (const b of bots) botInfoByNameLower.set(b.name.toLowerCase(), b)
+    const workersByHost = new Map<string, WorkerNodeInfo[]>()
+    const workerByHostBlock = new Map<string, WorkerNodeInfo>()
+    for (const w of workers) {
+      const list = workersByHost.get(w.host) || []
+      list.push(w)
+      workersByHost.set(w.host, list)
+      if (w.rexBlockId && !workerByHostBlock.has(`${w.host}::${w.rexBlockId}`)) {
+        workerByHostBlock.set(`${w.host}::${w.rexBlockId}`, w)
+      }
+    }
+    const needsYouByHostBlock = new Map<string, NeedsYouItem>()
+    const needsYouByWorkerPerm = new Map<string, NeedsYouItem>()
+    for (const ny of needsYou) {
+      if (ny.rexBlockId && !needsYouByHostBlock.has(`${ny.host}::${ny.rexBlockId}`)) {
+        needsYouByHostBlock.set(`${ny.host}::${ny.rexBlockId}`, ny)
+      }
+      if (ny.kind === 'permission' && ny.id.startsWith('perm:') && !needsYouByWorkerPerm.has(ny.id)) {
+        needsYouByWorkerPerm.set(ny.id, ny)
+      }
+    }
+    for (const h of hosts) {
+      const hr = h.rex
+      if (!hr?.available || !Array.isArray(hr.blocks)) continue
+      const hostWorkers = workersByHost.get(h.id) || []
+      for (const blk of hr.blocks) {
+        const matchedW =
+          workerByHostBlock.get(`${h.id}::${blk.blockId}`) ||
+          hostWorkers.find((w) => matchWorkerToRexBlock(w, [blk]) !== null) ||
+          null
+        const nyDirect =
+          needsYouByHostBlock.get(`${h.id}::${blk.blockId}`) ||
+          (matchedW ? needsYouByWorkerPerm.get(`perm:${matchedW.host}:${matchedW.id}`) : undefined) ||
+          null
+        const botLookupName =
+          matchedW?.bot ||
+          (nyDirect && botMetaByNameLower.has(nyDirect.bot.toLowerCase()) ? nyDirect.bot : null)
+        const botInfo = botLookupName ? botInfoByNameLower.get(botLookupName.toLowerCase()) || null : null
+        const botMeta = botLookupName ? botMetaByNameLower.get(botLookupName.toLowerCase()) || null : null
+        const botNeedsList = botLookupName
+          ? (needsYouByBot.get(botLookupName.toLowerCase()) || []).filter(
+              (n) => (!n.rexBlockId || n.rexBlockId === blk.blockId) && (!nyDirect || n.id !== nyDirect.id)
+            )
+          : []
+        const nyFromBot =
+          (matchedW?.workspaceId
+            ? botNeedsList.find((n) => n.workspaceId === matchedW.workspaceId || n.chatWorkspaceId === matchedW.workspaceId)
+            : undefined) ||
+          botNeedsList.find((n) => n.host === h.id && n.number !== null) ||
+          botNeedsList.find((n) => n.number !== null) ||
+          botNeedsList[0] ||
+          null
+        const nyResolved = nyDirect || nyFromBot
+        const resolvedItemNumber =
+          typeof nyDirect?.number === 'number'
+            ? nyDirect.number
+            : typeof nyFromBot?.number === 'number'
+              ? nyFromBot.number
+              : null
+
+        blk.matchedWorkerId = matchedW?.id ?? null
+        blk.matchedWorkerTitle = matchedW?.title ?? null
+        blk.matchedBranch = matchedW?.branch ?? null
+        blk.matchedBotName = botInfo?.name ?? botMeta?.name ?? matchedW?.bot ?? null
+        blk.matchedBotId = botInfo?.id ?? botMeta?.botId ?? (botLookupName ? nyResolved?.botId ?? null : null)
+        blk.matchedBotSquad = botInfo?.squad ?? (matchedW?.bot ? matchedW.squad : null) ?? null
+        blk.matchedWorkspaceId =
+          matchedW?.workspaceId ??
+          (nyDirect ? nyDirect.workspaceId || nyDirect.chatWorkspaceId || null : null) ??
+          botInfo?.workspaceId ??
+          botMeta?.workspaceId ??
+          null
+        blk.matchedNeedsYouId = nyResolved?.id ?? null
+        blk.matchedItemNumber = resolvedItemNumber
+      }
+    }
+  }
+
   if (collectOptions?.allWorkersOut) {
     collectOptions.allWorkersOut.length = 0
     collectOptions.allWorkersOut.push(...workers)

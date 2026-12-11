@@ -12664,3 +12664,745 @@ test('v0.8.0 Chrome 146 CDP dual-state E2E: State 1 (auto REX WAR ROOM, 5 hosts,
     await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+test('v0.9.0 unit & backend: collectHqSnapshot correlates worker, bot, branch & needsYou attribution onto HostRexTelemetry.blocks without fabricating standalone shells', async () => {
+  const now = Date.now()
+  const mockCli: CliRunner = async (args) => {
+    const key = args.slice(0, 3).join(' ')
+    if (key === 'bot list --json') {
+      return {
+        bots: [
+          { id: 'bot-orion-uuid', name: 'Orion Copilot', agent: 'antigravity', chats: { count: 2 } },
+          { id: 'bot-alpha-uuid', name: 'Alpha Delivery', agent: 'codex', chats: { count: 5 } }
+        ]
+      }
+    }
+    if (key === 'environment list --json') {
+      return { environments: [] }
+    }
+    if (key === 'worktree ps --since') {
+      return {
+        worktrees: [
+          {
+            worktreeId: 'ws-orion-home',
+            bot: 'Orion Copilot',
+            botHome: true,
+            path: '/Users/dev/.orca/bots/orion-copilot',
+            status: 'idle',
+            lastActivityAt: now - 5_000
+          },
+          {
+            worktreeId: 'ws-alpha-home',
+            bot: 'Alpha Delivery',
+            botHome: true,
+            path: '/Users/dev/.orca/bots/alpha-delivery',
+            status: 'working',
+            lastActivityAt: now - 1_000
+          },
+          {
+            worktreeId: 'ws-wk-orion',
+            repo: 'cyber-hq-radar',
+            displayName: 'Commander Core Patch',
+            branch: 'refs/heads/feat/v090-core',
+            bot: 'Orion Copilot',
+            path: '/Users/dev/ws/commander-core',
+            status: 'working',
+            lastActivityAt: now - 1_000
+          },
+          {
+            worktreeId: 'ws-wk-alpha',
+            repo: 'cyber-hq-radar',
+            displayName: 'Alpha Build Verification',
+            branch: 'refs/heads/feat/alpha-verify',
+            bot: 'Alpha Delivery',
+            path: '/Users/dev/ws/alpha-verify',
+            status: 'working',
+            lastActivityAt: now - 800
+          }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'worker-list') {
+      return {
+        workers: [
+          {
+            dispatchId: 'ctx_orion_1',
+            workspace: 'ws-wk-orion',
+            state: 'working',
+            liveness: 'alive',
+            agent: 'codex',
+            terminal: 'term-orion-1'
+          },
+          {
+            dispatchId: 'ctx_alpha_2',
+            workspace: 'ws-wk-alpha',
+            state: 'working',
+            liveness: 'alive',
+            agent: 'codex',
+            terminal: 'term-alpha-2'
+          }
+        ]
+      }
+    }
+    if (args[0] === 'bot' && args[1] === 'item' && args[2] === 'list') {
+      return {
+        items: [
+          {
+            uid: 'ny-orion-42',
+            number: 42,
+            owner: { botId: 'bot-orion-uuid', name: 'Orion Copilot' },
+            title: 'Approve Commander Core rollout',
+            status: 'needs_you',
+            snoozedUntil: null,
+            chat: { id: 'chat-orion', kind: 'chat', title: 'orion-cmd' },
+            updatedAt: now - 1_500
+          }
+        ]
+      }
+    }
+    return { workers: [], worktrees: [], items: [] }
+  }
+
+  const mockMetrics: MetricsRunner = async () => ({
+    cpuPct: 22, ramPct: 45, ramUsedGb: 14, ramTotalGb: 32, diskPct: 30, diskFreeGb: 220, load1: 0.9, cores: 8, osName: 'Linux', gpu: null
+  })
+  const orcaApi = {
+    host: {
+      call: async (method: string) => {
+        if (method === 'settings.get') return { settings: { rexIntegration: 'on' } }
+        if (method === 'workspace.list') {
+          return {
+            workspaces: [
+              { id: 'ws-wk-orion', kind: 'worktree', name: 'feat/v090-core', branch: 'feat/v090-core', path: '/Users/dev/ws/commander-core', hostId: 'local', status: { state: 'active', terminalCount: 1, lastActivityAt: now - 1_000 } },
+              { id: 'ws-wk-alpha', kind: 'worktree', name: 'feat/alpha-verify', branch: 'feat/alpha-verify', path: '/Users/dev/ws/alpha-verify', hostId: 'local', status: { state: 'active', terminalCount: 1, lastActivityAt: now - 800 } }
+            ]
+          }
+        }
+        return null
+      }
+    },
+    panels: { handle() {}, post() {} },
+    commands: { register() {} },
+    events: { on() {} },
+    log() {}
+  } as unknown as Parameters<typeof main.collectHqSnapshot>[0]
+
+  const snap = await main.collectHqSnapshot(
+    orcaApi,
+    mockCli,
+    mockMetrics,
+    [],
+    async () => null,
+    undefined,
+    noopHubRelay,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      rexProbeRunner: {
+        async discoverHosts() { return [] },
+        async probeHost({ hostId }: { hostId: string }) {
+          if (hostId !== 'local') return null
+          return {
+            available: true,
+            version: '1.0.2',
+            sessionCount: 2,
+            blockCount: 4,
+            latencyMs: 7,
+            restoreTrustedCount: 4,
+            restoreTotalCount: 4,
+            restorePct: 100,
+            oscCounts: { working: 2, blocked: 2, done: 0, error: 0 },
+            hasGuiClient: true,
+            sessions: [{ sessionId: 'sess-1', label: 'cmd' }, { sessionId: 'sess-2', label: 'shell' }],
+            blocks: [
+              {
+                blockId: 'blk-orion-cwd',
+                sessionId: 'sess-1',
+                sessionLabel: 'cmd',
+                label: 'orion-pane',
+                cwd: '/Users/dev/ws/commander-core',
+                oscState: 'blocked',
+                oscKind: 'permission',
+                oscApp: 'codex',
+                oscTitle: 'Orion Gate',
+                oscMsg: 'Confirm patch?',
+                restoreTrusted: true,
+                tailLines: ['waiting for approval']
+              },
+              {
+                blockId: 'blk-alpha-disp',
+                sessionId: 'sess-1',
+                sessionLabel: 'cmd',
+                label: 'ctx_alpha_2',
+                cwd: '/Users/dev/other/dir',
+                oscState: 'working',
+                oscApp: 'codex',
+                oscTitle: 'Alpha Verify',
+                restoreTrusted: true,
+                tailLines: ['running test suite']
+              },
+              {
+                blockId: 'blk-shell-blocked',
+                sessionId: 'sess-2',
+                sessionLabel: 'shell',
+                label: 'zsh-prompt',
+                cwd: '/Users/dev/scratch',
+                oscState: 'blocked',
+                oscKind: 'question',
+                oscApp: 'vim',
+                oscTitle: 'Unsaved buffer',
+                oscMsg: 'Save changes?',
+                restoreTrusted: true,
+                tailLines: ['E37: No write since last change']
+              },
+              {
+                blockId: 'blk-shell-idle',
+                sessionId: 'sess-2',
+                sessionLabel: 'shell',
+                label: 'bash-idle',
+                cwd: '/tmp',
+                oscState: 'working',
+                oscApp: 'make',
+                restoreTrusted: true,
+                tailLines: ['compiling objects...']
+              }
+            ],
+            records: []
+          }
+        }
+      },
+      rsiEvalRunner: async () => null
+    }
+  )
+
+  const localBlocks = snap.hosts.find((h) => h.id === 'local')?.rex?.blocks || []
+  const orionBlk = localBlocks.find((b) => b.blockId === 'blk-orion-cwd')
+  const alphaBlk = localBlocks.find((b) => b.blockId === 'blk-alpha-disp')
+  const shellBlockedBlk = localBlocks.find((b) => b.blockId === 'blk-shell-blocked')
+  const shellIdleBlk = localBlocks.find((b) => b.blockId === 'blk-shell-idle')
+
+  assert.equal(orionBlk?.matchedWorkerId, 'ws-wk-orion')
+  assert.match(orionBlk?.matchedWorkerTitle || '', /Commander Core Patch/)
+  assert.equal(orionBlk?.matchedBranch, 'feat/v090-core')
+  assert.equal(orionBlk?.matchedBotName, 'Orion Copilot')
+  assert.equal(orionBlk?.matchedBotId, 'bot-orion-uuid')
+  assert.equal(orionBlk?.matchedBotSquad, 'command')
+  assert.equal(orionBlk?.matchedWorkspaceId, 'ws-wk-orion')
+  assert.equal(orionBlk?.matchedNeedsYouId, 'rex-osc:local:blk-orion-cwd')
+  assert.equal(orionBlk?.matchedItemNumber, 42)
+
+  assert.equal(alphaBlk?.matchedWorkerId, 'ws-wk-alpha')
+  assert.equal(alphaBlk?.matchedBranch, 'feat/alpha-verify')
+  assert.equal(alphaBlk?.matchedBotName, 'Alpha Delivery')
+  assert.equal(alphaBlk?.matchedBotId, 'bot-alpha-uuid')
+  assert.equal(alphaBlk?.matchedNeedsYouId, null)
+  assert.equal(alphaBlk?.matchedItemNumber, null)
+
+  assert.equal(shellBlockedBlk?.matchedNeedsYouId, 'rex-osc:local:blk-shell-blocked', 'Standalone blocked block keeps real rex-osc needsYou ID')
+  assert.equal(shellBlockedBlk?.matchedItemNumber, null, 'Standalone blocked block must not fabricate an item number')
+  assert.equal(shellBlockedBlk?.matchedBotName, null, 'Standalone shell block must never fabricate a Bot name from oscApp')
+  assert.equal(shellBlockedBlk?.matchedWorkerId, null)
+  assert.equal(shellBlockedBlk?.matchedBranch, null)
+
+  assert.equal(shellIdleBlk?.matchedWorkerId, null)
+  assert.equal(shellIdleBlk?.matchedBotName, null)
+  assert.equal(shellIdleBlk?.matchedBranch, null)
+  assert.equal(shellIdleBlk?.matchedNeedsYouId, null)
+  assert.equal(shellIdleBlk?.matchedItemNumber, null)
+})
+
+test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrating->locked sync + canvas diff, Priority Decision Lock, [ORCA ↗] dispatch, attribution pills, REC 1080P & silent fallback', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.9.0 Commander War Room CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const activeSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'DEV-HOST',
+    summary: { totalBots: 2, workingBots: 1, onlineHosts: 3, activeWorkers: 2, recentWorkers: 2, needsYouCount: 1 },
+    hosts: [
+      {
+        id: 'local', label: 'DEV-HOST', role: 'CONTROL PLANE', endpoint: 'local', online: true, isControlPlane: true,
+        activeWorkers: 1, totalWorkspaces: 2, specs: '10C · 32GB · Linux',
+        metrics: { cpuPct: 28, ramPct: 48, ramUsedGb: 15, ramTotalGb: 32, diskPct: 35, diskFreeGb: 200, load1: 1.1, cores: 10, osName: 'Linux', gpu: null },
+        rex: {
+          available: true, version: '1.0.2', sessionCount: 2, blockCount: 2, latencyMs: 6,
+          restoreTrustedCount: 2, restoreTotalCount: 2, restorePct: 100,
+          oscCounts: { working: 1, blocked: 1, done: 0, error: 0 }, hasGuiClient: true,
+          sessions: [{ sessionId: 'sess-loc-1', label: 'cmd' }, { sessionId: 'sess-loc-2', label: 'shell' }],
+          blocks: [
+            {
+              blockId: 'blk-orion', sessionId: 'sess-loc-1', sessionLabel: 'cmd', label: 'orion-core',
+              cwd: '/Users/dev/ws/orion-core', oscState: 'blocked', oscKind: 'permission', oscApp: 'codex',
+              oscTitle: 'Commander Gate', oscMsg: 'Approve rollout?', restoreTrusted: true, restoreRule: 'codex-resume',
+              tailLines: ['[orion] waiting for commander approval'], rawBytes: 900, tailBytes: 42,
+              matchedWorkerId: 'wk-orion', matchedWorkerTitle: 'Commander Core', matchedBranch: 'feat/v090-core',
+              matchedBotName: 'Orion Copilot', matchedBotId: 'bot-orion-uuid', matchedBotSquad: 'command',
+              matchedWorkspaceId: 'ws-orion', matchedNeedsYouId: 'rex-osc:local:blk-orion', matchedItemNumber: 42
+            },
+            {
+              blockId: 'blk-shell-standalone', sessionId: 'sess-loc-2', sessionLabel: 'shell', label: 'zsh-tail',
+              cwd: '/tmp/scratch', oscState: 'working', oscApp: 'make',
+              oscTitle: 'Building artifact', restoreTrusted: true, restoreRule: 'shell-cwd',
+              tailLines: ['[make] linking target ok'], rawBytes: 400, tailBytes: 26,
+              matchedWorkerId: null, matchedWorkerTitle: null, matchedBranch: null,
+              matchedBotName: null, matchedBotId: null, matchedBotSquad: null,
+              matchedWorkspaceId: null, matchedNeedsYouId: null, matchedItemNumber: null
+            }
+          ]
+        }
+      },
+      {
+        id: 'gpu-box', label: 'GPU-BOX', role: 'GPU COMPUTE NODE', endpoint: 'ws://100.64.0.10:6768', online: true, isControlPlane: false,
+        activeWorkers: 1, totalWorkspaces: 1, specs: '32C · 128GB · Linux',
+        metrics: { cpuPct: 44, ramPct: 52, ramUsedGb: 66, ramTotalGb: 128, diskPct: 40, diskFreeGb: 500, load1: 2.2, cores: 32, osName: 'Linux', gpu: null },
+        rex: {
+          available: true, version: '1.0.2', sessionCount: 1, blockCount: 1, latencyMs: 18,
+          restoreTrustedCount: 1, restoreTotalCount: 1, restorePct: 100,
+          oscCounts: { working: 1, blocked: 0, done: 0, error: 0 }, hasGuiClient: true,
+          sessions: [{ sessionId: 'sess-gpu-1', label: 'eval' }],
+          blocks: [
+            {
+              blockId: 'blk-gpu-eval', sessionId: 'sess-gpu-1', sessionLabel: 'eval', label: 'alpha-eval',
+              cwd: '/Users/dev/ws/alpha-eval', oscState: 'working', oscApp: 'codex',
+              oscTitle: 'Running CUDA suite', oscProgress: 68, restoreTrusted: true, restoreRule: 'codex-resume',
+              tailLines: ['[gpu] step 68% complete'], rawBytes: 1200, tailBytes: 30,
+              matchedWorkerId: 'wk-alpha', matchedWorkerTitle: 'CUDA Suite', matchedBranch: 'feat/cuda-eval',
+              matchedBotName: 'Alpha Delivery', matchedBotId: 'bot-alpha-uuid', matchedBotSquad: 'alpha',
+              matchedWorkspaceId: 'ws-alpha', matchedNeedsYouId: null, matchedItemNumber: null
+            }
+          ]
+        }
+      },
+      {
+        id: 'qa-box', label: 'QA-BOX', role: 'PAIRED COMPUTE NODE', endpoint: 'ws://100.64.0.13:6768', online: true, isControlPlane: false,
+        activeWorkers: 0, totalWorkspaces: 1, specs: '16C · 64GB · Linux',
+        metrics: { cpuPct: 12, ramPct: 26, ramUsedGb: 16, ramTotalGb: 64, diskPct: 24, diskFreeGb: 300, load1: 0.3, cores: 16, osName: 'Linux', gpu: null },
+        rex: {
+          available: true, version: '1.0.2', sessionCount: 1, blockCount: 1, latencyMs: 25,
+          restoreTrustedCount: 0, restoreTotalCount: 1, restorePct: 0,
+          oscCounts: { working: 0, blocked: 0, done: 0, error: 1 }, hasGuiClient: true,
+          sessions: [{ sessionId: 'sess-qa-1', label: 'qa' }],
+          blocks: [
+            {
+              blockId: 'blk-qa-err', sessionId: 'sess-qa-1', sessionLabel: 'qa', label: 'qa-smoke',
+              cwd: '/Users/dev/ws/qa-smoke', oscState: 'error', oscApp: 'vitest',
+              oscTitle: 'Smoke failed', oscMsg: 'Exit code 1', restoreTrusted: false, restoreRule: 'shell-only',
+              tailLines: ['FAIL 1 assertion failed'], rawBytes: 500, tailBytes: 24
+            }
+          ]
+        }
+      }
+    ],
+    bots: [
+      {
+        id: 'bot-orion-uuid', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'antigravity', state: 'working', chatsCount: 2, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 1, activeSessionTitle: 'Commander Core',
+        activeToolName: 'Bash', lastActivityAt: now - 1000, needsYouCount: 1, needsYouSummary: '#42 Approve rollout?'
+      },
+      {
+        id: 'bot-alpha-uuid', name: 'Alpha Delivery', shortName: 'Alpha', role: 'delivery', squad: 'alpha',
+        botHost: 'local', primaryHost: 'gpu-box', secondaryHost: 'local', targetHosts: ['local', 'gpu-box'],
+        agent: 'codex', state: 'working', chatsCount: 4, workspaceId: 'ws-b2',
+        workspacePath: '/bots/alpha', activeDispatchCount: 1, activeSessionTitle: 'CUDA Suite',
+        activeToolName: 'Bash', lastActivityAt: now - 800, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [
+      {
+        id: 'wk-orion', title: 'Commander Core', host: 'local', bot: 'Orion Copilot', parentBotWorkspaceId: 'ws-b1',
+        squad: 'command', agent: 'codex', state: 'permission', branch: 'feat/v090-core',
+        workspaceId: 'ws-orion', workspacePath: '/Users/dev/ws/orion-core', sessionId: 's-orion',
+        terminalId: 't-orion', dispatchId: 'ctx-orion', sessionTitle: 'Approve rollout?',
+        activeToolName: 'Bash', lastActivityAt: now - 1000, rexBlockId: 'blk-orion', rexSessionId: 'sess-loc-1', rexOscState: 'blocked'
+      },
+      {
+        id: 'wk-alpha', title: 'CUDA Suite', host: 'gpu-box', bot: 'Alpha Delivery', parentBotWorkspaceId: 'ws-b2',
+        squad: 'alpha', agent: 'codex', state: 'working', branch: 'feat/cuda-eval',
+        workspaceId: 'ws-alpha', workspacePath: '/Users/dev/ws/alpha-eval', sessionId: 's-alpha',
+        terminalId: 't-alpha', dispatchId: 'ctx-alpha', sessionTitle: 'Running CUDA suite',
+        activeToolName: 'Bash', lastActivityAt: now - 800, progressPct: 68, progressSource: 'rex_osc7501',
+        rexBlockId: 'blk-gpu-eval', rexSessionId: 'sess-gpu-1', rexOscState: 'working'
+      }
+    ],
+    needsYou: [
+      {
+        id: 'rex-osc:local:blk-orion', kind: 'permission', number: 42, bot: 'Orion Copilot', botId: 'bot-orion-uuid',
+        host: 'local', title: 'Commander Gate', question: 'Approve rollout?', replyCount: 0,
+        chatId: null, chatTitle: 'cmd', workspaceId: 'ws-orion', workspacePath: '/Users/dev/ws/orion-core',
+        terminalId: 't-orion', updatedAt: now - 1000, rexSessionId: 'sess-loc-1', rexBlockId: 'blk-orion', rexOscKind: 'permission'
+      }
+    ],
+    events: [{ ts: now - 500, kind: 'system', message: 'CYBER HQ RADAR v0.9.0 ONLINE' }],
+    opsFeed: [],
+    layout: { version: 1, sfxEnabled: false, squads: [], items: [{ kind: 'bot', botKey: 'Orion Copilot' }, { kind: 'bot', botKey: 'Alpha Delivery' }] },
+    rex: {
+      mode: 'auto', rexAvailable: true, enabledHosts: 3, totalHosts: 3, totalSessions: 4, totalBlocks: 4,
+      avgLatencyMs: 16, maxLatencyMs: 25, restoreTrustedCount: 3, restoreTotalCount: 4, restorePct: 75,
+      oscCounts: { working: 2, blocked: 1, done: 0, error: 1 }, tokenSavingsPct: 88,
+      capturedTrimBytes: 122, estimatedRawBytes: 3000, waitAvoidedTurns: 8, capturesCount: 4, failOnlyCapturesCount: 2,
+      hosts: [
+        { hostId: 'local', label: 'DEV-HOST', available: true, version: '1.0.2', sessionCount: 2, blockCount: 2, latencyMs: 6, restorePct: 100, oscBlocked: 1, oscWorking: 1, oscError: 0 },
+        { hostId: 'gpu-box', label: 'GPU-BOX', available: true, version: '1.0.2', sessionCount: 1, blockCount: 1, latencyMs: 18, restorePct: 100, oscBlocked: 0, oscWorking: 1, oscError: 0 },
+        { hostId: 'qa-box', label: 'QA-BOX', available: true, version: '1.0.2', sessionCount: 1, blockCount: 1, latencyMs: 25, restorePct: 0, oscBlocked: 0, oscWorking: 0, oscError: 1 }
+      ],
+      rsiEval: { available: true, generatedAt: '2026-12-11T04:00:00Z', botCount: 2, controllability: 91.5, efficiency: 86.0, tokenEconomy: 85.0, composite: 88.4, hardGateViolations: 0, depthLe2Pct: 98.0 }
+    }
+  }
+
+  const inactiveSnap = {
+    ...activeSnap,
+    summary: { totalBots: 2, workingBots: 0, onlineHosts: 3, activeWorkers: 0, recentWorkers: 0, needsYouCount: 0 },
+    hosts: activeSnap.hosts.map((h) => ({ ...h, activeWorkers: 0, rex: null })),
+    workers: [],
+    needsYou: [],
+    rex: {
+      mode: 'off', rexAvailable: false, enabledHosts: 0, totalHosts: 3, totalSessions: 0, totalBlocks: 0,
+      avgLatencyMs: null, maxLatencyMs: null, restoreTrustedCount: 0, restoreTotalCount: 0, restorePct: null,
+      oscCounts: { working: 0, blocked: 0, done: 0, error: 0 }, tokenSavingsPct: null,
+      capturedTrimBytes: 0, estimatedRawBytes: 0, waitAvoidedTurns: 0, capturesCount: 0, failOnlyCapturesCount: 0,
+      hosts: [], rsiEval: null
+    }
+  }
+
+  let snapMode: 'active' | 'off' = 'active'
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(snapMode === 'active' ? activeSnap : inactiveSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v090-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.__openNeedsYouCalls = [];
+        window.__openSessionCalls = [];
+        window.__savedVideos = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
+        const origErr = console.error;
+        console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.__hqListeners = {};
+        window.orca = {
+          plugin: {
+            on(ev, fn) { window.__hqListeners[ev] = fn; },
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return await r.json();
+              }
+              if (name === 'hq.refresh') {
+                await new Promise((r) => setTimeout(r, 220));
+                const r = await fetch('/mock-snap');
+                return await r.json();
+              }
+              if (name === 'hq.openNeedsYou') {
+                window.__openNeedsYouCalls.push(payload);
+                return { opened: true, mode: 'focused', detail: 'Focused Orion Copilot' };
+              }
+              if (name === 'hq.openSession') {
+                window.__openSessionCalls.push(payload);
+                return { opened: true, mode: 'focused', detail: 'Opened CUDA Suite in Orca' };
+              }
+              if (name === 'hq.getSaveEndpoint') {
+                return { url: null, token: null };
+              }
+              if (name === 'hq.saveVideo') {
+                const isFinal = !payload?.totalChunks || payload.chunkIndex === payload.totalChunks - 1;
+                if (isFinal) window.__savedVideos.push({ len: payload?.base64?.length || 0, mime: payload?.mimeType || '', totalChunks: payload?.totalChunks || 1 });
+                return isFinal
+                  ? { saved: true, path: '/tmp/test.mp4', bytes: 1024, format: 'mp4' }
+                  : { saved: false, chunkAccepted: true, path: null, bytes: 0, format: 'mp4' };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+
+    // 1. Entry into REX WAR ROOM -> immediate calibrating -> locked progression + real canvas diff
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.wr-block-card').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 4) break
+      await new Promise((r) => setTimeout(r, 25))
+    }
+
+    const entryCalib = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(() => {
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        const c = document.getElementById('meshCanvas');
+        return {
+          isWarRoom: m?.isWarRoom,
+          wrCoreKind: m?.wrCoreKind,
+          wrSyncState: m?.wrSyncState,
+          pillText: document.getElementById('wrMeshStatusPill')?.textContent || '',
+          canvasUrl1: c ? c.toDataURL() : ''
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(entryCalib.isWarRoom, true)
+    assert.equal(entryCalib.wrCoreKind, 'commander-octahedron')
+    assert.equal(entryCalib.wrSyncState, 'calibrating', 'Initial War Room entry must enter Phase-Lock calibrating state')
+    assert.match(entryCalib.pillText, /PHASE SYNC/i)
+
+    // Wait for 1100ms calibration to complete -> locked
+    await new Promise((r) => setTimeout(r, 1250))
+
+    const steadyLocked = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        const c = document.getElementById('meshCanvas');
+        const canvasUrl2 = c ? c.toDataURL() : '';
+
+        // Trigger [R] scan -> calibrating during flight + 800ms settle -> locked
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const scanCalib = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().wrSyncState : null;
+        const scanPill = document.getElementById('wrMeshStatusPill')?.textContent || '';
+        const canvasUrlScan = c ? c.toDataURL() : '';
+        await new Promise((r) => setTimeout(r, 1150));
+        const scanLocked = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().wrSyncState : null;
+
+        // Verify Priority Decision Spotlight, Attribution pills & [ORCA ↗] dispatch
+        const priorityHdr = document.querySelector('#wrBlockBay .wr-section-hdr.priority')?.textContent || '';
+        const matrixHdr = document.querySelector('#wrBlockBay .wr-section-hdr.matrix')?.textContent || '';
+        const orionCard = document.querySelector('.wr-block-card[data-wr-block="blk-orion"]');
+        const alphaCard = document.querySelector('.wr-block-card[data-wr-block="blk-gpu-eval"]');
+        const shellCard = document.querySelector('.wr-block-card[data-wr-block="blk-shell-standalone"]');
+
+        orionCard?.querySelector('[data-wr-action="open-orca"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+        alphaCard?.querySelector('[data-wr-action="open-orca"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+
+        // Verify [W] toggle to COMMAND OS -> wrCoreKind === 'mesh-radar' and back to War Room
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const cmdMetrics = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const reenterSync = window.__hqLayoutMetrics ? window.__hqLayoutMetrics().wrSyncState : null;
+
+        // Wait for lock before checking zero-scrollbar & port alignment
+        await new Promise((r) => setTimeout(r, 1200));
+        const m1920 = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        const stageRect = document.getElementById('meshCanvas').getBoundingClientRect();
+        const z = m1920?.userZoom || 1;
+        let maxPortErr = 0;
+        for (const cd of (m1920?.conduits || [])) {
+          const hEl = document.querySelector('.wr-host-node[data-wr-host="' + CSS.escape(cd.hostId) + '"] .wr-port-out');
+          const bEl = document.querySelector('.wr-block-card[data-wr-block="' + CSS.escape(cd.workerId) + '"] .wr-port-in');
+          if (hEl) {
+            const r = hEl.getBoundingClientRect();
+            maxPortErr = Math.max(maxPortErr, Math.hypot((r.left - stageRect.left + r.width / 2) / z - cd.src.x, (r.top - stageRect.top + r.height / 2) / z - cd.src.y));
+          }
+          if (bEl) {
+            const r = bEl.getBoundingClientRect();
+            maxPortErr = Math.max(maxPortErr, Math.hypot((r.left - stageRect.left + r.width / 2) / z - cd.dst.x, (r.top - stageRect.top + r.height / 2) / z - cd.dst.y));
+          }
+        }
+
+        return {
+          wrSyncState: m?.wrSyncState,
+          canvasUrl2,
+          scanCalib,
+          scanPill,
+          canvasUrlScan,
+          scanLocked,
+          priorityHdr,
+          matrixHdr,
+          orionAttrs: orionCard?.querySelector('.wr-bc-attr-row')?.innerText || '',
+          alphaAttrs: alphaCard?.querySelector('.wr-bc-attr-row')?.innerText || '',
+          shellAttrCount: shellCard?.querySelectorAll('.wr-bc-attr-row').length || 0,
+          shellOrcaBtnCount: shellCard?.querySelectorAll('[data-wr-action="open-orca"]').length || 0,
+          openNeedsYouCalls: window.__openNeedsYouCalls,
+          openSessionCalls: window.__openSessionCalls,
+          cmdCoreKind: cmdMetrics?.wrCoreKind,
+          cmdIsWarRoom: cmdMetrics?.isWarRoom,
+          reenterSync,
+          docSH1920: document.documentElement.scrollHeight,
+          innerH1920: window.innerHeight,
+          brainScroll1920: m1920?.brainScrollable,
+          computeScroll1920: m1920?.computeScrollable,
+          conduitCount1920: m1920?.conduitCount,
+          clamped1920: m1920?.clampedCount,
+          maxPortErr1920: maxPortErr
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(steadyLocked.wrSyncState, 'locked')
+    assert.notEqual(steadyLocked.canvasUrl2, entryCalib.canvasUrl1, 'Canvas must visually update from calibrating to steady-state locked')
+    assert.equal(steadyLocked.scanCalib, 'calibrating', '[R] scan must activate calibrating state')
+    assert.match(steadyLocked.scanPill, /PHASE SYNC/i)
+    assert.notEqual(steadyLocked.canvasUrlScan, steadyLocked.canvasUrl2, 'Canvas must redraw scan sweep wave during [R] calibration')
+    assert.equal(steadyLocked.scanLocked, 'locked', 'wrSyncState must settle back to locked after scan completes')
+
+    assert.match(steadyLocked.priorityHdr, /COMMANDER DECISION LOCK · 2/)
+    assert.match(steadyLocked.matrixHdr, /FLEET EXECUTION MATRIX · 2/)
+    assert.match(steadyLocked.orionAttrs, /Orion Copilot/)
+    assert.match(steadyLocked.orionAttrs, /feat\/v090-core/)
+    assert.match(steadyLocked.orionAttrs, /#42/)
+    assert.match(steadyLocked.alphaAttrs, /Alpha Delivery/)
+    assert.match(steadyLocked.alphaAttrs, /feat\/cuda-eval/)
+    assert.equal(steadyLocked.shellAttrCount, 0, 'Standalone shell block must render zero attribution pills')
+    assert.equal(steadyLocked.shellOrcaBtnCount, 0, 'Standalone shell block must not render [ORCA ↗]')
+
+    assert.equal(steadyLocked.openNeedsYouCalls.length, 1)
+    assert.equal(steadyLocked.openNeedsYouCalls[0].botName, 'Orion Copilot')
+    assert.equal(steadyLocked.openNeedsYouCalls[0].itemNumber, 42)
+    assert.equal(steadyLocked.openSessionCalls.length, 1)
+    assert.equal(steadyLocked.openSessionCalls[0].workspaceId, 'ws-alpha')
+    assert.equal(steadyLocked.openSessionCalls[0].botName, 'Alpha Delivery')
+
+    assert.equal(steadyLocked.cmdCoreKind, 'mesh-radar')
+    assert.equal(steadyLocked.cmdIsWarRoom, false)
+    assert.equal(steadyLocked.reenterSync, 'calibrating')
+
+    assert.ok(steadyLocked.docSH1920 <= steadyLocked.innerH1920 + 1, `1920x1080 overflow: ${steadyLocked.docSH1920} > ${steadyLocked.innerH1920}`)
+    assert.equal(steadyLocked.brainScroll1920, false)
+    assert.equal(steadyLocked.computeScroll1920, false)
+    assert.ok(steadyLocked.conduitCount1920 >= 4)
+    assert.equal(steadyLocked.clamped1920, 0)
+    assert.ok(steadyLocked.maxPortErr1920 <= 1.5, `1920x1080 max port error ${steadyLocked.maxPortErr1920} > 1.5px`)
+
+    // 2. 1280x800 Zero-Scrollbar & Port Alignment Check
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 140))
+    const check1280 = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(() => {
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        return {
+          docSH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+          brainScroll: m?.brainScrollable,
+          computeScroll: m?.computeScrollable,
+          clamped: m?.clampedCount,
+          conduitCount: m?.conduitCount
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.ok(check1280.docSH <= check1280.innerH + 1, `1280x800 overflow: ${check1280.docSH} > ${check1280.innerH}`)
+    assert.equal(check1280.brainScroll, false)
+    assert.equal(check1280.computeScroll, false)
+    assert.equal(check1280.clamped, 0)
+    assert.ok(check1280.conduitCount >= 4)
+
+    // 3. REC 1080P Export Parity in REX WAR ROOM
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 120))
+    const recRes = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        document.getElementById('recBtn')?.click();
+        for (let i = 0; i < 120; i++) {
+          if (window.__savedVideos.length > 0 && !document.getElementById('recBtn')?.classList.contains('recording')) break;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return {
+          savedCount: window.__savedVideos.length,
+          savedLen: window.__savedVideos[0]?.len || 0,
+          stillRecording: document.getElementById('recBtn')?.classList.contains('recording') || false
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(recRes.savedCount, 1, 'REC 1080P in REX WAR ROOM must export video cleanly')
+    assert.ok(recRes.savedLen > 100)
+    assert.equal(recRes.stillRecording, false)
+
+    // 4. Hard Silent Fallback when rexAvailable: false / mode: 'off'
+    snapMode = 'off'
+    const fallbackRes = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const r = await fetch('/mock-snap');
+        const nextSnap = await r.json();
+        window.__hqListeners['hq.snapshot'](nextSnap);
+        await new Promise((r) => setTimeout(r, 120));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        const vmSwitch = document.getElementById('viewModeSwitch');
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        return {
+          warActive: document.body.classList.contains('war-room-active'),
+          vmDisplay: getComputedStyle(vmSwitch).display,
+          vmOffsetW: vmSwitch.offsetWidth,
+          wrCoreKind: m?.wrCoreKind,
+          pageErrors: window.__pageErrors,
+          consoleErrors: window.__consoleErrors
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(fallbackRes.warActive, false)
+    assert.equal(fallbackRes.vmDisplay, 'none')
+    assert.equal(fallbackRes.vmOffsetW, 0)
+    assert.equal(fallbackRes.wrCoreKind, 'mesh-radar')
+    assert.deepEqual(fallbackRes.pageErrors, [])
+    assert.deepEqual(fallbackRes.consoleErrors, [])
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
