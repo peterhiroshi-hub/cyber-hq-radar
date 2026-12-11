@@ -12,10 +12,13 @@ import type {
   BotNodeInfo,
   BotRole,
   BotSquad,
+  DispatchCommanderIntentInput,
+  DispatchCommanderIntentOutput,
   GpuMetrics,
   HostId,
   HostMetrics,
   HostNodeInfo,
+  HostProbePreset,
   HostRexTelemetry,
   HqEventEntry,
   HqLayoutConfig,
@@ -26,6 +29,8 @@ import type {
   HqSquadColor,
   InspectSessionInput,
   InspectSessionOutput,
+  LaunchRexTerminalInput,
+  LaunchRexTerminalOutput,
   NeedsYouInspectDetail,
   NeedsYouInspectOption,
   NeedsYouItem,
@@ -46,6 +51,8 @@ import type {
   SaveEndpointOutput,
   SaveVideoInput,
   SaveVideoOutput,
+  SendRexDecisionInput,
+  SendRexDecisionOutput,
   SnoozeNeedsYouInput,
   SnoozeNeedsYouOutput,
   WorkerNodeInfo,
@@ -84,6 +91,13 @@ export type RexUsageStats = {
   estimatedRawBytes: number
 }
 
+export type CommanderDispatchRunner = (params: {
+  botName: string
+  botHost: HostId
+  subject: string
+  body: string
+}) => Promise<{ dispatched: boolean; messageId?: string | null; detail: string }>
+
 export type RexHostProbeRunner = {
   discoverHosts?: () => Promise<RexDiscoveredHost[]>
   probeHost: (params: {
@@ -107,6 +121,32 @@ export type RexHostProbeRunner = {
     sessionId?: string | null
     blockId?: string | null
   }) => Promise<OpenRexSessionOutput>
+  launchTerminal?: (params: {
+    hostId: HostId
+    isLocal: boolean
+    sshTarget?: string | null
+    rexHostLabel?: string | null
+    cwd?: string | null
+    sessionLabel?: string | null
+    attachGui?: boolean
+  }) => Promise<LaunchRexTerminalOutput>
+  sendBlockInput?: (params: {
+    hostId: HostId
+    isLocal: boolean
+    sshTarget?: string | null
+    rexHostLabel?: string | null
+    blockId: string
+    text: string
+  }) => Promise<{ sent: boolean; detail: string }>
+  runHostProbe?: (params: {
+    hostId: HostId
+    isLocal: boolean
+    sshTarget?: string | null
+    rexHostLabel?: string | null
+    preset: HostProbePreset
+    cmd: readonly string[]
+    label: string
+  }) => Promise<{ launched: boolean; sessionId: string | null; blockId: string | null; detail: string }>
 }
 
 export type RsiEvalRunner = () => Promise<RsiEvalMetrics | null>
@@ -2484,11 +2524,51 @@ export function isRexGuiClient(
   return Boolean(client && client.info?.kind === 'app' && client.connection_state !== 'lost')
 }
 
-export function buildRexSshExecArgs(sshTarget: unknown, args: readonly string[]): { file: 'ssh'; args: string[] } | null {
+export function isSafeWorkingDir(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  if (/[\x00-\x1f\x7f-\x9f]/.test(raw)) return false
+  const trimmed = raw.trim()
+  if (trimmed.length < 1 || trimmed.length > 512) return false
+  if (trimmed.startsWith('-')) return false
+  if (/[;|&$`<>(){}*?!'"]/.test(trimmed)) return false
+  return (
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('~') ||
+    /^[a-zA-Z]:[\\/]/.test(trimmed) ||
+    /^[a-zA-Z0-9._]/.test(trimmed)
+  )
+}
+
+export function sanitizeSingleLineInput(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return ''
+  const limit = Math.max(1, Math.floor(maxLen))
+  const noAnsi = stripAnsiEscapes(raw)
+  const cleaned = noAnsi
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return ''
+  return cleaned.length > limit ? cleaned.slice(0, limit).trim() : cleaned
+}
+
+export function sanitizeRexSessionLabel(raw: unknown, fallback = 'cmd-shell'): string {
+  const cleaned = typeof raw === 'string'
+    ? raw.trim().replace(/[^a-zA-Z0-9:._-]+/g, '-').replace(/^[-]+|[-]+$/g, '').slice(0, 48)
+    : ''
+  if (cleaned && isValidRexId(cleaned)) return cleaned
+  return isValidRexId(fallback) ? fallback : 'cmd-shell'
+}
+
+export function posixSingleQuote(arg: string): string {
+  return `'${arg.replace(/'/g, "'\"'\"'")}'`
+}
+
+export function buildSafeSshRexCommand(sshTarget: unknown, args: readonly string[]): { file: 'ssh'; args: string[] } | null {
   if (!isValidSshTarget(sshTarget)) return null
   const safeArgs = ['--autostart=false', '--timeout', '2s', ...args]
-  if (!safeArgs.every((a) => /^[a-zA-Z0-9:._=/{}-]+$/.test(a))) return null
-  const quoted = safeArgs.map((a) => `'${a}'`).join(' ')
+  if (!safeArgs.every((a) => typeof a === 'string' && !/[\x00-\x1f\x7f-\x9f]/.test(a))) return null
+  const quoted = safeArgs.map((a) => posixSingleQuote(a)).join(' ')
   const cmd = `PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; REX=$(command -v rex 2>/dev/null); [ -n "$REX" ] && "$REX" ${quoted}`
   return {
     file: 'ssh',
@@ -2503,6 +2583,53 @@ export function buildRexSshExecArgs(sshTarget: unknown, args: readonly string[])
       cmd
     ]
   }
+}
+
+export function buildRexSshExecArgs(sshTarget: unknown, args: readonly string[]): { file: 'ssh'; args: string[] } | null {
+  return buildSafeSshRexCommand(sshTarget, args)
+}
+
+export const ALLOWED_HOST_PROBES: Record<HostProbePreset, { label: string; cmd: readonly string[] }> = {
+  'health-probe': { label: 'probe-health', cmd: ['uptime'] },
+  'gpu-vram': { label: 'probe-gpu', cmd: ['nvidia-smi'] },
+  'disk-df': { label: 'probe-disk', cmd: ['df', '-h'] },
+  'git-status': { label: 'probe-git', cmd: ['git', 'status', '-sb'] }
+}
+
+export function isTrustedLoopbackMutation(
+  req: http.IncomingMessage,
+  expectedToken: string,
+  expectedPort: number
+): boolean {
+  const remote = String(req.socket?.remoteAddress || '')
+  if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') {
+    return false
+  }
+  const rawHdr = req.headers['x-hq-token']
+  const hdrTok = Array.isArray(rawHdr) ? rawHdr[0] : rawHdr
+  if (typeof hdrTok !== 'string' || !hdrTok || !expectedToken) {
+    return false
+  }
+  const bufA = Buffer.from(hdrTok, 'utf8')
+  const bufB = Buffer.from(expectedToken, 'utf8')
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return false
+  }
+  const rawSfs = req.headers['sec-fetch-site']
+  const sfs = (Array.isArray(rawSfs) ? rawSfs[0] : rawSfs || '').trim().toLowerCase()
+  if (sfs && sfs !== 'same-origin' && sfs !== 'none') {
+    return false
+  }
+  const rawOrigin = req.headers.origin
+  const origin = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin || '').trim()
+  if (origin) {
+    const allowedA = `http://127.0.0.1:${expectedPort}`
+    const allowedB = `http://localhost:${expectedPort}`
+    if (origin !== allowedA && origin !== allowedB) {
+      return false
+    }
+  }
+  return true
 }
 
 export async function runRexCliText(
@@ -2577,7 +2704,12 @@ export const noopRexProbeRunner: RexHostProbeRunner = {
   async discoverHosts() { return [] },
   async probeHost() { return null },
   async captureBlock() { return null },
-  async openSession() { return { opened: false, mode: 'none', detail: 'Rex integration disabled' } }
+  async openSession() { return { opened: false, mode: 'none', detail: 'Rex integration disabled' } },
+  async launchTerminal({ hostId }) {
+    return { launched: false, mode: 'none', host: hostId, sessionId: null, blockId: null, detail: 'Rex integration disabled' }
+  },
+  async sendBlockInput() { return { sent: false, detail: 'Rex integration disabled' } },
+  async runHostProbe() { return { launched: false, sessionId: null, blockId: null, detail: 'Rex integration disabled' } }
 }
 
 export const defaultRexProbeRunner: RexHostProbeRunner = {
@@ -2841,6 +2973,166 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
       } catch {}
     }
     return { opened: false, mode: 'none', detail: 'No connected Rex GUI client available' }
+  },
+  async launchTerminal({
+    hostId,
+    isLocal,
+    sshTarget,
+    rexHostLabel,
+    cwd,
+    sessionLabel,
+    attachGui = true
+  }): Promise<LaunchRexTerminalOutput> {
+    if (hostId !== 'local' && !isValidRexId(hostId)) {
+      return { launched: false, mode: 'none', host: hostId, sessionId: null, blockId: null, detail: 'Invalid host identifier' }
+    }
+    const safeCwd = cwd ? (isSafeWorkingDir(cwd) ? cwd.trim() : null) : null
+    if (cwd && !safeCwd) {
+      return { launched: false, mode: 'none', host: hostId, sessionId: null, blockId: null, detail: 'Invalid working directory path' }
+    }
+    const safeLabel = sanitizeRexSessionLabel(sessionLabel, `cmd-${hostId === 'local' ? 'local' : hostId}`)
+    const cliOpts = { isLocal, sshTarget, rexHostLabel, timeoutMs: 3500 }
+
+    const newArgs = ['new', safeLabel]
+    if (safeCwd) newArgs.push('-c', safeCwd)
+    newArgs.push('--interactive', '--json')
+
+    const newRes = await runRexCliJson(newArgs, cliOpts)
+    if (!newRes || typeof newRes !== 'object') {
+      if (os.platform() === 'darwin' && attachGui !== false) {
+        try {
+          await fs.access('/Applications/Rex.app')
+          await execFileAsync('open', ['-a', 'Rex'], { timeout: 2500 })
+          return { launched: true, mode: 'app_launch', host: hostId, sessionId: null, blockId: null, detail: 'Launched Rex.app' }
+        } catch {}
+      }
+      return {
+        launched: false,
+        mode: 'none',
+        host: hostId,
+        sessionId: null,
+        blockId: null,
+        detail: `Unable to create Rex session on ${hostId}`
+      }
+    }
+
+    const resObj = newRes as Record<string, unknown>
+    const sessionId = isValidRexId(resObj.session_id) ? resObj.session_id.trim() : null
+    const initWins = Array.isArray(resObj.initial_windows) ? resObj.initial_windows : []
+    const firstWin = initWins[0] && typeof initWins[0] === 'object' ? (initWins[0] as Record<string, unknown>) : null
+    const windowId = firstWin && isValidRexId(firstWin.window_id) ? firstWin.window_id.trim() : null
+    const blockIds = firstWin && Array.isArray(firstWin.block_ids) ? firstWin.block_ids : []
+    const blockId = isValidRexId(blockIds[0]) ? String(blockIds[0]).trim() : null
+
+    if (!sessionId) {
+      return {
+        launched: false,
+        mode: 'none',
+        host: hostId,
+        sessionId: null,
+        blockId: null,
+        detail: 'Rex did not return a valid session_id'
+      }
+    }
+
+    let guiAttached = false
+    if (attachGui !== false) {
+      const clientsRaw = await runRexCliJson(['client', 'ls', '--json'], cliOpts)
+      const clients = Array.isArray((clientsRaw as { clients?: unknown })?.clients)
+        ? ((clientsRaw as { clients: Array<{ client_id?: string; info?: { kind?: string }; connection_state?: string }> }).clients)
+        : []
+      let guiClient = clients.find((c) => isRexGuiClient(c) && isValidRexId(c.client_id))
+
+      if (!guiClient && !isLocal && rexHostLabel && isValidRexId(rexHostLabel)) {
+        const localClientsRaw = await runRexCliJson(['client', 'ls', '--json'], { isLocal: true, timeoutMs: 2500 })
+        const localClients = Array.isArray((localClientsRaw as { clients?: unknown })?.clients)
+          ? ((localClientsRaw as { clients: Array<{ client_id?: string; info?: { kind?: string }; connection_state?: string }> }).clients)
+          : []
+        const localAppClient = localClients.find((c) => isRexGuiClient(c) && isValidRexId(c.client_id))
+        if (localAppClient?.client_id) {
+          await runRexCliText(
+            ['-C', localAppClient.client_id.trim(), 'do', 'client.host.connect', `host=${rexHostLabel.trim()}`],
+            { isLocal: true, timeoutMs: 2500 }
+          ).catch(() => null)
+          const recheckRaw = await runRexCliJson(['client', 'ls', '--json'], cliOpts)
+          const recheckClients = Array.isArray((recheckRaw as { clients?: unknown })?.clients)
+            ? ((recheckRaw as { clients: Array<{ client_id?: string; info?: { kind?: string }; connection_state?: string }> }).clients)
+            : []
+          guiClient = recheckClients.find((c) => isRexGuiClient(c) && isValidRexId(c.client_id))
+        }
+      }
+
+      if (guiClient?.client_id) {
+        const cid = guiClient.client_id.trim()
+        const selArgs = ['-C', cid, 'do', 'session.select', `session_id=${sessionId}`]
+        if (windowId) selArgs.push(`window_id=${windowId}`)
+        const selOut = await runRexCliText(selArgs, cliOpts)
+        if (selOut !== null) {
+          guiAttached = true
+        }
+      }
+
+      if (os.platform() === 'darwin') {
+        await execFileAsync('open', ['-b', 'com.superlogical.rex'], { timeout: 2500 }).catch(async () => {
+          await execFileAsync('open', ['-a', 'Rex'], { timeout: 2500 }).catch(() => null)
+        })
+      }
+    }
+
+    return {
+      launched: true,
+      mode: guiAttached ? 'gui_attached' : 'session_created',
+      host: hostId,
+      sessionId,
+      blockId,
+      detail: guiAttached
+        ? `Launched & attached ${safeLabel} (${sessionId}) in Rex.app`
+        : `Created Rex session ${safeLabel} (${sessionId}) on ${hostId}`
+    }
+  },
+  async sendBlockInput({ hostId, isLocal, sshTarget, rexHostLabel, blockId, text }): Promise<{ sent: boolean; detail: string }> {
+    if (!isValidRexId(blockId)) {
+      return { sent: false, detail: 'Invalid Rex block ID' }
+    }
+    const cleanText = sanitizeSingleLineInput(text, 240)
+    if (!cleanText) {
+      return { sent: false, detail: 'Invalid decision input' }
+    }
+    const cliOpts = { isLocal, sshTarget, rexHostLabel, timeoutMs: 2500 }
+    const sendOut = await runRexCliText(['send', '-b', blockId.trim(), '--', cleanText], cliOpts)
+    if (sendOut === null) {
+      return { sent: false, detail: `Failed to send input to block ${blockId.trim()}` }
+    }
+    const enterOut = await runRexCliText(['send-key', '-b', blockId.trim(), 'enter'], cliOpts)
+    if (enterOut === null) {
+      return { sent: false, detail: `Sent text but failed to send Enter to block ${blockId.trim()}` }
+    }
+    return { sent: true, detail: `Sent decision to ${blockId.trim()} on ${hostId}` }
+  },
+  async runHostProbe({
+    hostId,
+    isLocal,
+    sshTarget,
+    rexHostLabel,
+    cmd,
+    label
+  }): Promise<{ launched: boolean; sessionId: string | null; blockId: string | null; detail: string }> {
+    const safeLabel = sanitizeRexSessionLabel(label, 'probe')
+    const cliOpts = { isLocal, sshTarget, rexHostLabel, timeoutMs: 3500 }
+    const runArgs = ['run', '--label', safeLabel, '--keep-open', '--json', '--', ...cmd]
+    const raw = await runRexCliJson(runArgs, cliOpts)
+    if (!raw || typeof raw !== 'object') {
+      return { launched: false, sessionId: null, blockId: null, detail: `Failed to run probe ${safeLabel} on ${hostId}` }
+    }
+    const obj = raw as Record<string, unknown>
+    const sessionId = isValidRexId(obj.session_id) ? obj.session_id.trim() : null
+    const blockId = isValidRexId(obj.block_id) ? obj.block_id.trim() : null
+    return {
+      launched: true,
+      sessionId,
+      blockId,
+      detail: `Launched ${safeLabel} on ${hostId}${blockId ? ` (${blockId})` : ''}`
+    }
   }
 }
 
@@ -4905,6 +5197,7 @@ export type ActivateOptions = {
   deepLinkOpener?: DeepLinkOpener
   rexProbeRunner?: RexHostProbeRunner
   rsiEvalRunner?: RsiEvalRunner
+  commanderDispatchRunner?: CommanderDispatchRunner
 }
 
 export function getWallServerState(): { port: number; token: string; url: string } | null {
@@ -4979,6 +5272,81 @@ export default function activate(
     options?.rexProbeRunner ?? (isProductionRuntime ? defaultRexProbeRunner : noopRexProbeRunner)
   const rsiEvalRunner: RsiEvalRunner =
     options?.rsiEvalRunner ?? (isProductionRuntime ? defaultRsiEvalRunner : async () => null)
+
+  const defaultCommanderDispatchRunner: CommanderDispatchRunner = async ({ botName, botHost, subject, body }) => {
+    const argv = [
+      'orchestration',
+      'send',
+      ...(botHost !== 'local' && isValidRexId(botHost) ? ['--on', botHost] : []),
+      '--to',
+      `bot:${botName}`,
+      '--type',
+      'handoff',
+      '--subject',
+      subject,
+      '--body',
+      body,
+      '--json'
+    ]
+    if (cli !== runOrcaCliJson) {
+      const out = await cli(argv).catch(() => null)
+      if (!out || typeof out !== 'object') {
+        return { dispatched: false, messageId: null, detail: `Failed to dispatch intent to bot:${botName}` }
+      }
+      const obj = out as Record<string, unknown>
+      if (obj.ok === false) {
+        return {
+          dispatched: false,
+          messageId: null,
+          detail: typeof obj.error === 'string' ? obj.error : `Failed to dispatch intent to bot:${botName}`
+        }
+      }
+      const msgId =
+        typeof obj.messageId === 'string'
+          ? obj.messageId
+          : typeof obj.message_id === 'string'
+            ? obj.message_id
+            : typeof obj.id === 'string'
+              ? obj.id
+              : null
+      return { dispatched: true, messageId: msgId, detail: `Dispatched intent to bot:${botName}` }
+    }
+    try {
+      const cleanEnv: Record<string, string | undefined> = { ...process.env }
+      delete cleanEnv.ORCA_BOT_TOOLS_TOKEN
+      delete cleanEnv.ORCA_AGENT_SESSION_ID
+      delete cleanEnv.ORCA_AGENT_SESSION_SPAWN_TOKEN
+      const bin = process.env.ORCA_CLI_COMMAND || (os.platform() === 'darwin' ? '/Applications/Orca.app/Contents/Resources/bin/orca' : 'orca')
+      const { stdout } = await execFileAsync(bin, argv, {
+        timeout: 6000,
+        maxBuffer: 2 * 1024 * 1024,
+        env: cleanEnv
+      })
+      const trimmed = stdout.trim()
+      const parsed = trimmed ? (JSON.parse(trimmed) as Record<string, unknown>) : {}
+      if (parsed && parsed.ok === false) {
+        return { dispatched: false, messageId: null, detail: `Orca rejected dispatch to bot:${botName}` }
+      }
+      const resObj = (parsed?.result && typeof parsed.result === 'object' ? parsed.result : parsed) as Record<string, unknown>
+      const msgId =
+        typeof resObj?.messageId === 'string'
+          ? resObj.messageId
+          : typeof resObj?.message_id === 'string'
+            ? resObj.message_id
+            : typeof resObj?.id === 'string'
+              ? resObj.id
+              : null
+      return { dispatched: true, messageId: msgId, detail: `Dispatched intent to bot:${botName}` }
+    } catch (err) {
+      return {
+        dispatched: false,
+        messageId: null,
+        detail: `Failed to dispatch intent to bot:${botName}: ${err instanceof Error ? err.message : 'CLI error'}`
+      }
+    }
+  }
+  const commanderDispatchRunner: CommanderDispatchRunner =
+    options?.commanderDispatchRunner ?? defaultCommanderDispatchRunner
 
   const eventLog: HqEventEntry[] = [
     { ts: Date.now(), kind: 'system', message: 'CYBER HQ RADAR ONLINE · LINKED TO ORCA MESH' }
@@ -6256,6 +6624,277 @@ export default function activate(
     return out
   }
 
+  const handleLaunchRexTerminal = async (input: LaunchRexTerminalInput): Promise<LaunchRexTerminalOutput> => {
+    const rawHost = input?.host === undefined || input?.host === null ? 'local' : String(input.host).trim()
+    const host: HostId = rawHost || 'local'
+    if (host !== 'local' && !isValidRexId(host)) {
+      return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Invalid host identifier' }
+    }
+    let safeCwd: string | null = null
+    if (input?.cwd !== undefined && input?.cwd !== null) {
+      const rawCwd = String(input.cwd)
+      if (rawCwd.trim() !== '') {
+        if (!isSafeWorkingDir(rawCwd)) {
+          return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Invalid working directory path' }
+        }
+        safeCwd = rawCwd.trim()
+      }
+    }
+    const cfgForLaunch = await readPluginConfig(orca)
+    if (cfgForLaunch.rexIntegration === 'off') {
+      return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Rex integration is turned off in settings' }
+    }
+    const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
+    const hostEp = extractEndpointHost(snapHost?.endpoint)
+    const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForLaunch, host, hostEp)
+    const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
+    const rexHostLabel = rexHostLabelsByHost.get(host) || null
+    if (host !== 'local' && !rexHostLabel && !sshTarget) {
+      return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Invalid host target' }
+    }
+    if (!rexProbeRunner.launchTerminal) {
+      return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Rex terminal launcher unavailable' }
+    }
+    const safeLabel = input?.sessionLabel
+      ? sanitizeRexSessionLabel(input.sessionLabel, `cmd-${host === 'local' ? 'local' : host}`)
+      : null
+    const out = await rexProbeRunner
+      .launchTerminal({
+        hostId: host,
+        isLocal: host === 'local',
+        sshTarget,
+        rexHostLabel,
+        cwd: safeCwd,
+        sessionLabel: safeLabel,
+        attachGui: input?.attachGui !== false
+      })
+      .catch(() => ({
+        launched: false,
+        mode: 'none' as const,
+        host,
+        sessionId: null,
+        blockId: null,
+        detail: 'Failed to launch Rex terminal'
+      }))
+    if (out.launched) {
+      pushLog('workspace', `LAUNCHED REX TERM :: ${host}${out.sessionId ? ` · ${out.sessionId}` : ''}`)
+      void refreshAndBroadcast({ queueIfInflight: false }).catch(() => null)
+    }
+    return out
+  }
+
+  const handleDispatchCommanderIntent = async (
+    input: DispatchCommanderIntentInput
+  ): Promise<DispatchCommanderIntentOutput> => {
+    const targetType = input?.targetType
+    if (targetType !== 'auto' && targetType !== 'bot' && targetType !== 'host') {
+      return { dispatched: false, route: 'none', target: '', detail: 'Invalid target type' }
+    }
+
+    if (targetType === 'host') {
+      const rawHost = input?.host === undefined || input?.host === null ? 'local' : String(input.host).trim()
+      const host: HostId = rawHost || 'local'
+      if (host !== 'local' && !isValidRexId(host)) {
+        return { dispatched: false, route: 'none', target: host, detail: 'Invalid host identifier' }
+      }
+      const rawPreset = typeof input?.probePreset === 'string' ? input.probePreset.trim() : ''
+      if (!rawPreset || !Object.prototype.hasOwnProperty.call(ALLOWED_HOST_PROBES, rawPreset)) {
+        return {
+          dispatched: false,
+          route: 'none',
+          target: host,
+          detail: 'Invalid host probe preset: arbitrary host commands are disallowed'
+        }
+      }
+      const preset = rawPreset as HostProbePreset
+      const probeSpec = ALLOWED_HOST_PROBES[preset]
+      const cfgForProbe = await readPluginConfig(orca)
+      if (cfgForProbe.rexIntegration === 'off') {
+        return { dispatched: false, route: 'none', target: host, detail: 'Rex integration is turned off in settings' }
+      }
+      const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
+      const hostEp = extractEndpointHost(snapHost?.endpoint)
+      const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForProbe, host, hostEp)
+      const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
+      const rexHostLabel = rexHostLabelsByHost.get(host) || null
+      if (host !== 'local' && !rexHostLabel && !sshTarget) {
+        return { dispatched: false, route: 'none', target: host, detail: 'Invalid host target' }
+      }
+      if (!rexProbeRunner.runHostProbe) {
+        return { dispatched: false, route: 'none', target: host, detail: 'Rex host probe runner unavailable' }
+      }
+      const probeOut = await rexProbeRunner
+        .runHostProbe({
+          hostId: host,
+          isLocal: host === 'local',
+          sshTarget,
+          rexHostLabel,
+          preset,
+          cmd: probeSpec.cmd,
+          label: probeSpec.label
+        })
+        .catch(() => ({ launched: false, sessionId: null, blockId: null, detail: 'Host probe failed' }))
+      if (probeOut.launched) {
+        pushLog('system', `DISPATCHED HOST PROBE :: ${preset} @ ${host}`)
+        void refreshAndBroadcast({ queueIfInflight: false }).catch(() => null)
+      }
+      return {
+        dispatched: probeOut.launched,
+        route: 'rex_probe',
+        target: host,
+        sessionId: probeOut.sessionId,
+        blockId: probeOut.blockId,
+        detail: probeOut.detail
+      }
+    }
+
+    const rawIntent = typeof input?.intent === 'string' ? input.intent : ''
+    const cleanIntent = stripAnsiEscapes(rawIntent).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '').trim()
+    if (!cleanIntent) {
+      return { dispatched: false, route: 'none', target: '', detail: 'Invalid intent: message cannot be empty' }
+    }
+    if (cleanIntent.length > 1200) {
+      return { dispatched: false, route: 'none', target: '', detail: 'Invalid intent: exceeds 1200 character limit' }
+    }
+
+    let ctxHost: HostId | null = null
+    if (input?.host !== undefined && input?.host !== null && String(input.host).trim() !== '') {
+      const h = String(input.host).trim()
+      if (h !== 'local' && !isValidRexId(h)) {
+        return { dispatched: false, route: 'none', target: '', detail: 'Invalid host context identifier' }
+      }
+      ctxHost = h
+    }
+
+    const curSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }).catch(() => null))
+    const bots = Array.isArray(curSnap?.bots) ? curSnap.bots : []
+    let targetBot: BotNodeInfo | null = null
+    if (targetType === 'bot') {
+      const reqBot = typeof input?.botName === 'string' ? input.botName.trim() : ''
+      if (!reqBot || !isValidCliBotName(reqBot)) {
+        return { dispatched: false, route: 'none', target: reqBot, detail: 'Invalid bot target' }
+      }
+      targetBot = bots.find((b) => b.name.toLowerCase() === reqBot.toLowerCase()) || null
+      if (!targetBot) {
+        return { dispatched: false, route: 'none', target: reqBot, detail: `Invalid bot target: ${reqBot} not found` }
+      }
+    } else {
+      const copilotBots = bots.filter((b) => b.role === 'copilot')
+      targetBot =
+        copilotBots.find((b) => b.botHost === curSnap?.controlHostId) ||
+        (copilotBots.length === 1 ? copilotBots[0] : copilotBots[0]) ||
+        bots.find((b) => b.role === 'leader') ||
+        (bots.length === 1 ? bots[0] : null)
+      if (!targetBot) {
+        return { dispatched: false, route: 'none', target: 'auto', detail: 'No control-plane copilot bot available' }
+      }
+    }
+
+    const safeBotName = isValidCliBotName(targetBot.name) ? targetBot.name.trim() : null
+    if (!safeBotName) {
+      return { dispatched: false, route: 'none', target: '', detail: 'Invalid resolved bot name' }
+    }
+    const botHost: HostId = targetBot.botHost || curSnap?.controlHostId || 'local'
+    const safeSubject = `Commander: ${sanitizeSingleLineInput(cleanIntent, 64)}`
+    const fullBody = ctxHost ? `[Commander Context · Host: ${ctxHost}]\n${cleanIntent}` : cleanIntent
+
+    const dispatchOut = await commanderDispatchRunner({
+      botName: safeBotName,
+      botHost,
+      subject: safeSubject,
+      body: fullBody
+    }).catch(() => ({ dispatched: false, messageId: null, detail: `Failed to dispatch intent to bot:${safeBotName}` }))
+
+    if (dispatchOut.dispatched) {
+      pushLog('dispatch', `COMMANDER INTENT -> bot:${safeBotName} :: ${sanitizeSingleLineInput(cleanIntent, 60)}`)
+      void refreshAndBroadcast({ queueIfInflight: false }).catch(() => null)
+    }
+
+    return {
+      dispatched: dispatchOut.dispatched,
+      route: 'orca_bot',
+      target: `bot:${safeBotName}`,
+      messageId: dispatchOut.messageId ?? null,
+      detail: dispatchOut.detail
+    }
+  }
+
+  const handleSendRexDecision = async (input: SendRexDecisionInput): Promise<SendRexDecisionOutput> => {
+    const rawHost = input?.host === undefined || input?.host === null ? 'local' : String(input.host).trim()
+    const host: HostId = rawHost || 'local'
+    if (host !== 'local' && !isValidRexId(host)) {
+      return { sent: false, host, blockId: '', detail: 'Invalid host identifier' }
+    }
+    const blockId = typeof input?.blockId === 'string' ? input.blockId.trim() : ''
+    if (!isValidRexId(blockId)) {
+      return { sent: false, host, blockId, detail: 'Invalid Rex block ID' }
+    }
+    const decision = input?.decision
+    if (decision !== 'approve' && decision !== 'deny' && decision !== 'custom') {
+      return { sent: false, host, blockId, detail: 'Invalid decision type' }
+    }
+    const payloadText =
+      decision === 'approve'
+        ? 'y'
+        : decision === 'deny'
+          ? 'n'
+          : sanitizeSingleLineInput(input?.text, 240)
+    if (!payloadText) {
+      return { sent: false, host, blockId, detail: 'Invalid custom decision text' }
+    }
+
+    const cfgForDec = await readPluginConfig(orca)
+    if (cfgForDec.rexIntegration === 'off') {
+      return { sent: false, host, blockId, detail: 'Rex integration is turned off in settings' }
+    }
+
+    if (latestSnapshot && Array.isArray(latestSnapshot.hosts) && latestSnapshot.hosts.length > 0) {
+      const snapHost = latestSnapshot.hosts.find((h) => h.id === host) || null
+      const snapBlock = snapHost?.rex?.blocks?.find((b) => b.blockId === blockId) || null
+      if (!snapBlock) {
+        return { sent: false, host, blockId, detail: 'Invalid: block not found on host' }
+      }
+      if (snapBlock.oscState !== 'blocked') {
+        return { sent: false, host, blockId, detail: 'Invalid: block is not in blocked state' }
+      }
+    }
+
+    const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
+    const hostEp = extractEndpointHost(snapHost?.endpoint)
+    const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForDec, host, hostEp)
+    const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
+    const rexHostLabel = rexHostLabelsByHost.get(host) || null
+    if (host !== 'local' && !rexHostLabel && !sshTarget) {
+      return { sent: false, host, blockId, detail: 'Invalid host target' }
+    }
+    if (!rexProbeRunner.sendBlockInput) {
+      return { sent: false, host, blockId, detail: 'Rex input sender unavailable' }
+    }
+
+    const sendOut = await rexProbeRunner
+      .sendBlockInput({
+        hostId: host,
+        isLocal: host === 'local',
+        sshTarget,
+        rexHostLabel,
+        blockId,
+        text: payloadText
+      })
+      .catch(() => ({ sent: false, detail: 'Failed to send Rex decision' }))
+
+    if (sendOut.sent) {
+      pushLog('workspace', `REX DECISION (${decision.toUpperCase()}) :: ${blockId} @ ${host}`)
+      void refreshAndBroadcast({ queueIfInflight: false }).catch(() => null)
+    }
+
+    return {
+      sent: sendOut.sent,
+      host,
+      blockId,
+      detail: sendOut.detail
+    }
+  }
+
   const handleOpenTasksView = async (): Promise<OpenNeedsYouOutput> => {
     try {
       const res = await orca.host.call('commands.run', { action: 'workspace.openBoard' })
@@ -6589,6 +7228,11 @@ export default function activate(
           const v = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : ''
           params.set(k, v)
         }
+        if (pathname === '/favicon.ico' && req.method === 'GET') {
+          res.writeHead(204)
+          res.end('')
+          return
+        }
         const hdrTok = req.headers['x-hq-token']
         const tok = params.get('token') || (Array.isArray(hdrTok) ? hdrTok[0] : hdrTok) || ''
         const saveCorsHeaders: Record<string, string> = {
@@ -6771,6 +7415,75 @@ export default function activate(
           return
         }
 
+        if (pathname === '/api/launch-rex-terminal' && req.method === 'POST') {
+          const srvAddr = srv.address()
+          const boundPort = (typeof srvAddr === 'object' && srvAddr ? srvAddr.port : 0) || wallPort
+          if (!isTrustedLoopbackMutation(req, activeToken, boundPort)) {
+            res.writeHead(403, { 'Content-Type': 'text/plain' })
+            res.end('Forbidden')
+            return
+          }
+          void readJsonBody(req)
+            .then(async (body) => {
+              const b = (body || {}) as LaunchRexTerminalInput
+              const out = await handleLaunchRexTerminal(b)
+              const isInvalid = !out.launched && out.detail.startsWith('Invalid ')
+              res.writeHead(isInvalid ? 400 : 200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"launched":false,"mode":"none","host":"local","sessionId":null,"blockId":null,"detail":"Bad request"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/commander-intent' && req.method === 'POST') {
+          const srvAddr = srv.address()
+          const boundPort = (typeof srvAddr === 'object' && srvAddr ? srvAddr.port : 0) || wallPort
+          if (!isTrustedLoopbackMutation(req, activeToken, boundPort)) {
+            res.writeHead(403, { 'Content-Type': 'text/plain' })
+            res.end('Forbidden')
+            return
+          }
+          void readJsonBody(req)
+            .then(async (body) => {
+              const b = (body || {}) as DispatchCommanderIntentInput
+              const out = await handleDispatchCommanderIntent(b)
+              const isInvalid = !out.dispatched && out.detail.startsWith('Invalid ')
+              res.writeHead(isInvalid ? 400 : 200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"dispatched":false,"route":"none","target":"","detail":"Bad request"}')
+            })
+          return
+        }
+
+        if (pathname === '/api/rex-decision' && req.method === 'POST') {
+          const srvAddr = srv.address()
+          const boundPort = (typeof srvAddr === 'object' && srvAddr ? srvAddr.port : 0) || wallPort
+          if (!isTrustedLoopbackMutation(req, activeToken, boundPort)) {
+            res.writeHead(403, { 'Content-Type': 'text/plain' })
+            res.end('Forbidden')
+            return
+          }
+          void readJsonBody(req)
+            .then(async (body) => {
+              const b = (body || {}) as SendRexDecisionInput
+              const out = await handleSendRexDecision(b)
+              const isInvalid = !out.sent && out.detail.startsWith('Invalid')
+              res.writeHead(isInvalid ? 400 : 200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify(out))
+            })
+            .catch(() => {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end('{"sent":false,"host":"local","blockId":"","detail":"Bad request"}')
+            })
+          return
+        }
+
         if (pathname === '/api/open-needs-you' && req.method === 'POST') {
           void readJsonBody(req)
             .then(async (body) => {
@@ -6871,6 +7584,9 @@ export default function activate(
   orca.panels.handle('hq.openSession', handleOpenSession)
   orca.panels.handle('hq.inspectSession', handleInspectSession)
   orca.panels.handle('hq.openRexSession', handleOpenRexSession)
+  orca.panels.handle('hq.launchRexTerminal', handleLaunchRexTerminal)
+  orca.panels.handle('hq.dispatchCommanderIntent', handleDispatchCommanderIntent)
+  orca.panels.handle('hq.sendRexDecision', handleSendRexDecision)
   orca.panels.handle('hq.openNeedsYou', handleOpenNeedsYou)
   orca.panels.handle('hq.openTasksView', handleOpenTasksView)
   orca.panels.handle('hq.saveVideo', handleSaveVideo)

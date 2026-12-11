@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "cyber-hq-radar",
   "name": "Cyber HQ Radar",
-  "version": "0.9.0",
-  "description": "All-in-one Cyberpunk x Matrix x Gundam/EVA MAGI Command OS & Commander-Grade Rex War Room for Orca: topbar [COMMAND OS] <-> [REX WAR ROOM] switcher ([W]), 3D holographic octahedron core with Phase-Lock calibration & chevron beam conduits, Priority Decision Spotlight ([ORCA ↗], [REX.APP ↗], [(i) INSPECT]) with real Bot/Branch/Item attribution, 4 permanent EVA Synchro & RSI energy gauges, 3-column unoccluded Rex Mesh cockpit with trimmed block tails, [F] AUTO resolution fit & [D] FIT SCREEN / SCROLL 1:1, 12-color flat Squads, DEFCON HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host GPU gauges, OSC 7501, wallboard & deterministic WebCodecs CFR MP4 1080p export.",
+  "version": "0.10.0",
+  "description": "All-in-one Cyberpunk x Matrix x Gundam/EVA MAGI Command OS & Commander Control Loop for Orca: topbar [COMMAND OS] <-> [REX WAR ROOM] switcher ([W]), 3D holographic octahedron core with Phase-Lock calibration & chevron beam conduits, [+ TERM] interactive Rex terminal launcher, [K] Commander AI Intent Bar (orca orchestration send + allowlisted rex run probes), 2-step armed WAIT ON YOU inline micro-decisions (approve/deny/reply), Priority Decision Spotlight ([ORCA ↗], [REX.APP ↗], [(i) INSPECT]) with real Bot/Branch/Item attribution, 4 permanent EVA Synchro & RSI energy gauges, 3-column unoccluded Rex Mesh cockpit with trimmed block tails, [F] AUTO resolution fit & [D] FIT SCREEN / SCROLL 1:1, 12-color flat Squads, DEFCON HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host GPU gauges, OSC 7501, wallboard & deterministic WebCodecs CFR MP4 1080p export.",
   "author": {
     "name": "peterhiroshi-hub",
     "url": "https://github.com/peterhiroshi-hub"

@@ -13845,3 +13845,1062 @@ test('v0.9.0 Chrome 146 CDP E2E: Commander Octahedron core, Phase-Lock calibrati
     await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.dispatchCommanderIntent, and hq.sendRexDecision', async () => {
+  // 1. Safe working dir & single-line input sanitization
+  assert.equal(main.isSafeWorkingDir('/Users/dev/repo'), true)
+  assert.equal(main.isSafeWorkingDir('~/src/cyber-hq-radar'), true)
+  assert.equal(main.isSafeWorkingDir('C:\\Work\\repo'), true)
+  assert.equal(main.isSafeWorkingDir('/tmp/my workspace/sub-1'), true)
+  assert.equal(main.isSafeWorkingDir(''), false)
+  assert.equal(main.isSafeWorkingDir('   '), false)
+  assert.equal(main.isSafeWorkingDir('-oProxyCommand=id'), false)
+  assert.equal(main.isSafeWorkingDir('/tmp/a;rm -rf /'), false)
+  assert.equal(main.isSafeWorkingDir('/tmp/$(id)'), false)
+  assert.equal(main.isSafeWorkingDir('/tmp/`id`'), false)
+  assert.equal(main.isSafeWorkingDir('/tmp/a\nwhoami'), false)
+  assert.equal(main.isSafeWorkingDir('/tmp/a\x00b'), false)
+  assert.equal(main.isSafeWorkingDir("/tmp/'evil'"), false)
+  assert.equal(main.isSafeWorkingDir('/tmp/' + 'a'.repeat(520)), false)
+
+  assert.equal(main.sanitizeSingleLineInput('\x1b[31myes\x1b[0m\r\nnow\x00\x7f\x9b', 240), 'yes now')
+  assert.equal(main.sanitizeSingleLineInput('   \n\t\x00  ', 240), '')
+  assert.equal(main.sanitizeSingleLineInput('abcdef', 4), 'abcd')
+
+  // 2. buildSafeSshRexCommand uses POSIX single quotes + `--` target separator
+  assert.equal(main.buildSafeSshRexCommand('-Jevil', ['whoami']), null)
+  assert.equal(main.buildSafeSshRexCommand('dev@100.64.0.1', ['send', '-b', 'b1', '--', 'bad\nline']), null)
+  const sshCmd = main.buildSafeSshRexCommand('dev@100.64.0.1', ['new', 'cmd', '-c', '/tmp/my repo', '--', "it's ok"])
+  assert.ok(sshCmd)
+  const dd = sshCmd!.args.indexOf('--')
+  assert.ok(dd >= 0)
+  assert.equal(sshCmd!.args[dd + 1], 'dev@100.64.0.1')
+  assert.ok(sshCmd!.args[dd + 2].includes("'/tmp/my repo'"))
+  assert.ok(sshCmd!.args[dd + 2].includes("'it'\"'\"'s ok'"))
+
+  // 3. Built-in defaultRexProbeRunner guards reject bad IDs and cwds cleanly
+  const badDefLaunch = await main.defaultRexProbeRunner.launchTerminal!({
+    hostId: 'bad;host',
+    isLocal: false,
+    cwd: '/tmp/ok'
+  })
+  assert.equal(badDefLaunch.launched, false)
+  const badDefCwd = await main.defaultRexProbeRunner.launchTerminal!({
+    hostId: 'local',
+    isLocal: true,
+    cwd: '/tmp/a;id'
+  })
+  assert.equal(badDefCwd.launched, false)
+  const badDefSend = await main.defaultRexProbeRunner.sendBlockInput!({
+    hostId: 'local',
+    isLocal: true,
+    blockId: 'bad;block',
+    text: 'y'
+  })
+  assert.equal(badDefSend.sent, false)
+
+  // 4. Worker IPC handlers with mocked runners & CLI argv verification
+  const launchCalls: any[] = []
+  const probeCalls: any[] = []
+  const sendCalls: any[] = []
+  const cliCalls: string[][] = []
+
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: { rexIntegration: 'on' } },
+      'workspace.list': { workspaces: [], truncated: false },
+      'agents.list': { agents: [] }
+    }
+  })
+
+  const mockCli: CliRunner = async (args) => {
+    cliCalls.push([...args])
+    const key = args.slice(0, 3).join(' ')
+    if (key === 'bot list --json' || key.startsWith('bot list')) {
+      return {
+        bots: [
+          { id: 'bot-orion', name: 'Orion Copilot', role: 'copilot', agent: 'antigravity', workspaceId: 'ws-bot-orion' },
+          { id: 'bot-qa', name: 'QA Guard', role: 'qa', agent: 'codex', workspaceId: 'ws-bot-qa' }
+        ]
+      }
+    }
+    if (args[0] === 'orchestration' && args[1] === 'send') {
+      return { ok: true, messageId: 'msg_cli_101' }
+    }
+    if (key === 'environment list --json') {
+      return { environments: [{ name: 'gpu-box', status: 'connected', endpoints: [{ endpoint: 'ws://100.64.0.22:4777' }] }] }
+    }
+    return {}
+  }
+
+  const mod = {
+    default: (orca: any) =>
+      main.default(orca, mockCli, async () => ({ cpuPct: 12, ramPct: 40, ramUsedGb: 8, ramTotalGb: 20, diskPct: 30, diskFreeGb: 100, load1: 0.4 }), async () => ({ saved: false, path: null, bytes: 0, format: 'mp4' }), async () => true, async () => null, noopHubRelay, undefined, {
+        eagerWallServer: false,
+        rexProbeRunner: {
+          async discoverHosts() { return [{ label: 'gpu-box', endpointHost: '100.64.0.22' }] },
+          async probeHost({ hostId }) {
+            if (hostId === 'local') {
+              return {
+                available: true,
+                version: '1.0.1',
+                sessionCount: 1,
+                blockCount: 2,
+                latencyMs: 6,
+                restoreTrustedCount: 2,
+                restoreTotalCount: 2,
+                restorePct: 100,
+                oscCounts: { working: 1, blocked: 1, done: 0, error: 0 },
+                hasGuiClient: true,
+                sessions: [{ sessionId: 'sess-loc', label: 'main' }],
+                blocks: [
+                  { blockId: 'blk-blocked', sessionId: 'sess-loc', label: 'gate', cwd: '/Users/dev/app', oscState: 'blocked', oscKind: 'permission' },
+                  { blockId: 'blk-working', sessionId: 'sess-loc', label: 'build', cwd: '/Users/dev/app', oscState: 'working' }
+                ]
+              }
+            }
+            return {
+              available: true,
+              version: '1.0.1',
+              sessionCount: 1,
+              blockCount: 1,
+              latencyMs: 18,
+              restoreTrustedCount: 1,
+              restoreTotalCount: 1,
+              restorePct: 100,
+              oscCounts: { working: 1, blocked: 0, done: 0, error: 0 },
+              hasGuiClient: false,
+              sessions: [{ sessionId: 'sess-gpu', label: 'train' }],
+              blocks: [{ blockId: 'blk-gpu-1', sessionId: 'sess-gpu', label: 'cuda', cwd: '/srv/gpu/repo', oscState: 'working' }]
+            }
+          },
+          async launchTerminal(params) {
+            launchCalls.push(params)
+            return { launched: true, mode: 'gui_attached', host: params.hostId, sessionId: 'sess-new-1', blockId: 'blk-new-1', detail: 'Launched' }
+          },
+          async sendBlockInput(params) {
+            sendCalls.push(params)
+            return { sent: true, detail: `Sent to ${params.blockId}` }
+          },
+          async runHostProbe(params) {
+            probeCalls.push(params)
+            return { launched: true, sessionId: 'sess-probe-1', blockId: 'blk-probe-1', detail: `Probe ${params.preset}` }
+          }
+        }
+      }),
+    deactivate: main.deactivate
+  }
+
+  const w = await mountWorker(mod, { host })
+  try {
+    await w.request('hq.getSnapshot')
+
+    // 4a. hq.launchRexTerminal validation & dispatch
+    const badHostTerm = await w.request('hq.launchRexTerminal', { host: 'gpu;id', cwd: '/tmp' })
+    assert.equal(badHostTerm.launched, false)
+    assert.match(badHostTerm.detail, /^Invalid /)
+
+    const badCwdTerm = await w.request('hq.launchRexTerminal', { host: 'local', cwd: '/tmp/foo;whoami' })
+    assert.equal(badCwdTerm.launched, false)
+    assert.match(badCwdTerm.detail, /^Invalid /)
+
+    const okTerm = await w.request('hq.launchRexTerminal', { host: 'gpu-box', cwd: '/srv/gpu/repo', sessionLabel: 'ops check!', attachGui: true })
+    assert.equal(okTerm.launched, true)
+    assert.equal(okTerm.mode, 'gui_attached')
+    assert.equal(launchCalls.length, 1)
+    assert.equal(launchCalls[0].hostId, 'gpu-box')
+    assert.equal(launchCalls[0].cwd, '/srv/gpu/repo')
+    assert.equal(launchCalls[0].sessionLabel, 'ops-check')
+
+    // 4b. hq.dispatchCommanderIntent: auto -> copilot, bot -> explicit, host -> allowlisted only
+    const badEmpty = await w.request('hq.dispatchCommanderIntent', { targetType: 'auto', intent: '   \n\x00  ' })
+    assert.equal(badEmpty.dispatched, false)
+    assert.match(badEmpty.detail, /^Invalid /)
+
+    const badLen = await w.request('hq.dispatchCommanderIntent', { targetType: 'auto', intent: 'x'.repeat(1205) })
+    assert.equal(badLen.dispatched, false)
+    assert.match(badLen.detail, /^Invalid /)
+
+    const okAuto = await w.request('hq.dispatchCommanderIntent', {
+      targetType: 'auto',
+      host: 'gpu-box',
+      intent: 'Audit blocked jobs and report status'
+    })
+    assert.equal(okAuto.dispatched, true)
+    assert.equal(okAuto.route, 'orca_bot')
+    assert.equal(okAuto.target, 'bot:Orion Copilot')
+    assert.equal(okAuto.messageId, 'msg_cli_101')
+    const orchArgv = cliCalls.find((a) => a[0] === 'orchestration' && a[1] === 'send')
+    assert.ok(orchArgv, 'Must invoke orca orchestration send via argv array')
+    assert.ok(orchArgv!.includes('--to') && orchArgv!.includes('bot:Orion Copilot'))
+    assert.ok(orchArgv!.includes('--type') && orchArgv!.includes('handoff'))
+    assert.ok(orchArgv!.includes('--json'))
+
+    const badBot = await w.request('hq.dispatchCommanderIntent', { targetType: 'bot', botName: 'Ghost;Bot', intent: 'hi' })
+    assert.equal(badBot.dispatched, false)
+    assert.match(badBot.detail, /^Invalid /)
+
+    const okBot = await w.request('hq.dispatchCommanderIntent', { targetType: 'bot', botName: 'QA Guard', intent: 'Verify smoke tests' })
+    assert.equal(okBot.dispatched, true)
+    assert.equal(okBot.target, 'bot:QA Guard')
+
+    const badHostCmd = await w.request('hq.dispatchCommanderIntent', { targetType: 'host', host: 'local', intent: 'rm -rf /', probePreset: null })
+    assert.equal(badHostCmd.dispatched, false)
+    assert.match(badHostCmd.detail, /^Invalid /)
+
+    const badHostPreset = await w.request('hq.dispatchCommanderIntent', {
+      targetType: 'host',
+      host: 'local',
+      intent: 'custom',
+      probePreset: 'shell-exec' as any
+    })
+    assert.equal(badHostPreset.dispatched, false)
+    assert.match(badHostPreset.detail, /^Invalid /)
+
+    for (const preset of ['health-probe', 'gpu-vram', 'disk-df', 'git-status'] as const) {
+      const okProbe = await w.request('hq.dispatchCommanderIntent', {
+        targetType: 'host',
+        host: 'gpu-box',
+        intent: preset,
+        probePreset: preset
+      })
+      assert.equal(okProbe.dispatched, true)
+      assert.equal(okProbe.route, 'rex_probe')
+      assert.equal(okProbe.blockId, 'blk-probe-1')
+    }
+    assert.equal(probeCalls.length, 4)
+
+    // 4c. hq.sendRexDecision: blocked-only enforcement + ANSI/control sanitization
+    const nonBlockedRes = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-working', decision: 'approve' })
+    assert.equal(nonBlockedRes.sent, false)
+    assert.match(nonBlockedRes.detail, /not in blocked state/i)
+
+    const unknownBlockRes = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-does-not-exist', decision: 'approve' })
+    assert.equal(unknownBlockRes.sent, false)
+    assert.match(unknownBlockRes.detail, /not found/i)
+
+    const emptyCustomRes = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-blocked', decision: 'custom', text: '\x1b[31m\x00\n' })
+    assert.equal(emptyCustomRes.sent, false)
+    assert.match(emptyCustomRes.detail, /^Invalid /)
+
+    const okApprove = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-blocked', decision: 'approve' })
+    assert.equal(okApprove.sent, true)
+    const okDeny = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-blocked', decision: 'deny' })
+    assert.equal(okDeny.sent, true)
+    const okCustom = await w.request('hq.sendRexDecision', {
+      host: 'local',
+      blockId: 'blk-blocked',
+      decision: 'custom',
+      text: '\x1b[32mproceed\x1b[0m\r\nstep 2\x00'
+    })
+    assert.equal(okCustom.sent, true)
+    assert.equal(sendCalls.length, 3)
+    assert.equal(sendCalls[0].text, 'y')
+    assert.equal(sendCalls[1].text, 'n')
+    assert.equal(sendCalls[2].text, 'proceed step 2')
+  } finally {
+    await w.deactivate()
+  }
+})
+
+test('v0.10.0 security: HTTP wallboard enforces X-HQ-Token timingSafeEqual, Origin/Sec-Fetch-Site CSRF guards, and 204 /favicon.ico', async () => {
+  const host = mockHost({
+    results: {
+      'settings.get': { settings: { rexIntegration: 'on' } },
+      'workspace.list': { workspaces: [], truncated: false },
+      'agents.list': { agents: [] }
+    }
+  })
+  const mockCli: CliRunner = async (args) => {
+    const key = args.slice(0, 3).join(' ')
+    if (key.startsWith('bot list')) {
+      return { bots: [{ id: 'b1', name: 'Orion Copilot', role: 'copilot', agent: 'antigravity', workspaceId: 'ws-b1' }] }
+    }
+    return {}
+  }
+
+  const mod = {
+    default: (orca: any) =>
+      main.default(orca, mockCli, async () => null, async () => ({ saved: false, path: null, bytes: 0, format: 'mp4' }), async () => true, async () => null, noopHubRelay, undefined, {
+        eagerWallServer: true,
+        commanderDispatchRunner: async ({ botName }) => ({ dispatched: true, messageId: 'msg_http_1', detail: `Dispatched to ${botName}` }),
+        rexProbeRunner: {
+          async discoverHosts() { return [] },
+          async probeHost() {
+            return {
+              available: true,
+              version: '1.0.1',
+              sessionCount: 1,
+              blockCount: 1,
+              latencyMs: 5,
+              restoreTrustedCount: 1,
+              restoreTotalCount: 1,
+              restorePct: 100,
+              oscCounts: { working: 0, blocked: 1, done: 0, error: 0 },
+              hasGuiClient: true,
+              sessions: [{ sessionId: 'sess-1', label: 'gate' }],
+              blocks: [{ blockId: 'blk-1', sessionId: 'sess-1', label: 'gate', cwd: '/tmp', oscState: 'blocked' }]
+            }
+          },
+          async launchTerminal({ hostId }) {
+            return { launched: true, mode: 'session_created', host: hostId, sessionId: 'sess-new', blockId: 'blk-new', detail: 'Launched' }
+          },
+          async sendBlockInput({ blockId }) {
+            return { sent: true, detail: `Sent to ${blockId}` }
+          },
+          async runHostProbe({ preset }) {
+            return { launched: true, sessionId: 'sess-p', blockId: 'blk-p', detail: `Probe ${preset}` }
+          }
+        }
+      }),
+    deactivate: main.deactivate
+  }
+
+  const w = await mountWorker(mod, { host })
+  try {
+    await w.request('hq.getSnapshot')
+    const wall = await w.request('hq.openFullscreenWall')
+    assert.ok(wall.url)
+    const wallUrl = new URL(wall.url!)
+    const wallPort = wallUrl.port
+    const wallToken = wallUrl.searchParams.get('token') || ''
+    const base = `http://127.0.0.1:${wallPort}`
+
+    // 1. /favicon.ico returns 204 cleanly BEFORE auth
+    const favRes = await fetch(`${base}/favicon.ico`)
+    assert.equal(favRes.status, 204)
+
+    // 2. Test CSRF / Token header checks across all 3 mutating Commander routes
+    const endpoints = [
+      { path: '/api/launch-rex-terminal', body: { host: 'local', cwd: '/tmp' } },
+      { path: '/api/commander-intent', body: { targetType: 'auto', intent: 'Status check' } },
+      { path: '/api/rex-decision', body: { host: 'local', blockId: 'blk-1', decision: 'approve' } }
+    ]
+
+    for (const ep of endpoints) {
+      // Query token alone without X-HQ-Token header -> 403
+      const qOnly = await fetch(`${base}${ep.path}?token=${encodeURIComponent(wallToken)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ep.body)
+      })
+      assert.equal(qOnly.status, 403, `${ep.path} must reject query-token-only requests with 403`)
+
+      // Wrong X-HQ-Token header -> 403
+      const badTok = await fetch(`${base}${ep.path}?token=${encodeURIComponent(wallToken)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-HQ-Token': 'wrong-token-0000' },
+        body: JSON.stringify(ep.body)
+      })
+      assert.equal(badTok.status, 403, `${ep.path} must reject mismatched X-HQ-Token with 403`)
+
+      // Cross-site Sec-Fetch-Site -> 403
+      const crossSite = await fetch(`${base}${ep.path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-HQ-Token': wallToken,
+          'Sec-Fetch-Site': 'cross-site'
+        },
+        body: JSON.stringify(ep.body)
+      })
+      assert.equal(crossSite.status, 403, `${ep.path} must reject Sec-Fetch-Site: cross-site with 403`)
+
+      // Foreign Origin -> 403
+      const badOrigin = await fetch(`${base}${ep.path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-HQ-Token': wallToken,
+          Origin: 'https://evil.example'
+        },
+        body: JSON.stringify(ep.body)
+      })
+      assert.equal(badOrigin.status, 403, `${ep.path} must reject cross-origin Origin header with 403`)
+
+      // Valid loopback Origin + Sec-Fetch-Site: same-origin + X-HQ-Token -> 200
+      const okRes = await fetch(`${base}${ep.path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-HQ-Token': wallToken,
+          'Sec-Fetch-Site': 'same-origin',
+          Origin: `http://127.0.0.1:${wallPort}`
+        },
+        body: JSON.stringify(ep.body)
+      })
+      assert.equal(okRes.status, 200, `${ep.path} must accept trusted same-origin X-HQ-Token mutation`)
+    }
+
+    // 3. Invalid payload returns 400
+    const badHostIntent = await fetch(`${base}/api/commander-intent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HQ-Token': wallToken,
+        'Sec-Fetch-Site': 'same-origin',
+        Origin: `http://127.0.0.1:${wallPort}`
+      },
+      body: JSON.stringify({ targetType: 'host', host: 'local', intent: 'whoami', probePreset: null })
+    })
+    assert.equal(badHostIntent.status, 400)
+  } finally {
+    await w.deactivate()
+  }
+})
+
+test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step armed WAIT ON YOU micro-decisions, 1920x1080 & 1280x800 zero-scrollbars, and silent fallback', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    assert.ok(true, 'Chrome/Chromium not installed in this environment; skipping headless CDP test')
+    return
+  }
+
+  const hereDir = path.dirname(fileURLToPath(import.meta.url))
+  const panelHtml = await fs.readFile(path.join(hereDir, 'panel.html'), 'utf8')
+  const now = Date.now()
+
+  const activeSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'Mac Studio',
+    hosts: [
+      {
+        id: 'local',
+        label: 'Mac Studio',
+        role: 'Control Plane',
+        endpoint: 'local',
+        online: true,
+        isControlPlane: true,
+        activeWorkers: 1,
+        totalWorkspaces: 2,
+        specs: '16C · 64GB',
+        metrics: { cpuPct: 24, ramPct: 45, ramUsedGb: 29, ramTotalGb: 64, diskPct: 36, diskFreeGb: 512, load1: 1.2 },
+        rex: {
+          available: true,
+          version: '1.0.1',
+          sessionCount: 1,
+          blockCount: 2,
+          latencyMs: 6,
+          restoreTrustedCount: 2,
+          restoreTotalCount: 2,
+          restorePct: 100,
+          oscCounts: { working: 1, blocked: 1, done: 0, error: 0 },
+          hasGuiClient: true,
+          sessions: [{ sessionId: 'sess-loc', label: 'control' }],
+          blocks: [
+            {
+              blockId: 'blk-orion',
+              sessionId: 'sess-loc',
+              sessionLabel: 'control',
+              label: 'orion-gate',
+              cwd: '/Users/dev/ws/cyber-hq-radar',
+              processName: 'codex',
+              oscState: 'blocked',
+              oscKind: 'permission',
+              oscTitle: 'Approve deployment dry-run?',
+              oscApp: 'codex',
+              restoreTrusted: true,
+              tailLines: ['Waiting for commander confirmation [y/n]'],
+              matchedWorkerId: 'w-orion',
+              matchedWorkerTitle: 'feat-v0100',
+              matchedBranch: 'feat/v0100',
+              matchedBotName: 'Orion Copilot',
+              matchedBotId: 'bot-orion',
+              matchedBotSquad: 'core',
+              matchedWorkspaceId: 'ws-orion',
+              matchedNeedsYouId: 'ny-orion-1',
+              matchedItemNumber: 88
+            },
+            {
+              blockId: 'blk-work-1',
+              sessionId: 'sess-loc',
+              sessionLabel: 'control',
+              label: 'unit-runner',
+              cwd: '/Users/dev/ws/cyber-hq-radar',
+              processName: 'node',
+              oscState: 'working',
+              oscProgress: 65,
+              oscTitle: 'Running tests',
+              restoreTrusted: true,
+              tailLines: ['[pass] 62/62 tests']
+            }
+          ]
+        }
+      },
+      {
+        id: 'gpu-box',
+        label: 'Linux GPU',
+        role: 'Compute GPU',
+        endpoint: 'ws://100.64.0.20:4777',
+        online: true,
+        isControlPlane: false,
+        activeWorkers: 1,
+        totalWorkspaces: 1,
+        specs: 'RTX 4090 · 24GB',
+        metrics: {
+          cpuPct: 38,
+          ramPct: 50,
+          ramUsedGb: 32,
+          ramTotalGb: 64,
+          diskPct: 40,
+          diskFreeGb: 800,
+          load1: 2.1,
+          gpu: { name: 'RTX 4090', utilPct: 72, vramUsedMiB: 14000, vramTotalMiB: 24576, tempC: 61, powerW: 240 }
+        },
+        rex: {
+          available: true,
+          version: '1.0.1',
+          sessionCount: 1,
+          blockCount: 1,
+          latencyMs: 19,
+          restoreTrustedCount: 1,
+          restoreTotalCount: 1,
+          restorePct: 100,
+          oscCounts: { working: 1, blocked: 0, done: 0, error: 0 },
+          hasGuiClient: false,
+          sessions: [{ sessionId: 'sess-gpu', label: 'eval' }],
+          blocks: [
+            {
+              blockId: 'blk-gpu-1',
+              sessionId: 'sess-gpu',
+              sessionLabel: 'eval',
+              label: 'cuda-eval',
+              cwd: '/srv/gpu/eval',
+              processName: 'python3',
+              oscState: 'working',
+              oscProgress: 52,
+              oscTitle: 'Evaluating batch',
+              restoreTrusted: true,
+              tailLines: ['epoch 4/8 · loss=0.12']
+            }
+          ]
+        }
+      },
+      {
+        id: 'offline-node',
+        label: 'Standby Box',
+        role: 'Standby',
+        endpoint: 'ws://100.64.0.99:4777',
+        online: false,
+        isControlPlane: false,
+        activeWorkers: 0,
+        totalWorkspaces: 0,
+        specs: '8C · 16GB',
+        metrics: null,
+        rex: {
+          available: false,
+          sessionCount: 0,
+          blockCount: 0,
+          restoreTrustedCount: 0,
+          restoreTotalCount: 0,
+          restorePct: null,
+          oscCounts: { working: 0, blocked: 0, done: 0, error: 0 }
+        }
+      }
+    ],
+    bots: [
+      {
+        id: 'bot-orion',
+        name: 'Orion Copilot',
+        shortName: 'ORION',
+        squad: 'core',
+        role: 'copilot',
+        botHost: 'local',
+        primaryHost: 'local',
+        secondaryHost: null,
+        agent: 'antigravity',
+        state: 'working',
+        chatsCount: 1,
+        workspaceId: 'ws-bot-orion',
+        activeDispatchCount: 1,
+        activeSessionTitle: 'Commander Loop',
+        activeToolName: 'exec',
+        lastActivityAt: now - 1000,
+        needsYouCount: 1
+      },
+      {
+        id: 'bot-alpha',
+        name: 'Alpha Delivery',
+        shortName: 'ALPHA',
+        squad: 'delivery',
+        role: 'delivery',
+        botHost: 'local',
+        primaryHost: 'gpu-box',
+        secondaryHost: null,
+        agent: 'codex',
+        state: 'idle',
+        chatsCount: 1,
+        workspaceId: 'ws-bot-alpha',
+        activeDispatchCount: 0,
+        activeSessionTitle: null,
+        activeToolName: null,
+        lastActivityAt: now - 5000
+      }
+    ],
+    workers: [
+      {
+        id: 'w-orion',
+        title: 'feat-v0100',
+        host: 'local',
+        bot: 'Orion Copilot',
+        parentBotWorkspaceId: 'ws-bot-orion',
+        squad: 'core',
+        agent: 'codex',
+        state: 'permission',
+        branch: 'feat/v0100',
+        workspaceId: 'ws-orion',
+        workspacePath: '/Users/dev/ws/cyber-hq-radar',
+        sessionId: 'sess-loc',
+        terminalId: 'term-orion',
+        dispatchId: 'ctx-orion',
+        sessionTitle: 'Approve deployment dry-run?',
+        activeToolName: 'shell',
+        lastActivityAt: now - 1000,
+        rexBlockId: 'blk-orion',
+        rexSessionId: 'sess-loc',
+        rexOscState: 'blocked'
+      }
+    ],
+    needsYou: [
+      {
+        id: 'ny-orion-1',
+        kind: 'item',
+        number: 88,
+        bot: 'Orion Copilot',
+        botId: 'bot-orion',
+        host: 'local',
+        title: 'Approve deployment dry-run?',
+        question: 'Proceed?',
+        replyCount: 0,
+        chatId: null,
+        chatTitle: null,
+        workspaceId: 'ws-orion',
+        workspacePath: '/Users/dev/ws/cyber-hq-radar',
+        terminalId: 'term-orion',
+        updatedAt: now - 1000,
+        rexSessionId: 'sess-loc',
+        rexBlockId: 'blk-orion',
+        rexOscKind: 'permission'
+      }
+    ],
+    events: [{ ts: now, kind: 'system', message: 'WAR ROOM ACTIVE' }],
+    opsFeed: [],
+    rex: {
+      mode: 'auto',
+      rexAvailable: true,
+      enabledHosts: 2,
+      totalHosts: 3,
+      totalSessions: 2,
+      totalBlocks: 3,
+      avgLatencyMs: 12,
+      maxLatencyMs: 19,
+      restoreTrustedCount: 3,
+      restoreTotalCount: 3,
+      restorePct: 100,
+      oscCounts: { working: 2, blocked: 1, done: 0, error: 0 },
+      tokenSavingsPct: 78,
+      capturedTrimBytes: 900,
+      estimatedRawBytes: 4100,
+      waitAvoidedTurns: 4,
+      capturesCount: 3,
+      failOnlyCapturesCount: 1,
+      hosts: [
+        { hostId: 'local', label: 'Mac Studio', available: true, version: '1.0.1', sessionCount: 1, blockCount: 2, latencyMs: 6, restorePct: 100, oscBlocked: 1, oscWorking: 1, oscError: 0 },
+        { hostId: 'gpu-box', label: 'Linux GPU', available: true, version: '1.0.1', sessionCount: 1, blockCount: 1, latencyMs: 19, restorePct: 100, oscBlocked: 0, oscWorking: 1, oscError: 0 },
+        { hostId: 'offline-node', label: 'Standby Box', available: false, version: null, sessionCount: 0, blockCount: 0, latencyMs: null, restorePct: null, oscBlocked: 0, oscWorking: 0, oscError: 0 }
+      ],
+      rsiEval: { available: true, controllability: 92, efficiency: 88, tokenEconomy: 85, depthLe2Pct: 96, hardGateViolations: 0 }
+    },
+    summary: { totalBots: 2, workingBots: 1, onlineHosts: 2, activeWorkers: 1, recentWorkers: 1, needsYouCount: 1 }
+  }
+
+  const offSnap = {
+    ...activeSnap,
+    rex: {
+      mode: 'off',
+      rexAvailable: false,
+      enabledHosts: 0,
+      totalHosts: 3,
+      totalSessions: 0,
+      totalBlocks: 0,
+      avgLatencyMs: null,
+      maxLatencyMs: null,
+      restoreTrustedCount: 0,
+      restoreTotalCount: 0,
+      restorePct: null,
+      oscCounts: { working: 0, blocked: 0, done: 0, error: 0 },
+      tokenSavingsPct: null,
+      capturedTrimBytes: 0,
+      estimatedRawBytes: 0,
+      waitAvoidedTurns: 0,
+      capturesCount: 0,
+      failOnlyCapturesCount: 0,
+      hosts: [],
+      rsiEval: null
+    }
+  }
+
+  let snapMode: 'active' | 'off' = 'active'
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/favicon.ico') {
+      res.writeHead(204)
+      res.end('')
+      return
+    }
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(snapMode === 'active' ? activeSnap : offSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v0100-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.localStorage.removeItem('hqRadarViewMode');
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.__launchTermCalls = [];
+        window.__dispatchIntentCalls = [];
+        window.__sendDecisionCalls = [];
+        window.__inspectCalls = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
+        const origErr = console.error;
+        console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.__hqListeners = {};
+        window.orca = {
+          plugin: {
+            on(ev, fn) { window.__hqListeners[ev] = fn; },
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot' || name === 'hq.refresh') {
+                const r = await fetch('/mock-snap');
+                return await r.json();
+              }
+              if (name === 'hq.launchRexTerminal') {
+                window.__launchTermCalls.push(payload);
+                return { launched: true, mode: 'gui_attached', host: payload?.host || 'local', sessionId: 'sess-new', blockId: 'blk-new', detail: 'Launched on ' + (payload?.host || 'local') };
+              }
+              if (name === 'hq.dispatchCommanderIntent') {
+                window.__dispatchIntentCalls.push(payload);
+                return { dispatched: true, route: payload?.targetType === 'host' ? 'rex_probe' : 'orca_bot', target: payload?.targetType === 'host' ? (payload?.host || 'local') : 'bot:Orion Copilot', messageId: 'msg-1', detail: 'Dispatched' };
+              }
+              if (name === 'hq.sendRexDecision') {
+                window.__sendDecisionCalls.push(payload);
+                return { sent: true, host: payload?.host || 'local', blockId: payload?.blockId || '', detail: 'Sent ' + payload?.decision };
+              }
+              if (name === 'hq.inspectSession') {
+                window.__inspectCalls.push(payload);
+                return { ok: true, kind: 'worker', host: 'local', title: 'Inspector', terminalTail: [], botChats: [], cliHint: null };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.wr-block-card').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 3) break
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    await new Promise((r) => setTimeout(r, 250))
+
+    // 1. [+ TERM] buttons on online hosts & block cards + 2-step armed WAIT ON YOU + [K] Intent Bar
+    const res1920 = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const cmdBtn = document.getElementById('cmdIntentBtn');
+        const cmdBtnVisible = Boolean(cmdBtn && cmdBtn.offsetWidth > 0);
+        const hostTermOnline = document.querySelectorAll('.wr-host-node.live [data-wr-action="launch-term"]').length;
+        const hostTermOffline = document.querySelectorAll('.wr-host-node.off [data-wr-action="launch-term"]').length;
+        const blockTermCount = document.querySelectorAll('.wr-block-card [data-wr-action="launch-term"]').length;
+
+        // Click + TERM on gpu-box host node -> must launch without toggling host filter
+        document.querySelector('.wr-host-node[data-wr-host="gpu-box"] [data-wr-action="launch-term"]')?.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const hostFilterAfterLaunch = document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.classList.contains('selected') || false;
+
+        // Click + TERM on blk-gpu-1 block card -> must launch with cwd without opening Session Inspector
+        document.querySelector('.wr-block-card[data-wr-block="blk-gpu-1"] [data-wr-action="launch-term"]')?.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const inspectorOpenedOnTerm = document.getElementById('siOverlay')?.classList.contains('open') || false;
+
+        // Verify WAIT ON YOU decision strip ONLY on blocked card (blk-orion), NOT on blk-work-1
+        const blockedDecCount = document.querySelectorAll('.wr-block-card[data-wr-block="blk-orion"] .wr-decision-strip').length;
+        const workingDecCount = document.querySelectorAll('.wr-block-card[data-wr-block="blk-work-1"] .wr-decision-strip').length;
+
+        // 2-step safety arm on APPROVE y
+        const approveBtn = document.querySelector('.wr-block-card[data-wr-block="blk-orion"] [data-wr-decision="approve"]');
+        approveBtn?.click();
+        await new Promise((r) => setTimeout(r, 30));
+        const sentAfterClick1 = window.__sendDecisionCalls.length;
+        const armedText = approveBtn?.textContent || '';
+        const isArmedClass = approveBtn?.classList.contains('armed') || false;
+        approveBtn?.click();
+        await new Promise((r) => setTimeout(r, 50));
+        const sentAfterClick2 = window.__sendDecisionCalls.length;
+
+        // 2-step armed custom REPLY...
+        document.querySelector('.wr-block-card[data-wr-block="blk-orion"] [data-wr-decision-toggle="reply"]')?.click();
+        await new Promise((r) => setTimeout(r, 30));
+        const replyInp = document.querySelector('.wr-block-card[data-wr-block="blk-orion"] .wr-dec-input');
+        if (replyInp) {
+          replyInp.value = 'continue with tests';
+          replyInp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        const customSendBtn = document.querySelector('.wr-block-card[data-wr-block="blk-orion"] [data-wr-decision="custom"]');
+        customSendBtn?.click();
+        await new Promise((r) => setTimeout(r, 25));
+        const sentCustomAfter1 = window.__sendDecisionCalls.length;
+        customSendBtn?.click();
+        await new Promise((r) => setTimeout(r, 50));
+        const sentCustomAfter2 = window.__sendDecisionCalls.length;
+
+        // Input guard: pressing 'k' inside #hqSearchInput must NOT open #cmdIntentOverlay
+        const searchInp = document.getElementById('hqSearchInput');
+        searchInp?.focus();
+        searchInp?.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 25));
+        const openedWhileTyping = document.getElementById('cmdIntentOverlay')?.classList.contains('open') || false;
+        searchInp?.blur();
+
+        // Global [K] opens #cmdIntentOverlay -> dispatch @AUTO intent
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 40));
+        const openOnK = document.getElementById('cmdIntentOverlay')?.classList.contains('open') || false;
+        const intentTa = document.getElementById('cmdIntentInput');
+        if (intentTa) intentTa.value = 'Summarize blocked tasks and deploy status';
+        document.getElementById('cmdIntentSendBtn')?.click();
+        await new Promise((r) => setTimeout(r, 50));
+        const closedAfterDispatch = !(document.getElementById('cmdIntentOverlay')?.classList.contains('open'));
+
+        // Reopen [K] -> switch to @HOST tab -> confirm zero raw shell box & dispatch allowlisted GPU VRAM probe -> Escape closes
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 30));
+        document.querySelector('[data-cmd-target-type="host"]')?.click();
+        await new Promise((r) => setTimeout(r, 30));
+        const hostPaneInputs = document.querySelectorAll('#cmdHostPane input, #cmdHostPane textarea').length;
+        const hostPaneProbeBtns = document.querySelectorAll('#cmdHostPane [data-cmd-probe]').length;
+        document.querySelector('#cmdHostPane [data-cmd-probe="gpu-vram"]')?.click();
+        await new Promise((r) => setTimeout(r, 50));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 30));
+        const closedOnEsc = !(document.getElementById('cmdIntentOverlay')?.classList.contains('open'));
+
+        const m1920 = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        const stageRect = document.getElementById('meshCanvas').getBoundingClientRect();
+        const z = m1920?.userZoom || 1;
+        let maxPortErr1920 = 0;
+        for (const cd of (m1920?.conduits || [])) {
+          const hEl = document.querySelector('.wr-host-node[data-wr-host="' + CSS.escape(cd.hostId) + '"] .wr-port-out');
+          const bEl = document.querySelector('.wr-block-card[data-wr-block="' + CSS.escape(cd.workerId) + '"] .wr-port-in');
+          if (hEl) {
+            const r = hEl.getBoundingClientRect();
+            maxPortErr1920 = Math.max(maxPortErr1920, Math.hypot((r.left - stageRect.left + r.width / 2) / z - cd.src.x, (r.top - stageRect.top + r.height / 2) / z - cd.src.y));
+          }
+          if (bEl) {
+            const r = bEl.getBoundingClientRect();
+            maxPortErr1920 = Math.max(maxPortErr1920, Math.hypot((r.left - stageRect.left + r.width / 2) / z - cd.dst.x, (r.top - stageRect.top + r.height / 2) / z - cd.dst.y));
+          }
+        }
+
+        return {
+          cmdBtnVisible,
+          hostTermOnline,
+          hostTermOffline,
+          blockTermCount,
+          hostFilterAfterLaunch,
+          inspectorOpenedOnTerm,
+          blockedDecCount,
+          workingDecCount,
+          sentAfterClick1,
+          armedText,
+          isArmedClass,
+          sentAfterClick2,
+          sentCustomAfter1,
+          sentCustomAfter2,
+          openedWhileTyping,
+          openOnK,
+          closedAfterDispatch,
+          hostPaneInputs,
+          hostPaneProbeBtns,
+          closedOnEsc,
+          launchCalls: window.__launchTermCalls,
+          dispatchCalls: window.__dispatchIntentCalls,
+          decisionCalls: window.__sendDecisionCalls,
+          inspectCallsCount: window.__inspectCalls.length,
+          docSH1920: document.documentElement.scrollHeight,
+          innerH1920: window.innerHeight,
+          brainScroll1920: m1920?.brainScrollable,
+          computeScroll1920: m1920?.computeScrollable,
+          conduitCount1920: m1920?.conduitCount,
+          clamped1920: m1920?.clampedCount,
+          maxPortErr1920
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(res1920.cmdBtnVisible, true)
+    assert.equal(res1920.hostTermOnline, 2)
+    assert.equal(res1920.hostTermOffline, 0)
+    assert.equal(res1920.blockTermCount, 3)
+    assert.equal(res1920.hostFilterAfterLaunch, false)
+    assert.equal(res1920.inspectorOpenedOnTerm, false)
+    assert.equal(res1920.inspectCallsCount, 0)
+    assert.equal(res1920.launchCalls.length, 2)
+    assert.equal(res1920.launchCalls[0].host, 'gpu-box')
+    assert.equal(res1920.launchCalls[1].cwd, '/srv/gpu/eval')
+
+    assert.equal(res1920.blockedDecCount, 1)
+    assert.equal(res1920.workingDecCount, 0)
+    assert.equal(res1920.sentAfterClick1, 0, 'First click must only arm, not send')
+    assert.equal(res1920.armedText, 'CONFIRM SEND?')
+    assert.equal(res1920.isArmedClass, true)
+    assert.equal(res1920.sentAfterClick2, 1)
+    assert.equal(res1920.sentCustomAfter1, 1)
+    assert.equal(res1920.sentCustomAfter2, 2)
+    assert.equal(res1920.decisionCalls[0].decision, 'approve')
+    assert.equal(res1920.decisionCalls[0].blockId, 'blk-orion')
+    assert.equal(res1920.decisionCalls[1].decision, 'custom')
+    assert.equal(res1920.decisionCalls[1].text, 'continue with tests')
+
+    assert.equal(res1920.openedWhileTyping, false, '[K] must not trigger while typing inside input')
+    assert.equal(res1920.openOnK, true)
+    assert.equal(res1920.closedAfterDispatch, true)
+    assert.equal(res1920.hostPaneInputs, 1, 'Host pane must only have optional CWD input, zero arbitrary shell box')
+    assert.equal(res1920.hostPaneProbeBtns, 4)
+    assert.equal(res1920.closedOnEsc, true)
+    assert.equal(res1920.dispatchCalls.length, 2)
+    assert.equal(res1920.dispatchCalls[0].targetType, 'auto')
+    assert.equal(res1920.dispatchCalls[1].targetType, 'host')
+    assert.equal(res1920.dispatchCalls[1].probePreset, 'gpu-vram')
+
+    assert.ok(res1920.docSH1920 <= res1920.innerH1920 + 1, `1920x1080 must fit 100vh (${res1920.docSH1920} <= ${res1920.innerH1920})`)
+    assert.equal(res1920.brainScroll1920, false)
+    assert.equal(res1920.computeScroll1920, false)
+    assert.ok(res1920.conduitCount1920 > 0)
+    assert.equal(res1920.clamped1920, 0)
+    assert.ok(res1920.maxPortErr1920 <= 1.5, `1920x1080 port err ${res1920.maxPortErr1920} <= 1.5`)
+
+    // 2. 1280x800 zero-scrollbar + conduit alignment check
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 150))
+    const res1280 = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        return {
+          docSH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+          brainScroll: m?.brainScrollable,
+          computeScroll: m?.computeScrollable,
+          conduitCount: m?.conduitCount,
+          clampedCount: m?.clampedCount
+        };
+      })()`
+    })).result as { value: any }).value
+    assert.ok(res1280.docSH <= res1280.innerH + 1, `1280x800 must fit 100vh (${res1280.docSH} <= ${res1280.innerH})`)
+    assert.equal(res1280.brainScroll, false)
+    assert.equal(res1280.computeScroll, false)
+    assert.ok(res1280.conduitCount > 0)
+    assert.equal(res1280.clampedCount, 0)
+
+    // 2b. 2560x1440 zero-scrollbar + conduit alignment check
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 150))
+    const res2560 = ((await cdp('Runtime.evaluate', {
+      returnByValue: true,
+      expression: `(() => {
+        const m = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        return {
+          docSH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+          brainScroll: m?.brainScrollable,
+          computeScroll: m?.computeScrollable,
+          conduitCount: m?.conduitCount,
+          clampedCount: m?.clampedCount
+        };
+      })()`
+    })).result as { value: any }).value
+    assert.ok(res2560.docSH <= res2560.innerH + 1, `2560x1440 must fit 100vh (${res2560.docSH} <= ${res2560.innerH})`)
+    assert.equal(res2560.brainScroll, false)
+    assert.equal(res2560.computeScroll, false)
+    assert.ok(res2560.conduitCount > 0)
+    assert.equal(res2560.clampedCount, 0)
+
+    // 3. 100% invisible No-Rex / 'off' silent fallback
+    snapMode = 'off'
+    const offRes = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const r = await fetch('/mock-snap');
+        const nextSnap = await r.json();
+        window.__hqListeners['hq.snapshot'](nextSnap);
+        await new Promise((r) => setTimeout(r, 60));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 40));
+        const cmdBtn = document.getElementById('cmdIntentBtn');
+        const cmdOverlay = document.getElementById('cmdIntentOverlay');
+        return {
+          warActive: document.body.classList.contains('war-room-active'),
+          cmdBtnOffsetW: cmdBtn ? cmdBtn.offsetWidth : -1,
+          overlayOpen: cmdOverlay ? cmdOverlay.classList.contains('open') : false,
+          overlayDisplay: cmdOverlay ? getComputedStyle(cmdOverlay).display : '',
+          pageErrors: window.__pageErrors,
+          consoleErrors: window.__consoleErrors
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(offRes.warActive, false)
+    assert.equal(offRes.cmdBtnOffsetW, 0)
+    assert.equal(offRes.overlayOpen, false)
+    assert.equal(offRes.overlayDisplay, 'none')
+    assert.deepEqual(offRes.pageErrors, [])
+    assert.deepEqual(offRes.consoleErrors, [])
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
