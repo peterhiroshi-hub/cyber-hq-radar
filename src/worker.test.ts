@@ -11165,6 +11165,8 @@ test('v0.7.0 Chrome 146 CDP dual-state E2E: State 1 (5-host Rex active, OSC 7501
       awaitPromise: true,
       returnByValue: true,
       expression: `(async () => {
+        document.querySelector('[data-view-mode="command-os"]')?.click();
+        await new Promise((r) => setTimeout(r, 80));
         const effBtn = document.getElementById('rexEffBtn');
         const effRect = effBtn.getBoundingClientRect();
         const tacRects = Array.from(document.querySelectorAll('.tac-right > *')).map((el) => el.getBoundingClientRect());
@@ -11701,6 +11703,8 @@ if (joined.includes('whoami --json')) {
       awaitPromise: true,
       returnByValue: true,
       expression: `(async () => {
+        document.querySelector('[data-view-mode="command-os"]')?.click();
+        await new Promise((r) => setTimeout(r, 80));
         document.querySelector('[data-cmd-tab="alerts"]').click();
         await new Promise((r) => setTimeout(r, 60));
         const tabCnt = Number(document.getElementById('tabAlertsCnt')?.textContent?.trim() || -1);
@@ -11719,6 +11723,767 @@ if (joined.includes('whoami --json')) {
     assert.equal(r1Cdp.renderedCards, 3, 'Expected 2 deduplicated Rex error cards + 1 failed worker card = 3')
     assert.equal(r1Cdp.inspectPayload?.rexBlockId, 'block:err-rec', 'inspect-worker must forward rexBlockId')
     assert.equal(r1Cdp.inspectPayload?.rexSessionId, 'session:err-1', 'inspect-worker must forward rexSessionId')
+  } finally {
+    await sess.close()
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+test('v0.8.0 unit & backend: sanitizeRexTailLines, probeHost severity-sorted tail capture + fail tolerance, sessions, collectHqSnapshot honest savings & hub-relay.mjs', async () => {
+  const fs = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { spawn } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+
+  // 1. sanitizeRexTailLines: ANSI strip, trailing blanks, secret scrubbing, 3-line slice, <= 160 chars
+  assert.deepEqual(main.sanitizeRexTailLines(null), [])
+  assert.deepEqual(main.sanitizeRexTailLines('   \n\n\x1b[0m   \r\n'), [])
+  const rawSample = [
+    '\x1b]0;build-title\x07\x1b[32mline 1 ignored\x1b[0m',
+    'Authorization: Bearer my-super-secret-jwt-token-123456',
+    'OPENAI_API_KEY=sk-proj-abcdef1234567890abcdef1234567890 token=ghp_1234567890abcdef1234567890',
+    '\x1b[31m' + 'x'.repeat(185) + '\x1b[0m   ',
+    '   ',
+    ''
+  ].join('\r\n')
+  const sanitized = main.sanitizeRexTailLines(rawSample, 3)
+  assert.equal(sanitized.length, 3)
+  assert.equal(sanitized[0], 'Authorization: Bearer [REDACTED]')
+  assert.ok(sanitized[1].includes('OPENAI_API_KEY=[REDACTED]'))
+  assert.ok(sanitized[1].includes('token=[REDACTED]'))
+  assert.ok(!sanitized[1].includes('sk-proj-'))
+  assert.ok(!sanitized[1].includes('ghp_'))
+  assert.equal(sanitized[2].length, 160)
+  assert.ok(sanitized[2].endsWith('…'))
+
+  // 2. defaultRexProbeRunner.probeHost: sessions, severity-sorted capture (<= 6 blocks), graceful failure tolerance
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v080-probe-'))
+  const fakeRexImpl = path.join(tmpDir, 'rex-impl.cjs')
+  const fakeRexPath = path.join(tmpDir, 'rex')
+  const captureLog = path.join(tmpDir, 'captures.log')
+  const prevRexBin = process.env.REX_BIN
+  const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+
+  try {
+    await fs.writeFile(
+      fakeRexImpl,
+      `const fs = require('node:fs');
+const args = process.argv.slice(2);
+const joined = args.join(' ');
+if (joined.includes('whoami --json')) {
+  console.log(JSON.stringify({ rex_version: '1.0.1', session_count: 2 }));
+} else if (joined.includes('ls --json') && !joined.includes('client')) {
+  console.log(JSON.stringify({
+    sessions: [
+      { session_id: 'session:active', label: 'main-work' },
+      { session_id: 'session:detached', label: 'detached-standby' }
+    ]
+  }));
+} else if (joined.includes('client ls --json')) {
+  console.log(JSON.stringify({ clients: [{ client_id: 'client:app1', info: { kind: 'app' }, connection_state: 'connected' }] }));
+} else if (joined.includes('session inspect session:active --json')) {
+  console.log(JSON.stringify({
+    windows: [{
+      layers: [{
+        blocks: [
+          { block_id: 'block:idle-low', label: 'idle-low', creator_name: 'terminal' },
+          { block_id: 'block:done-1', label: 'done-1', creator_name: 'terminal' },
+          { block_id: 'block:work-1', label: 'work-1', creator_name: 'terminal' },
+          { block_id: 'block:work-fail', label: 'work-fail', creator_name: 'terminal' },
+          { block_id: 'block:err-1', label: 'err-1', creator_name: 'terminal' },
+          { block_id: 'block:blk-1', label: 'blk-1', creator_name: 'terminal' },
+          { block_id: 'block:work-2', label: 'work-2', creator_name: 'terminal' }
+        ]
+      }]
+    }]
+  }));
+} else if (joined.includes('session inspect session:detached --json')) {
+  console.log(JSON.stringify({ windows: [] }));
+} else if (joined.includes('program_status')) {
+  const bIdx = args.indexOf('-b');
+  const bid = bIdx >= 0 ? args[bIdx + 1] : '';
+  const stateMap = {
+    'block:blk-1': 'blocked',
+    'block:err-1': 'error',
+    'block:work-1': 'working',
+    'block:work-2': 'working',
+    'block:work-fail': 'working',
+    'block:done-1': 'done',
+    'block:idle-low': 'idle'
+  };
+  console.log(JSON.stringify({ records: [{ state: stateMap[bid] || 'idle', app: 'codex', title: bid }] }));
+} else if (joined.includes('program_resume_records')) {
+  console.log(JSON.stringify({ records: [{ trusted: true, rule: 'codex-resume', chosen: true, cwd: '/tmp/ws' }] }));
+} else if (joined.includes('pwd')) {
+  console.log(JSON.stringify({ pwd: '/tmp/ws', owner: { name: 'codex' } }));
+} else if (args.includes('capture')) {
+  const bIdx = args.indexOf('-b');
+  const bid = bIdx >= 0 ? args[bIdx + 1] : '';
+  fs.appendFileSync(${JSON.stringify(captureLog)}, bid + '\\n');
+  if (bid === 'block:work-fail') {
+    process.exit(1);
+  }
+  console.log('\\x1b[36mheader-line-1\\x1b[0m\\nline-2-' + bid + '\\nBearer secret_tok_9876543210\\nfinal-line-' + bid + '\\n\\n');
+} else {
+  console.log('{}');
+}
+`,
+      'utf8'
+    )
+    await fs.writeFile(
+      fakeRexPath,
+      `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(fakeRexImpl)} "$@"\n`,
+      { mode: 0o755 }
+    )
+    process.env.REX_BIN = fakeRexPath
+
+    const probed = await main.defaultRexProbeRunner.probeHost({ hostId: 'local', isLocal: true })
+    if (!probed || !probed.available) throw new Error('Expected probeHost to return available telemetry')
+    assert.deepEqual(probed.sessions, [
+      { sessionId: 'session:active', label: 'main-work' },
+      { sessionId: 'session:detached', label: 'detached-standby' }
+    ])
+    const capturedIds = (await fs.readFile(captureLog, 'utf8')).trim().split('\n').filter(Boolean)
+    assert.equal(capturedIds.length, 6, 'probeHost must cap capture -b --trim at 6 blocks per host')
+    assert.ok(!capturedIds.includes('block:idle-low'), 'Lowest-severity idle block must be skipped when > 6 blocks')
+    const blk1 = probed.blocks?.find((b) => b.blockId === 'block:blk-1')
+    assert.deepEqual(blk1?.tailLines, ['line-2-block:blk-1', 'Bearer [REDACTED]', 'final-line-block:blk-1'])
+    assert.ok((blk1?.rawBytes ?? 0) > (blk1?.tailBytes ?? 0))
+    const failedCapBlk = probed.blocks?.find((b) => b.blockId === 'block:work-fail')
+    assert.equal(failedCapBlk?.tailLines, undefined, 'Failed capture must be skipped gracefully without failing probeHost')
+
+    // 3. collectHqSnapshot accumulates honest live capture token savings without inventing failOnlyCapturesCount
+    const mockCli: CliRunner = async (args) => {
+      const k = args.slice(0, 3).join(' ')
+      if (k === 'bot list --json') return { bots: [{ id: 'b1', name: 'Orion Copilot', agent: 'codex' }] }
+      if (k === 'environment list --json') return { environments: [] }
+      if (k === 'worktree ps --since') return { worktrees: [] }
+      if (args[0] === 'orchestration' && args[1] === 'worker-list') return { workers: [] }
+      return null
+    }
+    const mockMetrics: MetricsRunner = async () => ({
+      cpuPct: 18, ramPct: 40, ramUsedGb: 12, ramTotalGb: 32, diskPct: 35, diskFreeGb: 200, load1: 0.7, cores: 8, osName: 'Linux', gpu: null
+    })
+    const hostCfg = mockHost({ results: { 'settings.get': { settings: { rexIntegration: 'on' } }, 'workspace.list': { workspaces: [] } } })
+    const usageStats = { waitAvoidedTurns: 0, capturesCount: 0, failOnlyCapturesCount: 0, capturedTrimBytes: 0, estimatedRawBytes: 0 }
+    const snap = await main.collectHqSnapshot(
+      { host: hostCfg } as unknown as Parameters<typeof main.collectHqSnapshot>[0],
+      mockCli,
+      mockMetrics,
+      [],
+      async () => null,
+      undefined,
+      noopHubRelay,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        rexUsageStats: usageStats,
+        rexProbeRunner: {
+          async discoverHosts() { return [] },
+          async probeHost({ hostId }: { hostId: string }) {
+            if (hostId !== 'local') return null
+            return {
+              available: true,
+              version: '1.0.1',
+              sessionCount: 2,
+              blockCount: 2,
+              latencyMs: 6,
+              restoreTrustedCount: 2,
+              restoreTotalCount: 2,
+              restorePct: 100,
+              oscCounts: { working: 1, blocked: 0, done: 0, error: 1 },
+              hasGuiClient: true,
+              sessions: [{ sessionId: 's1', label: 'main' }, { sessionId: 's2', label: 'detached' }],
+              blocks: [
+                {
+                  blockId: 'b-work', sessionId: 's1', label: 'work', oscState: 'working',
+                  tailLines: ['running step 1', 'running step 2'], rawBytes: 1200, tailBytes: 120
+                },
+                {
+                  blockId: 'b-err', sessionId: 's1', label: 'err', oscState: 'error',
+                  tailLines: ['panic: build failed'], rawBytes: 800, tailBytes: 100
+                }
+              ],
+              records: []
+            }
+          }
+        },
+        rsiEvalRunner: async () => null
+      }
+    )
+    assert.equal(snap.rex?.waitAvoidedTurns, 1)
+    assert.equal(snap.rex?.capturesCount, 2)
+    assert.equal(snap.rex?.failOnlyCapturesCount, 1, 'failOnlyCapturesCount must only count error/blocked blocks')
+    assert.equal(snap.rex?.capturedTrimBytes, 220)
+    assert.equal(snap.rex?.estimatedRawBytes, 2000)
+    assert.ok((snap.rex?.capturedTrimBytes ?? 0) <= (snap.rex?.estimatedRawBytes ?? 0))
+    assert.ok((snap.rex?.tokenSavingsPct ?? 0) >= 85)
+
+    // 4. scripts/hub-relay.mjs collectLocalRexTelemetry captures sessions & sanitized tailLines
+    const fakeOrcaPath = path.join(tmpDir, 'orca')
+    await fs.writeFile(fakeOrcaPath, `#!/bin/sh\necho '{}'\n`, { mode: 0o755 })
+    const relayPath = fileURLToPath(new URL('../scripts/hub-relay.mjs', import.meta.url).href)
+    const relayPort = 19900 + Math.floor(Math.random() * 600)
+    const relayToken = 'test-v080-relay-token'
+    const child = spawn(
+      process.execPath,
+      [relayPath, '--host', '127.0.0.1', '--port', String(relayPort), '--token', relayToken, '--require-token', '--env-name', 'relay-test'],
+      {
+        env: { ...process.env, REX_BIN: fakeRexPath, ORCA_CLI_COMMAND: fakeOrcaPath },
+        stdio: ['ignore', 'pipe', 'pipe']
+      }
+    )
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let out = ''
+        const timer = setTimeout(() => reject(new Error(`hub-relay startup timeout: ${out}`)), 8000)
+        const onData = (chunk: Uint8Array | string) => {
+          out += String(chunk)
+          if (out.includes('listening on')) {
+            clearTimeout(timer)
+            resolve()
+          }
+        }
+        child.stdout.on('data', onData)
+        child.stderr.on('data', onData)
+        child.on('exit', (code) => {
+          clearTimeout(timer)
+          reject(new Error(`hub-relay exited early (${code}): ${out}`))
+        })
+      })
+      const relayRes = await fetch(`http://127.0.0.1:${relayPort}/v1/relay-snapshot`, {
+        headers: { Authorization: `Bearer ${relayToken}` }
+      })
+      assert.equal(relayRes.status, 200)
+      const relayJson = (await relayRes.json()) as {
+        host?: {
+          rex?: {
+            available?: boolean
+            sessions?: Array<{ sessionId: string; label?: string | null }>
+            blocks?: Array<{ blockId: string; tailLines?: string[]; rawBytes?: number; tailBytes?: number }>
+          } | null
+        }
+      }
+      assert.equal(relayJson.host?.rex?.available, true)
+      assert.equal(relayJson.host?.rex?.sessions?.length, 2)
+      assert.equal(relayJson.host?.rex?.sessions?.[1]?.label, 'detached-standby')
+      const relayBlk = relayJson.host?.rex?.blocks?.find((b) => b.blockId === 'block:blk-1')
+      assert.deepEqual(relayBlk?.tailLines, ['line-2-block:blk-1', 'Bearer [REDACTED]', 'final-line-block:blk-1'])
+      assert.ok((relayBlk?.rawBytes ?? 0) > (relayBlk?.tailBytes ?? 0))
+    } finally {
+      child.kill('SIGTERM')
+    }
+  } finally {
+    if (prevRexBin === undefined) delete process.env.REX_BIN
+    else process.env.REX_BIN = prevRexBin
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+test('v0.8.0 Chrome 146 CDP dual-state E2E: State 1 (auto REX WAR ROOM, 5 hosts, 4 gauges, conduits, tails, [W] toggle) & State 2 (silent fallback)', async () => {
+  const fs = await import('node:fs/promises')
+  const http = await import('node:http')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const browserBin = await (async (): Promise<string | null> => {
+    const candidates: string[] = []
+    if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH)
+    const pupRoot = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome')
+    try {
+      const vers = await fs.readdir(pupRoot)
+      for (const v of vers.sort().reverse()) {
+        candidates.push(path.join(pupRoot, v, 'chrome-linux64', 'chrome'))
+        candidates.push(path.join(pupRoot, v, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'))
+      }
+    } catch {}
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+    for (const c of candidates) { try { await fs.access(c); return c } catch {} }
+    return null
+  })()
+  if (!browserBin) {
+    throw new Error('Headless Chromium/Chrome binary is required for v0.8.0 dual-state CDP verification')
+  }
+
+  const panelHtml = await fs.readFile(fileURLToPath(new URL('./panel.html', import.meta.url).href), 'utf8')
+  const now = Date.now()
+  const makeHosts = (withRex: boolean) =>
+    [
+      { id: 'local', label: 'DEV-HOST', role: 'CONTROL PLANE', specs: '10C · 32GB · Linux', ep: 'local', sess: 2, blk: 2, lat: 5, rest: 100, osc: { working: 1, blocked: 1, done: 0, error: 0 } },
+      { id: 'gpu-box', label: 'GPU-BOX', role: 'GPU COMPUTE NODE', specs: '32C · 128GB · Linux', ep: 'ws://100.64.0.10:6768', sess: 1, blk: 1, lat: 24, rest: 80, osc: { working: 0, blocked: 0, done: 0, error: 1 } },
+      { id: 'build-1', label: 'BUILD-1', role: 'PAIRED COMPUTE NODE', specs: '16C · 64GB · Linux', ep: 'ws://100.64.0.11:6768', sess: 1, blk: 1, lat: 19, rest: 100, osc: { working: 1, blocked: 0, done: 0, error: 0 } },
+      { id: 'build-2', label: 'BUILD-2', role: 'PAIRED COMPUTE NODE', specs: '16C · 64GB · Linux', ep: 'ws://100.64.0.12:6768', sess: 1, blk: 1, lat: 31, rest: 50, osc: { working: 0, blocked: 0, done: 1, error: 0 } },
+      { id: 'qa-box', label: 'QA-BOX', role: 'PAIRED COMPUTE NODE', specs: '16C · 64GB · Linux', ep: 'ws://100.64.0.13:6768', sess: 1, blk: 0, lat: 27, rest: 100, osc: { working: 0, blocked: 0, done: 0, error: 0 } }
+    ].map((x) => ({
+      id: x.id,
+      label: x.label,
+      role: x.role,
+      specs: x.specs,
+      endpoint: x.ep,
+      online: true,
+      offlineSince: null,
+      isControlPlane: x.id === 'local',
+      activeWorkers: x.osc.working,
+      totalWorkspaces: 1,
+      metrics: {
+        cpuPct: 32,
+        ramPct: 48,
+        ramUsedGb: 15.4,
+        ramTotalGb: 32,
+        diskPct: 44,
+        diskFreeGb: 240,
+        load1: 1.1,
+        cores: 16,
+        osName: 'Linux',
+        gpu: x.id === 'gpu-box' ? { name: 'RTX 4090', utilPct: 72, tempC: 64, powerW: 290, vramUsedMiB: 14000, vramTotalMiB: 24576 } : null
+      },
+      rex: withRex
+        ? {
+            available: true,
+            version: '1.0.1',
+            sessionCount: x.sess,
+            blockCount: x.blk,
+            latencyMs: x.lat,
+            restoreTrustedCount: x.rest === 100 ? 2 : 1,
+            restoreTotalCount: 2,
+            restorePct: x.rest,
+            oscCounts: x.osc,
+            hasGuiClient: x.id === 'local',
+            sessions: x.blk === 0
+              ? [{ sessionId: `session:${x.id}-standby`, label: `${x.id}-standby` }]
+              : [{ sessionId: `session:${x.id}-1`, label: x.id }],
+            blocks: x.blk === 0
+              ? []
+              : [
+                  {
+                    blockId: `block:${x.id}-1`,
+                    sessionId: `session:${x.id}-1`,
+                    sessionLabel: x.id,
+                    label: `${x.id}-main`,
+                    cwd: `/Users/dev/ws/${x.id}`,
+                    processName: 'codex',
+                    oscState: x.osc.blocked > 0 ? 'blocked' : x.osc.error > 0 ? 'error' : x.osc.working > 0 ? 'working' : 'done',
+                    oscKind: x.osc.blocked > 0 ? 'permission' : null,
+                    oscProgress: x.osc.working > 0 ? 78 : null,
+                    oscApp: 'codex',
+                    oscTitle: `${x.label} Task`,
+                    oscMsg: x.osc.blocked > 0 ? 'Approve migration?' : x.osc.error > 0 ? 'Build exited 1' : 'Checks running',
+                    restoreTrusted: x.rest >= 80,
+                    restoreRule: x.rest >= 80 ? 'codex-resume' : null,
+                    tailLines: [`[${x.id}] step 1 ok`, `[${x.id}] step 2 active`, `[${x.id}] live tail ready`],
+                    rawBytes: 1600,
+                    tailBytes: 84
+                  }
+                ],
+            records: []
+          }
+        : null
+    }))
+
+  const activeSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'DEV-HOST',
+    summary: { totalBots: 2, workingBots: 1, onlineHosts: 5, activeWorkers: 2, recentWorkers: 2, needsYouCount: 1 },
+    hosts: makeHosts(true),
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: 'gpu-box', targetHosts: ['local', 'gpu-box'],
+        agent: 'antigravity', state: 'working', chatsCount: 2, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 1, activeSessionTitle: 'Coordinate War Room',
+        activeToolName: 'run_command', lastActivityAt: now - 1000, needsYouCount: 1, needsYouSummary: 'Approve migration?', progressPct: 78
+      }
+    ],
+    workers: [
+      {
+        id: 'w-local', title: 'feat-war-room', branch: 'feat/v080', bot: 'Orion Copilot', host: 'local',
+        agent: 'codex', state: 'working', sessionTitle: 'Wire War Room UI', activeToolName: 'edit_file',
+        workspaceId: 'ws-w1', workspacePath: '/Users/dev/ws/local', lastActivityAt: now - 400, stalled: false,
+        progressPct: 78, progressSource: 'rex_osc7501', rexBlockId: 'block:local-1', rexSessionId: 'session:local-1', rexOscState: 'working'
+      }
+    ],
+    needsYou: [
+      {
+        id: 'rex-osc:local:block:local-1', kind: 'permission', number: null, bot: 'Orion Copilot', botId: 'b1',
+        host: 'local', title: 'DEV-HOST Gate', question: 'Approve migration?', replyCount: 0,
+        chatId: null, chatTitle: 'dev-main', workspaceId: 'ws-w1', workspacePath: '/Users/dev/ws/local',
+        terminalId: null, updatedAt: now - 900, rexSessionId: 'session:local-1', rexBlockId: 'block:local-1', rexOscKind: 'permission'
+      }
+    ],
+    events: [{ ts: now - 500, kind: 'system', message: 'CYBER HQ RADAR v0.8.0 ONLINE' }],
+    opsFeed: [],
+    layout: { version: 1, sfxEnabled: false, squads: [], items: [{ kind: 'bot', botKey: 'Orion Copilot' }] },
+    rex: {
+      mode: 'auto',
+      rexAvailable: true,
+      enabledHosts: 5,
+      totalHosts: 5,
+      totalSessions: 6,
+      totalBlocks: 4,
+      avgLatencyMs: 21,
+      maxLatencyMs: 31,
+      restoreTrustedCount: 7,
+      restoreTotalCount: 8,
+      restorePct: 88,
+      oscCounts: { working: 2, blocked: 1, done: 1, error: 1 },
+      tokenSavingsPct: 89,
+      capturedTrimBytes: 336,
+      estimatedRawBytes: 6400,
+      waitAvoidedTurns: 10,
+      capturesCount: 4,
+      failOnlyCapturesCount: 2,
+      hosts: [
+        { hostId: 'local', label: 'DEV-HOST', available: true, version: '1.0.1', sessionCount: 2, blockCount: 2, latencyMs: 5, restorePct: 100, oscBlocked: 1, oscWorking: 1, oscError: 0 },
+        { hostId: 'gpu-box', label: 'GPU-BOX', available: true, version: '1.0.1', sessionCount: 1, blockCount: 1, latencyMs: 24, restorePct: 80, oscBlocked: 0, oscWorking: 0, oscError: 1 },
+        { hostId: 'build-1', label: 'BUILD-1', available: true, version: '1.0.1', sessionCount: 1, blockCount: 1, latencyMs: 19, restorePct: 100, oscBlocked: 0, oscWorking: 1, oscError: 0 },
+        { hostId: 'build-2', label: 'BUILD-2', available: true, version: '1.0.1', sessionCount: 1, blockCount: 1, latencyMs: 31, restorePct: 50, oscBlocked: 0, oscWorking: 0, oscError: 0 },
+        { hostId: 'qa-box', label: 'QA-BOX', available: true, version: '1.0.1', sessionCount: 1, blockCount: 0, latencyMs: 27, restorePct: 100, oscBlocked: 0, oscWorking: 0, oscError: 0 }
+      ],
+      rsiEval: {
+        available: true,
+        generatedAt: '2026-12-11T04:00:00Z',
+        botCount: 6,
+        controllability: 92.4,
+        efficiency: 86.1,
+        tokenEconomy: 84.0,
+        composite: 89.2,
+        hardGateViolations: 0,
+        depthLe2Pct: 97.5
+      }
+    }
+  }
+
+  const inactiveSnap = {
+    generatedAt: now,
+    controlHostId: 'local',
+    controlHostLabel: 'DEV-HOST',
+    summary: { totalBots: 1, workingBots: 0, onlineHosts: 5, activeWorkers: 0, recentWorkers: 0, needsYouCount: 0 },
+    hosts: makeHosts(false).map((h) => ({ ...h, activeWorkers: 0 })),
+    bots: [
+      {
+        id: 'b1', name: 'Orion Copilot', shortName: 'Orion', role: 'copilot', squad: 'command',
+        botHost: 'local', primaryHost: 'local', secondaryHost: null, targetHosts: ['local'],
+        agent: 'antigravity', state: 'idle', chatsCount: 2, workspaceId: 'ws-b1',
+        workspacePath: '/bots/orion', activeDispatchCount: 0, activeSessionTitle: null,
+        activeToolName: null, lastActivityAt: now - 5000, needsYouCount: 0, needsYouSummary: null
+      }
+    ],
+    workers: [],
+    needsYou: [],
+    events: [{ ts: now - 500, kind: 'system', message: 'CYBER HQ RADAR ONLINE · ORCA MESH' }],
+    opsFeed: [],
+    layout: { version: 1, sfxEnabled: false, squads: [], items: [{ kind: 'bot', botKey: 'Orion Copilot' }] },
+    rex: {
+      mode: 'off',
+      rexAvailable: false,
+      enabledHosts: 0,
+      totalHosts: 5,
+      totalSessions: 0,
+      totalBlocks: 0,
+      avgLatencyMs: null,
+      maxLatencyMs: null,
+      restoreTrustedCount: 0,
+      restoreTotalCount: 0,
+      restorePct: null,
+      oscCounts: { working: 0, blocked: 0, done: 0, error: 0 },
+      tokenSavingsPct: null,
+      capturedTrimBytes: 0,
+      estimatedRawBytes: 0,
+      waitAvoidedTurns: 0,
+      capturesCount: 0,
+      failOnlyCapturesCount: 0,
+      hosts: [],
+      rsiEval: null
+    }
+  }
+
+  let snapMode: 'active' | 'off' = 'active'
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || '/').split('?')[0]
+    if (p === '/mock-snap') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(snapMode === 'active' ? activeSnap : inactiveSnap))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(panelHtml)
+  })
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()))
+  const srvPort = (srv.address() as { port: number }).port
+  const uDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-v080-cdp-'))
+  const sess = await openHeadlessCdpSession(browserBin, uDir).catch(async (err) => {
+    srv.close()
+    await fs.rm(uDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  })
+  const { cdp } = sess
+
+  try {
+    await cdp('Page.enable')
+    await cdp('Runtime.enable')
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__pageErrors = [];
+        window.__consoleErrors = [];
+        window.__openRexCalls = [];
+        window.__inspectCalls = [];
+        window.addEventListener('error', (e) => window.__pageErrors.push(String(e.message || e.error || e)));
+        const origErr = console.error;
+        console.error = (...args) => { window.__consoleErrors.push(args.map(String).join(' ')); origErr.apply(console, args); };
+        window.__hqListeners = {};
+        window.orca = {
+          plugin: {
+            on(ev, fn) { window.__hqListeners[ev] = fn; },
+            async request(name, payload) {
+              if (name === 'hq.getSnapshot') {
+                const r = await fetch('/mock-snap');
+                return r.json();
+              }
+              if (name === 'hq.inspectSession') {
+                window.__inspectCalls.push(payload);
+                return {
+                  ok: true,
+                  kind: 'worker',
+                  host: payload?.host || 'local',
+                  title: payload?.title || 'DEV-HOST-main',
+                  state: 'working',
+                  agent: 'codex',
+                  botName: 'Orion Copilot',
+                  branch: 'feat/v080',
+                  workspaceId: 'ws-w1',
+                  workspacePath: '/Users/dev/ws/local',
+                  dispatchId: 'ctx_local_1',
+                  reason: 'live_remote',
+                  reasonText: 'Live Rex block capture.',
+                  pairedLocally: true,
+                  worktreeExists: true,
+                  workerShow: null,
+                  terminalTail: ['[local] step 1 ok', '[local] step 2 active'],
+                  terminalStatus: 'working',
+                  botChats: [],
+                  needsYouItems: [],
+                  cliHint: 'rex capture -b block:local-1 --trim',
+                  rexBlockId: payload?.rexBlockId || 'block:local-1',
+                  rexSessionId: payload?.rexSessionId || 'session:local-1',
+                  rexHost: payload?.host || 'local',
+                  captureSource: 'rex',
+                  openInRexSupported: true,
+                  rexOscStatus: { blockId: 'block:local-1', sessionId: 'session:local-1', state: 'blocked', kind: 'permission', app: 'codex', title: 'DEV-HOST Gate', msg: 'Approve migration?' }
+                };
+              }
+              if (name === 'hq.openRexSession') {
+                window.__openRexCalls.push(payload);
+                return { opened: true, mode: 'client_action', detail: 'Selected Rex session' };
+              }
+              return { ok: true };
+            }
+          }
+        };
+      `
+    })
+
+    // STATE 1: rexAvailable: true, unset localStorage -> lands immediately in REX WAR ROOM
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${srvPort}/` })
+    for (let i = 0; i < 120; i++) {
+      const chk = await cdp('Runtime.evaluate', { expression: `document.querySelectorAll('.wr-host-node').length`, returnByValue: true })
+      if (Number((chk.result as { value?: number })?.value || 0) >= 5) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await new Promise((r) => setTimeout(r, 150))
+
+    const state1 = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const warActiveInitial = document.body.classList.contains('war-room-active');
+        const hostNodes = document.querySelectorAll('.wr-host-node').length;
+        const blockCards = document.querySelectorAll('.wr-block-card').length;
+        const standbyCards = document.querySelectorAll('.wr-block-card.session-standby').length;
+        const gaugeCards = document.querySelectorAll('#wrEnergyStrip .wr-gauge-card').length;
+        const energyText = document.getElementById('wrEnergyStrip')?.innerText || '';
+        const tailLinesCount = document.querySelectorAll('.wr-block-card:not(.session-standby) .wr-tail-line').length;
+        const ptyInputs = document.querySelectorAll('#rexWarRoom input, #rexWarRoom textarea, #rexWarRoom [contenteditable="true"]').length;
+        const docSH1920 = document.documentElement.scrollHeight;
+        const innerH1920 = window.innerHeight;
+
+        const metrics = window.__hqLayoutMetrics ? window.__hqLayoutMetrics() : null;
+        const stageRect = document.getElementById('meshCanvas').getBoundingClientRect();
+        const z = metrics?.userZoom || 1;
+        let maxPortErr = 0;
+        for (const c of (metrics?.conduits || [])) {
+          const hEl = document.querySelector('.wr-host-node[data-wr-host="' + CSS.escape(c.hostId) + '"] .wr-port-out');
+          const bEl = document.querySelector('.wr-block-card[data-wr-block="' + CSS.escape(c.workerId) + '"] .wr-port-in, .wr-block-card[data-wr-session="' + CSS.escape(c.workerId) + '"] .wr-port-in');
+          if (hEl) {
+            const r = hEl.getBoundingClientRect();
+            const px = (r.left - stageRect.left + r.width / 2) / z;
+            const py = (r.top - stageRect.top + r.height / 2) / z;
+            maxPortErr = Math.max(maxPortErr, Math.hypot(px - c.src.x, py - c.src.y));
+          }
+          if (bEl) {
+            const r = bEl.getBoundingClientRect();
+            const px = (r.left - stageRect.left + r.width / 2) / z;
+            const py = (r.top - stageRect.top + r.height / 2) / z;
+            maxPortErr = Math.max(maxPortErr, Math.hypot(px - c.dst.x, py - c.dst.y));
+          }
+        }
+
+        // Verify Inspect & OPEN IN REX.APP from War Room card
+        document.querySelector('.wr-block-card .wr-bc-btn[data-wr-action="open-rex"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+        document.querySelector('.wr-block-card .wr-bc-btn[data-wr-action="inspect"]')?.click();
+        await new Promise((r) => setTimeout(r, 120));
+        const siOpen = document.getElementById('siOverlay')?.classList.contains('open');
+        document.getElementById('siCloseBtn')?.click();
+        await new Promise((r) => setTimeout(r, 40));
+
+        // Verify click-to-filter/highlight host in War Room
+        document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+        const filteredBlockCount = document.querySelectorAll('.wr-block-card').length;
+        const hostSelected = document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.classList.contains('selected');
+        document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+        const restoredBlockCount = document.querySelectorAll('.wr-block-card').length;
+
+        // Toggle [W] -> COMMAND OS (persisted in localStorage) and back to REX WAR ROOM
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        // dispatch on document since listener is on document
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const afterFirstW_war = document.body.classList.contains('war-room-active');
+        const afterFirstW_ls = window.localStorage.getItem('hqRadarViewMode');
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const afterSecondW_war = document.body.classList.contains('war-room-active');
+        const afterSecondW_ls = window.localStorage.getItem('hqRadarViewMode');
+
+        return {
+          warActiveInitial,
+          hostNodes,
+          blockCards,
+          standbyCards,
+          gaugeCards,
+          hasRedline: energyText.includes('>= 80 REDLINE PASS'),
+          hasTokenSavings: energyText.includes('-89%'),
+          tailLinesCount,
+          ptyInputs,
+          docSH1920,
+          innerH1920,
+          conduitCount: metrics?.conduitCount || 0,
+          clampedCount: metrics?.clampedCount ?? -1,
+          maxPortErr,
+          siOpen,
+          filteredBlockCount,
+          hostSelected,
+          restoredBlockCount,
+          openRexCalls: window.__openRexCalls.length,
+          inspectCalls: window.__inspectCalls.length,
+          afterFirstW_war,
+          afterFirstW_ls,
+          afterSecondW_war,
+          afterSecondW_ls,
+          pageErrors: window.__pageErrors,
+          consoleErrors: window.__consoleErrors
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(state1.warActiveInitial, true, 'Unset localStorage + rexAvailable=true must land in REX WAR ROOM')
+    assert.equal(state1.hostNodes, 5, 'Must render all 5 Mesh host nodes')
+    assert.equal(state1.blockCards, 5, 'Must render 4 block cards + 1 standby session card for 0-block host')
+    assert.equal(state1.standbyCards, 1)
+    assert.equal(state1.gaugeCards, 4, 'Must render 4 permanent EVA/RSI energy gauges')
+    assert.equal(state1.hasRedline, true)
+    assert.equal(state1.hasTokenSavings, true)
+    assert.ok(state1.tailLinesCount >= 8, 'Block cards must render 2-3 sanitized trimmed tail lines')
+    assert.equal(state1.ptyInputs, 0, 'War Room must be strictly read-only with 0 input/textarea elements')
+    assert.ok(state1.docSH1920 <= state1.innerH1920 + 1, `1920x1080 FIT SCREEN overflow: ${state1.docSH1920} > ${state1.innerH1920}`)
+    assert.ok(state1.conduitCount > 0, 'War Room must draw host-to-block conduits')
+    assert.equal(state1.clampedCount, 0, 'Zero clamped conduits expected in FIT SCREEN')
+    assert.ok(state1.maxPortErr <= 1.5, `Port alignment error must be <= 1.5px, got ${state1.maxPortErr}`)
+    assert.equal(state1.siOpen, true)
+    assert.equal(state1.filteredBlockCount, 1, 'Clicking gpu-box host node must filter block bay to gpu-box')
+    assert.equal(state1.hostSelected, true)
+    assert.equal(state1.restoredBlockCount, 5, 'Clicking selected host node again must restore all blocks/sessions')
+    assert.equal(state1.openRexCalls, 1)
+    assert.equal(state1.inspectCalls, 1)
+    assert.equal(state1.afterFirstW_war, false, '[W] must switch to COMMAND OS')
+    assert.equal(state1.afterFirstW_ls, 'command-os')
+    assert.equal(state1.afterSecondW_war, true, 'Second [W] must switch back to REX WAR ROOM')
+    assert.equal(state1.afterSecondW_ls, 'war-room')
+    assert.deepEqual(state1.pageErrors, [])
+    assert.deepEqual(state1.consoleErrors, [])
+
+    // Verify 1280x800 zero-overflow in REX WAR ROOM
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await new Promise((r) => setTimeout(r, 120))
+    const eval1280 = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        document.getElementById('zoomAutoBtn')?.click();
+        await new Promise((r) => setTimeout(r, 100));
+        return {
+          warActive: document.body.classList.contains('war-room-active'),
+          docSH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight
+        };
+      })()`
+    })).result as { value: any }).value
+    assert.equal(eval1280.warActive, true)
+    assert.ok(eval1280.docSH <= eval1280.innerH + 1, `1280x800 War Room overflow: ${eval1280.docSH} > ${eval1280.innerH}`)
+
+    // STATE 2: rexAvailable: false / mode: 'off' -> hard silent fallback
+    snapMode = 'off'
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    const state2 = ((await cdp('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        const res = await fetch('/mock-snap');
+        const nextSnap = await res.json();
+        window.__hqListeners['hq.snapshot'](nextSnap);
+        await new Promise((r) => setTimeout(r, 120));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        const vmSwitch = document.getElementById('viewModeSwitch');
+        const effBtn = document.getElementById('rexEffBtn');
+        const containers = ['tacticalBar', 'brainBay', 'computeBay', 'alertDeskView', 'opsFeedView'];
+        const leakedRexText = containers.filter((id) => /\\brex\\b/i.test(document.getElementById(id)?.innerText || ''));
+        const topbarRex = /\\brex\\b/i.test(document.querySelector('.topbar')?.innerText || '');
+        return {
+          warActive: document.body.classList.contains('war-room-active'),
+          vmDisplay: getComputedStyle(vmSwitch).display,
+          vmOffsetW: vmSwitch.offsetWidth,
+          effDisplay: getComputedStyle(effBtn).display,
+          effOffsetW: effBtn.offsetWidth,
+          leakedRexText,
+          topbarRex,
+          pageErrors: window.__pageErrors,
+          consoleErrors: window.__consoleErrors
+        };
+      })()`
+    })).result as { value: any }).value
+
+    assert.equal(state2.warActive, false, 'war-room-active must be false and [W] a no-op when Rex is off/unavailable')
+    assert.equal(state2.vmDisplay, 'none')
+    assert.equal(state2.vmOffsetW, 0)
+    assert.equal(state2.effDisplay, 'none')
+    assert.equal(state2.effOffsetW, 0)
+    assert.deepEqual(state2.leakedRexText, [])
+    assert.equal(state2.topbarRex, false)
+    assert.deepEqual(state2.pageErrors, [])
+    assert.deepEqual(state2.consoleErrors, [])
   } finally {
     await sess.close()
     srv.close()

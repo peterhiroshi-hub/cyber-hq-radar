@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "cyber-hq-radar",
   "name": "Cyber HQ Radar",
-  "version": "0.7.0",
-  "description": "All-in-one Cyberpunk x Matrix x Gundam/EVA MAGI Command OS for Orca: 3-core MAGI Triad, AT-Field hex radar, flicker-free Synchro oscilloscope, Matrix rain, [F] AUTO resolution fit & [D] FIT SCREEN / SCROLL 1:1, 12-color flat Squads, DEFCON HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host GPU gauges, multi-host Rex terminal telemetry (OSC 7501, trimmed capture & RSI effectiveness drawer), wallboard & deterministic WebCodecs CFR MP4 1080p export.",
+  "version": "0.8.0",
+  "description": "All-in-one Cyberpunk x Matrix x Gundam/EVA MAGI Command OS & Full-Screen Rex War Room for Orca: topbar [COMMAND OS] <-> [REX WAR ROOM] switcher ([W]), 4 permanent EVA Synchro & RSI energy gauges, 3-column unoccluded Rex Mesh cockpit with live block trimmed tails, 3-core MAGI Triad, AT-Field hex radar, Matrix rain, [F] AUTO resolution fit & [D] FIT SCREEN / SCROLL 1:1, 12-color flat Squads, DEFCON HUD, Ops Feed, Alert Desk, Needs You Inspector, multi-host GPU gauges, OSC 7501, wallboard & deterministic WebCodecs CFR MP4 1080p export.",
   "author": {
     "name": "peterhiroshi-hub",
     "url": "https://github.com/peterhiroshi-hub"

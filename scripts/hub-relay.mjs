@@ -258,10 +258,60 @@ function parseRelayOscRecords(raw, ctx) {
   return out
 }
 
+const REX_ANSI_OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+const REX_ANSI_CSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
+const REX_ANSI_ESC_RE = /\x1b[@-Z\\-_]/g
+const REX_CTRL_CHARS_RE = /[\x00-\x08\x0b-\x1f\x7f]/g
+
+function redactRexSecrets(rawText) {
+  if (!rawText) return ''
+  return String(rawText)
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [REDACTED]')
+    .replace(/\b(?:sk|pk)-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/g, '[REDACTED]')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b/g, '[REDACTED]')
+    .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, '[REDACTED]')
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[REDACTED]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED]')
+    .replace(
+      /\b((?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd|token)\s*[:=]\s*['"]?)([^'"\s,;]{6,})(['"]?)/gi,
+      '$1[REDACTED]$3'
+    )
+}
+
+function sanitizeRexTailLines(rawText, maxLines = 3) {
+  if (typeof rawText !== 'string' || !rawText) return []
+  const limit = Math.max(0, Math.floor(maxLines))
+  if (limit === 0) return []
+  const stripped = rawText
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(REX_ANSI_OSC_RE, '')
+    .replace(REX_ANSI_CSI_RE, '')
+    .replace(REX_ANSI_ESC_RE, '')
+    .replace(REX_CTRL_CHARS_RE, '')
+    .replace(/\t/g, '  ')
+  const rawLines = stripped.split('\n').map((l) => l.replace(/\s+$/, ''))
+  while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') rawLines.pop()
+  const nonEmpty = rawLines.filter((l) => l.trim().length > 0)
+  if (nonEmpty.length === 0) return []
+  return nonEmpty.slice(-limit).map((line) => {
+    const clean = redactRexSecrets(line).replace(/\s+$/, '')
+    return clean.length > 160 ? `${clean.slice(0, 159)}…` : clean
+  })
+}
+
+function rexOscStateRank(state) {
+  if (state === 'blocked') return 5
+  if (state === 'error') return 4
+  if (state === 'working') return 3
+  if (state === 'done') return 2
+  if (state === 'idle') return 1
+  return 0
+}
+
 function pickPrimaryOscRecord(records) {
   if (!records.length) return null
-  const rank = (s) => (s === 'blocked' ? 5 : s === 'error' ? 4 : s === 'working' ? 3 : s === 'done' ? 2 : 1)
-  return [...records].sort((a, b) => rank(b.state) - rank(a.state))[0] || null
+  return [...records].sort((a, b) => rexOscStateRank(b.state) - rexOscStateRank(a.state))[0] || null
 }
 
 async function collectLocalRexTelemetry() {
@@ -280,6 +330,10 @@ async function collectLocalRexTelemetry() {
   const hasGuiClient = clientsArr.some((c) => Boolean(c && c.info?.kind === 'app' && c.connection_state !== 'lost'))
 
   const boundedSessions = sessionsList.slice(0, 8).filter((s) => isValidRexId(s?.session_id))
+  const sessions = boundedSessions.map((s) => ({
+    sessionId: String(s.session_id),
+    label: typeof s.label === 'string' && s.label.trim() ? s.label.trim() : null
+  }))
   const sessionViews = await mapConcurrent(boundedSessions, 4, async (sess) => {
     const sid = String(sess.session_id)
     const view = await runRelayRexJson(['session', 'inspect', sid, '--json'])
@@ -380,6 +434,19 @@ async function collectLocalRexTelemetry() {
     })
   }
 
+  const captureTargets = [...blocks]
+    .sort((a, b) => rexOscStateRank(b.oscState) - rexOscStateRank(a.oscState))
+    .slice(0, 6)
+  await mapConcurrent(captureTargets, 4, async (blk) => {
+    const rawCap = await runRelayRexText(['capture', '-b', blk.blockId, '--trim'], 1500).catch(() => null)
+    if (typeof rawCap !== 'string' || !rawCap) return
+    const tailLines = sanitizeRexTailLines(rawCap, 3)
+    if (tailLines.length === 0) return
+    blk.tailLines = tailLines
+    blk.rawBytes = Buffer.byteLength(rawCap, 'utf8')
+    blk.tailBytes = Buffer.byteLength(tailLines.join('\n'), 'utf8')
+  })
+
   const latencyMs = Math.max(1, Date.now() - t0)
   const restorePct = restoreTotalCount > 0 ? Math.round((restoreTrustedCount / restoreTotalCount) * 100) : null
   return {
@@ -393,6 +460,7 @@ async function collectLocalRexTelemetry() {
     restorePct,
     oscCounts,
     hasGuiClient,
+    sessions,
     blocks,
     records
   }
@@ -1339,7 +1407,7 @@ const server = http.createServer((req, res) => {
               const rawLines = capText.split(/\r?\n/)
               while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') rawLines.pop()
               if (rawLines.length > 0) {
-                terminalTail = rawLines.slice(-60)
+                terminalTail = rawLines.slice(-60).map((l) => redactRexSecrets(l))
                 terminalStatus = rexOscStatus?.state || null
                 captureSource = 'rex'
               }
