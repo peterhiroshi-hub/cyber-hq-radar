@@ -13850,6 +13850,9 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
   // 1. Safe working dir & single-line input sanitization
   assert.equal(main.isSafeWorkingDir('/Users/dev/repo'), true)
   assert.equal(main.isSafeWorkingDir('~/src/cyber-hq-radar'), true)
+  assert.equal(main.isSafeWorkingDir('~/repo'), true)
+  assert.equal(main.isSafeWorkingDir('~'), true)
+  assert.equal(main.isSafeWorkingDir('/srv/ws/app'), true)
   assert.equal(main.isSafeWorkingDir('C:\\Work\\repo'), true)
   assert.equal(main.isSafeWorkingDir('/tmp/my workspace/sub-1'), true)
   assert.equal(main.isSafeWorkingDir(''), false)
@@ -13862,6 +13865,12 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
   assert.equal(main.isSafeWorkingDir('/tmp/a\x00b'), false)
   assert.equal(main.isSafeWorkingDir("/tmp/'evil'"), false)
   assert.equal(main.isSafeWorkingDir('/tmp/' + 'a'.repeat(520)), false)
+  assert.equal(main.isSafeWorkingDir('../../etc/passwd'), false)
+  assert.equal(main.isSafeWorkingDir('/Users/dev/../../etc'), false)
+  assert.equal(main.isSafeWorkingDir('~/../../../etc'), false)
+  assert.equal(main.isSafeWorkingDir('..'), false)
+  assert.equal(main.isSafeWorkingDir('~otheruser'), false)
+  assert.equal(main.isSafeWorkingDir('~\\..\\evil'), false)
 
   assert.equal(main.sanitizeSingleLineInput('\x1b[31myes\x1b[0m\r\nnow\x00\x7f\x9b', 240), 'yes now')
   assert.equal(main.sanitizeSingleLineInput('   \n\t\x00  ', 240), '')
@@ -13898,6 +13907,64 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
     text: 'y'
   })
   assert.equal(badDefSend.sent, false)
+  for (const badTxt of ['yes\nrm -rf /', 'yes\rno', 'yes\x00evil', '\x1b[31mhi', '   ', 'a'.repeat(241)]) {
+    const strictReject = await main.defaultRexProbeRunner.sendBlockInput!({
+      hostId: 'local',
+      isLocal: true,
+      blockId: 'blk-ok',
+      text: badTxt
+    })
+    assert.equal(strictReject.sent, false, `defaultRexProbeRunner.sendBlockInput must strictly reject ${JSON.stringify(badTxt)}`)
+  }
+
+  // P1-2 pre-snapshot fail-closed check: hq.sendRexDecision before initial snapshot populates must fail closed
+  const preSnapSendCalls: any[] = []
+  const preSnapHost = mockHost({
+    results: {
+      'settings.get': { settings: { rexIntegration: 'on' } },
+      'workspace.list': { workspaces: [], truncated: false },
+      'agents.list': { agents: [] }
+    }
+  })
+  const preSnapMod = {
+    default: (orca: any) =>
+      main.default(orca, async () => ({}), async () => null, async () => ({ saved: false, path: null, bytes: 0, format: 'mp4' }), async () => true, async () => null, noopHubRelay, undefined, {
+        eagerWallServer: false,
+        rexProbeRunner: {
+          async discoverHosts() { return [] },
+          async probeHost() {
+            return {
+              available: false,
+              sessionCount: 0,
+              blockCount: 0,
+              restoreTrustedCount: 0,
+              restoreTotalCount: 0,
+              restorePct: null,
+              oscCounts: { working: 0, blocked: 0, done: 0, error: 0 },
+              sessions: [],
+              blocks: []
+            }
+          },
+          async sendBlockInput(params) {
+            preSnapSendCalls.push(params)
+            return { sent: true, detail: 'should not run' }
+          }
+        }
+      }),
+    deactivate: main.deactivate
+  }
+  const wPreSnap = await mountWorker(preSnapMod, { host: preSnapHost })
+  try {
+    const preSnapRes = await wPreSnap.request('hq.sendRexDecision', {
+      host: 'local',
+      blockId: 'blk-blocked',
+      decision: 'approve'
+    })
+    assert.equal(preSnapRes.sent, false, 'hq.sendRexDecision must fail closed before snapshot populates target block')
+    assert.equal(preSnapSendCalls.length, 0)
+  } finally {
+    await wPreSnap.deactivate()
+  }
 
   // 4. Worker IPC handlers with mocked runners & CLI argv verification
   const launchCalls: any[] = []
@@ -13995,7 +14062,12 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
   try {
     await w.request('hq.getSnapshot')
 
-    // 4a. hq.launchRexTerminal validation & dispatch
+    // 4a. hq.launchRexTerminal validation & dispatch + P1-1 rogue host rejection
+    const rogueHostTerm = await w.request('hq.launchRexTerminal', { host: 'evil.attacker.com', cwd: '/tmp' })
+    assert.equal(rogueHostTerm.launched, false)
+    assert.match(rogueHostTerm.detail, /^Invalid host target/)
+    assert.equal(launchCalls.length, 0)
+
     const badHostTerm = await w.request('hq.launchRexTerminal', { host: 'gpu;id', cwd: '/tmp' })
     assert.equal(badHostTerm.launched, false)
     assert.match(badHostTerm.detail, /^Invalid /)
@@ -14003,6 +14075,10 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
     const badCwdTerm = await w.request('hq.launchRexTerminal', { host: 'local', cwd: '/tmp/foo;whoami' })
     assert.equal(badCwdTerm.launched, false)
     assert.match(badCwdTerm.detail, /^Invalid /)
+
+    const badTraversalTerm = await w.request('hq.launchRexTerminal', { host: 'local', cwd: '/Users/dev/../../etc' })
+    assert.equal(badTraversalTerm.launched, false)
+    assert.match(badTraversalTerm.detail, /^Invalid /)
 
     const okTerm = await w.request('hq.launchRexTerminal', { host: 'gpu-box', cwd: '/srv/gpu/repo', sessionLabel: 'ops check!', attachGui: true })
     assert.equal(okTerm.launched, true)
@@ -14057,6 +14133,16 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
     assert.equal(badHostPreset.dispatched, false)
     assert.match(badHostPreset.detail, /^Invalid /)
 
+    const rogueHostProbe = await w.request('hq.dispatchCommanderIntent', {
+      targetType: 'host',
+      host: 'evil.attacker.com',
+      intent: 'health-probe',
+      probePreset: 'health-probe'
+    })
+    assert.equal(rogueHostProbe.dispatched, false)
+    assert.match(rogueHostProbe.detail, /^Invalid host target/)
+    assert.equal(probeCalls.length, 0)
+
     for (const preset of ['health-probe', 'gpu-vram', 'disk-df', 'git-status'] as const) {
       const okProbe = await w.request('hq.dispatchCommanderIntent', {
         targetType: 'host',
@@ -14070,7 +14156,15 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
     }
     assert.equal(probeCalls.length, 4)
 
-    // 4c. hq.sendRexDecision: blocked-only enforcement + ANSI/control sanitization
+    // 4c. hq.sendRexDecision: blocked-only enforcement + P1-1 rogue host + P1-2 strict custom text validation
+    const rogueHostDec = await w.request('hq.sendRexDecision', {
+      host: 'evil.attacker.com',
+      blockId: 'blk-blocked',
+      decision: 'approve'
+    })
+    assert.equal(rogueHostDec.sent, false)
+    assert.match(rogueHostDec.detail, /^Invalid host target/)
+
     const nonBlockedRes = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-working', decision: 'approve' })
     assert.equal(nonBlockedRes.sent, false)
     assert.match(nonBlockedRes.detail, /not in blocked state/i)
@@ -14079,9 +14173,25 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
     assert.equal(unknownBlockRes.sent, false)
     assert.match(unknownBlockRes.detail, /not found/i)
 
-    const emptyCustomRes = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-blocked', decision: 'custom', text: '\x1b[31m\x00\n' })
-    assert.equal(emptyCustomRes.sent, false)
-    assert.match(emptyCustomRes.detail, /^Invalid /)
+    for (const badCustom of [
+      '\x1b[31m\x00\n',
+      'yes\nrm -rf /',
+      'yes\rno',
+      'yes\x00evil',
+      '\x1b[31mhi',
+      '   ',
+      'a'.repeat(241)
+    ]) {
+      const badCustomRes = await w.request('hq.sendRexDecision', {
+        host: 'local',
+        blockId: 'blk-blocked',
+        decision: 'custom',
+        text: badCustom
+      })
+      assert.equal(badCustomRes.sent, false, `Must strictly reject unsafe custom reply ${JSON.stringify(badCustom)}`)
+      assert.match(badCustomRes.detail, /^Invalid /)
+    }
+    assert.equal(sendCalls.length, 0, 'Rejected decisions must produce 0 CLI sends')
 
     const okApprove = await w.request('hq.sendRexDecision', { host: 'local', blockId: 'blk-blocked', decision: 'approve' })
     assert.equal(okApprove.sent, true)
@@ -14091,7 +14201,7 @@ test('v0.10.0 unit: validators, POSIX SSH quoting, hq.launchRexTerminal, hq.disp
       host: 'local',
       blockId: 'blk-blocked',
       decision: 'custom',
-      text: '\x1b[32mproceed\x1b[0m\r\nstep 2\x00'
+      text: 'proceed step 2'
     })
     assert.equal(okCustom.sent, true)
     assert.equal(sendCalls.length, 3)
@@ -14232,7 +14342,7 @@ test('v0.10.0 security: HTTP wallboard enforces X-HQ-Token timingSafeEqual, Orig
       assert.equal(okRes.status, 200, `${ep.path} must accept trusted same-origin X-HQ-Token mutation`)
     }
 
-    // 3. Invalid payload returns 400
+    // 3. Invalid payload returns 400 + P1-1 rogue host / P1-2 strict custom text return 400
     const badHostIntent = await fetch(`${base}/api/commander-intent`, {
       method: 'POST',
       headers: {
@@ -14244,6 +14354,36 @@ test('v0.10.0 security: HTTP wallboard enforces X-HQ-Token timingSafeEqual, Orig
       body: JSON.stringify({ targetType: 'host', host: 'local', intent: 'whoami', probePreset: null })
     })
     assert.equal(badHostIntent.status, 400)
+
+    const rogueLaunchHttp = await fetch(`${base}/api/launch-rex-terminal`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HQ-Token': wallToken,
+        'Sec-Fetch-Site': 'same-origin',
+        Origin: `http://127.0.0.1:${wallPort}`
+      },
+      body: JSON.stringify({ host: 'evil.attacker.com', cwd: '/tmp' })
+    })
+    assert.equal(rogueLaunchHttp.status, 400)
+
+    const badCustomDecHttp = await fetch(`${base}/api/rex-decision`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HQ-Token': wallToken,
+        'Sec-Fetch-Site': 'same-origin',
+        Origin: `http://127.0.0.1:${wallPort}`
+      },
+      body: JSON.stringify({ host: 'local', blockId: 'blk-1', decision: 'custom', text: 'yes\nrm -rf /' })
+    })
+    assert.equal(badCustomDecHttp.status, 400)
+
+    // 4. P1-4 Malformed percent-encoding in query string returns 400 cleanly without crashing the server
+    const malformedQueryRes = await fetch(`http://127.0.0.1:${wallPort}/?token=%E0%A4%A`)
+    assert.equal(malformedQueryRes.status, 400)
+    const afterMalformedSnap = await fetch(`${base}/api/snapshot?token=${encodeURIComponent(wallToken)}`)
+    assert.equal(afterMalformedSnap.status, 200)
   } finally {
     await w.deactivate()
   }
@@ -14314,7 +14454,7 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
               sessionId: 'sess-loc',
               sessionLabel: 'control',
               label: 'orion-gate',
-              cwd: '/Users/dev/ws/cyber-hq-radar',
+              cwd: null,
               processName: 'codex',
               oscState: 'blocked',
               oscKind: 'permission',
@@ -14659,6 +14799,11 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
         await new Promise((r) => setTimeout(r, 40));
         const hostFilterAfterLaunch = document.querySelector('.wr-host-node[data-wr-host="gpu-box"]')?.classList.contains('selected') || false;
 
+        // P2-2: block card with null blk.cwd falls back to worker.workspacePath on data-wr-cwd & [+ TERM]
+        const orionCardCwd = document.querySelector('.wr-block-card[data-wr-block="blk-orion"]')?.getAttribute('data-wr-cwd') || '';
+        document.querySelector('.wr-block-card[data-wr-block="blk-orion"] [data-wr-action="launch-term"]')?.click();
+        await new Promise((r) => setTimeout(r, 40));
+
         // Click + TERM on blk-gpu-1 block card -> must launch with cwd without opening Session Inspector
         document.querySelector('.wr-block-card[data-wr-block="blk-gpu-1"] [data-wr-action="launch-term"]')?.click();
         await new Promise((r) => setTimeout(r, 40));
@@ -14713,6 +14858,18 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
         await new Promise((r) => setTimeout(r, 50));
         const closedAfterDispatch = !(document.getElementById('cmdIntentOverlay')?.classList.contains('open'));
 
+        // P2-1: Pressing bare 'k' while unfocused toggles #cmdIntentOverlay CLOSED, while W/R remain blocked
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 40));
+        const openForToggle = document.getElementById('cmdIntentOverlay')?.classList.contains('open') || false;
+        if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 25));
+        const warRoomStillOnDuringOverlay = document.body.classList.contains('war-room-active');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 30));
+        const closedOnSecondK = !(document.getElementById('cmdIntentOverlay')?.classList.contains('open'));
+
         // Reopen [K] -> switch to @HOST tab -> confirm zero raw shell box & dispatch allowlisted GPU VRAM probe -> Escape closes
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
         await new Promise((r) => setTimeout(r, 30));
@@ -14748,6 +14905,7 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
           hostTermOnline,
           hostTermOffline,
           blockTermCount,
+          orionCardCwd,
           hostFilterAfterLaunch,
           inspectorOpenedOnTerm,
           blockedDecCount,
@@ -14761,6 +14919,9 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
           openedWhileTyping,
           openOnK,
           closedAfterDispatch,
+          openForToggle,
+          warRoomStillOnDuringOverlay,
+          closedOnSecondK,
           hostPaneInputs,
           hostPaneProbeBtns,
           closedOnEsc,
@@ -14786,9 +14947,11 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
     assert.equal(res1920.hostFilterAfterLaunch, false)
     assert.equal(res1920.inspectorOpenedOnTerm, false)
     assert.equal(res1920.inspectCallsCount, 0)
-    assert.equal(res1920.launchCalls.length, 2)
+    assert.equal(res1920.orionCardCwd, '/Users/dev/ws/cyber-hq-radar')
+    assert.equal(res1920.launchCalls.length, 3)
     assert.equal(res1920.launchCalls[0].host, 'gpu-box')
-    assert.equal(res1920.launchCalls[1].cwd, '/srv/gpu/eval')
+    assert.equal(res1920.launchCalls[1].cwd, '/Users/dev/ws/cyber-hq-radar')
+    assert.equal(res1920.launchCalls[2].cwd, '/srv/gpu/eval')
 
     assert.equal(res1920.blockedDecCount, 1)
     assert.equal(res1920.workingDecCount, 0)
@@ -14806,6 +14969,9 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
     assert.equal(res1920.openedWhileTyping, false, '[K] must not trigger while typing inside input')
     assert.equal(res1920.openOnK, true)
     assert.equal(res1920.closedAfterDispatch, true)
+    assert.equal(res1920.openForToggle, true)
+    assert.equal(res1920.warRoomStillOnDuringOverlay, true, '[W] must remain blocked while #cmdIntentOverlay is open')
+    assert.equal(res1920.closedOnSecondK, true, 'Second [K] while unfocused must close #cmdIntentOverlay')
     assert.equal(res1920.hostPaneInputs, 1, 'Host pane must only have optional CWD input, zero arbitrary shell box')
     assert.equal(res1920.hostPaneProbeBtns, 4)
     assert.equal(res1920.closedOnEsc, true)
@@ -14867,12 +15033,17 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
     assert.ok(res2560.conduitCount > 0)
     assert.equal(res2560.clampedCount, 0)
 
-    // 3. 100% invisible No-Rex / 'off' silent fallback
+    // 3. 100% invisible No-Rex / 'off' silent fallback (even if #cmdIntentOverlay is currently open!)
     snapMode = 'off'
     const offRes = ((await cdp('Runtime.evaluate', {
       awaitPromise: true,
       returnByValue: true,
       expression: `(async () => {
+        // Open #cmdIntentOverlay BEFORE offSnap arrives to verify immediate lockdown close
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 30));
+        const openBeforeOff = document.getElementById('cmdIntentOverlay')?.classList.contains('open') || false;
+
         const r = await fetch('/mock-snap');
         const nextSnap = await r.json();
         window.__hqListeners['hq.snapshot'](nextSnap);
@@ -14880,10 +15051,14 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
         await new Promise((r) => setTimeout(r, 40));
         const cmdBtn = document.getElementById('cmdIntentBtn');
+        const quickTermBtn = document.getElementById('wrQuickTermBtn');
         const cmdOverlay = document.getElementById('cmdIntentOverlay');
         return {
+          openBeforeOff,
           warActive: document.body.classList.contains('war-room-active'),
           cmdBtnOffsetW: cmdBtn ? cmdBtn.offsetWidth : -1,
+          cmdBtnDisplay: cmdBtn ? cmdBtn.style.display : '',
+          quickTermDisplay: quickTermBtn ? quickTermBtn.style.display : '',
           overlayOpen: cmdOverlay ? cmdOverlay.classList.contains('open') : false,
           overlayDisplay: cmdOverlay ? getComputedStyle(cmdOverlay).display : '',
           pageErrors: window.__pageErrors,
@@ -14892,8 +15067,11 @@ test('v0.10.0 Chrome 146 CDP E2E: [+ TERM], [K] Intent Bar + guards, 2-step arme
       })()`
     })).result as { value: any }).value
 
+    assert.equal(offRes.openBeforeOff, true)
     assert.equal(offRes.warActive, false)
     assert.equal(offRes.cmdBtnOffsetW, 0)
+    assert.equal(offRes.cmdBtnDisplay, 'none')
+    assert.equal(offRes.quickTermDisplay, 'none')
     assert.equal(offRes.overlayOpen, false)
     assert.equal(offRes.overlayDisplay, 'none')
     assert.deepEqual(offRes.pageErrors, [])

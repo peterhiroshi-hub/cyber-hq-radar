@@ -2531,12 +2531,23 @@ export function isSafeWorkingDir(raw: unknown): raw is string {
   if (trimmed.length < 1 || trimmed.length > 512) return false
   if (trimmed.startsWith('-')) return false
   if (/[;|&$`<>(){}*?!'"]/.test(trimmed)) return false
+  if (/(?:^|[\\/])\.\.(?:$|[\\/])/.test(trimmed)) return false
+  if (trimmed.startsWith('~')) {
+    return (trimmed === '~' || trimmed.startsWith('~/')) && !trimmed.includes('\\')
+  }
   return (
     trimmed.startsWith('/') ||
-    trimmed.startsWith('~') ||
     /^[a-zA-Z]:[\\/]/.test(trimmed) ||
     /^[a-zA-Z0-9._]/.test(trimmed)
   )
+}
+
+export function validateStrictDecisionText(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  if (/[\r\n\x00-\x1f\x7f-\x9f]/.test(raw)) return null
+  const trimmed = raw.trim()
+  if (trimmed.length < 1 || trimmed.length > 240) return null
+  return trimmed
 }
 
 export function sanitizeSingleLineInput(raw: unknown, maxLen: number): string {
@@ -3094,12 +3105,12 @@ export const defaultRexProbeRunner: RexHostProbeRunner = {
     if (!isValidRexId(blockId)) {
       return { sent: false, detail: 'Invalid Rex block ID' }
     }
-    const cleanText = sanitizeSingleLineInput(text, 240)
-    if (!cleanText) {
-      return { sent: false, detail: 'Invalid decision input' }
+    const validText = validateStrictDecisionText(text)
+    if (!validText) {
+      return { sent: false, detail: 'Invalid custom decision text' }
     }
     const cliOpts = { isLocal, sshTarget, rexHostLabel, timeoutMs: 2500 }
-    const sendOut = await runRexCliText(['send', '-b', blockId.trim(), '--', cleanText], cliOpts)
+    const sendOut = await runRexCliText(['send', '-b', blockId.trim(), '--', validText], cliOpts)
     if (sendOut === null) {
       return { sent: false, detail: `Failed to send input to block ${blockId.trim()}` }
     }
@@ -5222,16 +5233,29 @@ function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let raw = ''
     let total = 0
+    let settled = false
+    const fail = (err: unknown) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    }
+    req.on('error', (err) => {
+      fail(err)
+    })
     req.on('data', (chunk) => {
+      if (settled) return
       const s = typeof chunk === 'string' ? chunk : String(chunk)
       total += s.length
       if (total > 64 * 1024 * 1024) {
-        reject(new Error('Body too large'))
+        try { req.destroy?.() } catch {}
+        fail(new Error('Body too large'))
         return
       }
       raw += s
     })
     req.on('end', () => {
+      if (settled) return
+      settled = true
       try {
         resolve(raw ? JSON.parse(raw) : {})
       } catch (err) {
@@ -6314,16 +6338,14 @@ export default function activate(
         rexProbeRunner.captureBlock
       ) {
         rexCaptureAttempted = true
-        const hostEp = extractEndpointHost(snapHost?.endpoint)
-        const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
-        const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
-        const cap = (host === 'local' || rexHostLabelsByHost.get(host) || sshTarget)
+        const rexTarget = resolveKnownRexHostTarget(cfgForInspect, host)
+        const cap = rexTarget.ok
           ? await rexProbeRunner
               .captureBlock({
                 hostId: host,
                 isLocal: host === 'local',
-                sshTarget,
-                rexHostLabel: rexHostLabelsByHost.get(host) || null,
+                sshTarget: rexTarget.sshTarget,
+                rexHostLabel: rexTarget.rexHostLabel,
                 blockId: matchedRexBlock.blockId
               })
               .catch(() => null)
@@ -6382,16 +6404,14 @@ export default function activate(
       rexProbeRunner.captureBlock
     ) {
       rexCaptureAttempted = true
-      const hostEp = extractEndpointHost(snapHost?.endpoint)
-      const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForInspect, host, hostEp)
-      const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
-      const cap = (host === 'local' || rexHostLabelsByHost.get(host) || sshTarget)
+      const rexTarget = resolveKnownRexHostTarget(cfgForInspect, host)
+      const cap = rexTarget.ok
         ? await rexProbeRunner
             .captureBlock({
               hostId: host,
               isLocal: host === 'local',
-              sshTarget,
-              rexHostLabel: rexHostLabelsByHost.get(host) || null,
+              sshTarget: rexTarget.sshTarget,
+              rexHostLabel: rexTarget.rexHostLabel,
               blockId: matchedRexBlock.blockId
             })
             .catch(() => null)
@@ -6579,6 +6599,30 @@ export default function activate(
     }
   }
 
+  const resolveKnownRexHostTarget = (
+    cfg: PluginConfig,
+    host: HostId,
+    snapForHost: HqSnapshot | null = latestSnapshot
+  ): { ok: true; sshTarget: string | null; rexHostLabel: string | null } | { ok: false } => {
+    if (host === 'local') {
+      return { ok: true, sshTarget: null, rexHostLabel: null }
+    }
+    const snapHost = (snapForHost?.hosts || []).find((h) => h.id === host) || null
+    const rexHostLabel = rexHostLabelsByHost.get(host) || null
+    const configuredSsh = cfg.sshTargets?.[host] || cfg.sshTargets?.[host.toLowerCase()] || null
+    const isKnownHost = Boolean(snapHost || rexHostLabel || configuredSsh)
+    if (!isKnownHost) {
+      return { ok: false }
+    }
+    const hostEp = extractEndpointHost(snapHost?.endpoint)
+    const candidateSsh = configuredSsh || lookupSshTarget(cfg, host, hostEp)
+    const sshTarget = candidateSsh && isValidSshTarget(candidateSsh) ? candidateSsh : null
+    if (!rexHostLabel && !sshTarget) {
+      return { ok: false }
+    }
+    return { ok: true, sshTarget, rexHostLabel }
+  }
+
   const handleOpenRexSession = async (input: OpenRexSessionInput): Promise<OpenRexSessionOutput> => {
     const rawHost = input?.host === undefined || input?.host === null ? 'local' : String(input.host).trim()
     const host: HostId = rawHost || 'local'
@@ -6597,14 +6641,11 @@ export default function activate(
     if (cfgForOpen.rexIntegration === 'off') {
       return { opened: false, mode: 'none', detail: 'Rex integration is turned off in settings' }
     }
-    const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
-    const hostEp = extractEndpointHost(snapHost?.endpoint)
-    const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForOpen, host, hostEp)
-    const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
-    const rexHostLabel = rexHostLabelsByHost.get(host) || null
-    if (host !== 'local' && !rexHostLabel && !sshTarget) {
+    const rexTarget = resolveKnownRexHostTarget(cfgForOpen, host)
+    if (!rexTarget.ok) {
       return { opened: false, mode: 'none', detail: 'Invalid host target' }
     }
+    const { sshTarget, rexHostLabel } = rexTarget
     if (!rexProbeRunner.openSession) {
       return { opened: false, mode: 'none', detail: 'Rex session opener unavailable' }
     }
@@ -6644,14 +6685,11 @@ export default function activate(
     if (cfgForLaunch.rexIntegration === 'off') {
       return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Rex integration is turned off in settings' }
     }
-    const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
-    const hostEp = extractEndpointHost(snapHost?.endpoint)
-    const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForLaunch, host, hostEp)
-    const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
-    const rexHostLabel = rexHostLabelsByHost.get(host) || null
-    if (host !== 'local' && !rexHostLabel && !sshTarget) {
+    const rexTarget = resolveKnownRexHostTarget(cfgForLaunch, host)
+    if (!rexTarget.ok) {
       return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Invalid host target' }
     }
+    const { sshTarget, rexHostLabel } = rexTarget
     if (!rexProbeRunner.launchTerminal) {
       return { launched: false, mode: 'none', host, sessionId: null, blockId: null, detail: 'Rex terminal launcher unavailable' }
     }
@@ -6712,14 +6750,11 @@ export default function activate(
       if (cfgForProbe.rexIntegration === 'off') {
         return { dispatched: false, route: 'none', target: host, detail: 'Rex integration is turned off in settings' }
       }
-      const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
-      const hostEp = extractEndpointHost(snapHost?.endpoint)
-      const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForProbe, host, hostEp)
-      const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
-      const rexHostLabel = rexHostLabelsByHost.get(host) || null
-      if (host !== 'local' && !rexHostLabel && !sshTarget) {
+      const rexTarget = resolveKnownRexHostTarget(cfgForProbe, host)
+      if (!rexTarget.ok) {
         return { dispatched: false, route: 'none', target: host, detail: 'Invalid host target' }
       }
+      const { sshTarget, rexHostLabel } = rexTarget
       if (!rexProbeRunner.runHostProbe) {
         return { dispatched: false, route: 'none', target: host, detail: 'Rex host probe runner unavailable' }
       }
@@ -6838,7 +6873,7 @@ export default function activate(
         ? 'y'
         : decision === 'deny'
           ? 'n'
-          : sanitizeSingleLineInput(input?.text, 240)
+          : validateStrictDecisionText(input?.text)
     if (!payloadText) {
       return { sent: false, host, blockId, detail: 'Invalid custom decision text' }
     }
@@ -6848,24 +6883,20 @@ export default function activate(
       return { sent: false, host, blockId, detail: 'Rex integration is turned off in settings' }
     }
 
-    if (latestSnapshot && Array.isArray(latestSnapshot.hosts) && latestSnapshot.hosts.length > 0) {
-      const snapHost = latestSnapshot.hosts.find((h) => h.id === host) || null
-      const snapBlock = snapHost?.rex?.blocks?.find((b) => b.blockId === blockId) || null
-      if (!snapBlock) {
-        return { sent: false, host, blockId, detail: 'Invalid: block not found on host' }
-      }
-      if (snapBlock.oscState !== 'blocked') {
-        return { sent: false, host, blockId, detail: 'Invalid: block is not in blocked state' }
-      }
-    }
-
-    const snapHost = (latestSnapshot?.hosts || []).find((h) => h.id === host) || null
-    const hostEp = extractEndpointHost(snapHost?.endpoint)
-    const rawSshTarget = host === 'local' ? null : lookupSshTarget(cfgForDec, host, hostEp)
-    const sshTarget = rawSshTarget && isValidSshTarget(rawSshTarget) ? rawSshTarget : null
-    const rexHostLabel = rexHostLabelsByHost.get(host) || null
-    if (host !== 'local' && !rexHostLabel && !sshTarget) {
+    const curSnap = latestSnapshot || (await refreshAndBroadcast({ queueIfInflight: false }).catch(() => null))
+    const rexTarget = resolveKnownRexHostTarget(cfgForDec, host, curSnap)
+    if (!rexTarget.ok) {
       return { sent: false, host, blockId, detail: 'Invalid host target' }
+    }
+    const { sshTarget, rexHostLabel } = rexTarget
+
+    const snapHost = (curSnap?.hosts || []).find((h) => h.id === host) || null
+    const snapBlock = snapHost?.rex?.blocks?.find((b) => b.blockId === blockId) || null
+    if (!curSnap || !snapBlock) {
+      return { sent: false, host, blockId, detail: 'Invalid: block not found on host' }
+    }
+    if (snapBlock.oscState !== 'blocked') {
+      return { sent: false, host, blockId, detail: 'Invalid: block is not in blocked state' }
     }
     if (!rexProbeRunner.sendBlockInput) {
       return { sent: false, host, blockId, detail: 'Rex input sender unavailable' }
@@ -7221,12 +7252,18 @@ export default function activate(
         const pathname = qIdx >= 0 ? reqUrl.slice(0, qIdx) : reqUrl
         const queryStr = qIdx >= 0 ? reqUrl.slice(qIdx + 1) : ''
         const params = new Map<string, string>()
-        for (const pair of queryStr.split('&')) {
-          if (!pair) continue
-          const eq = pair.indexOf('=')
-          const k = eq >= 0 ? decodeURIComponent(pair.slice(0, eq)) : decodeURIComponent(pair)
-          const v = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : ''
-          params.set(k, v)
+        try {
+          for (const pair of queryStr.split('&')) {
+            if (!pair) continue
+            const eq = pair.indexOf('=')
+            const k = eq >= 0 ? decodeURIComponent(pair.slice(0, eq)) : decodeURIComponent(pair)
+            const v = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : ''
+            params.set(k, v)
+          }
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'text/plain' })
+          res.end('Bad request')
+          return
         }
         if (pathname === '/favicon.ico' && req.method === 'GET') {
           res.writeHead(204)
