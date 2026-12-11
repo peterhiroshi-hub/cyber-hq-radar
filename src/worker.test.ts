@@ -11364,14 +11364,15 @@ test('v0.7.0 R1: SSH injection & host validation, GUI app client filter, block-o
 
   // 3. Synthetic REX_BIN verifies probeHost GUI client filter + block-only openSession focus
   const tmpBinDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cyber-hq-rex-r1-'))
+  const fakeRexImpl = path.join(tmpBinDir, 'rex-impl.cjs')
   const fakeRexPath = path.join(tmpBinDir, 'rex')
   const rexCallsLog = path.join(tmpBinDir, 'calls.log')
   const prevRexBin = process.env.REX_BIN
+  const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
   try {
     await fs.writeFile(
-      fakeRexPath,
-      `#!/usr/bin/env node
-const fs = require('node:fs');
+      fakeRexImpl,
+      `const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(rexCallsLog)}, JSON.stringify(args) + '\\n');
 const joined = args.join(' ');
@@ -11392,6 +11393,11 @@ if (joined.includes('whoami --json')) {
   console.log('{}');
 }
 `,
+      'utf8'
+    )
+    await fs.writeFile(
+      fakeRexPath,
+      `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(fakeRexImpl)} "$@"\n`,
       { mode: 0o755 }
     )
     process.env.REX_BIN = fakeRexPath

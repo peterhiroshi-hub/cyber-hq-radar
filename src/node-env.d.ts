@@ -36,7 +36,7 @@ declare module 'node:util' {
 
 declare const process: {
   env: Record<string, string | undefined>
-  execPath?: string
+  execPath: string
 }
 
 declare module 'node:os' {
@@ -55,6 +55,7 @@ declare module 'node:os' {
 }
 
 declare module 'node:path' {
+  export const delimiter: string
   export function join(...paths: string[]): string
   export function basename(p: string): string
   export function dirname(p: string): string
@@ -65,11 +66,16 @@ declare module 'node:url' {
 }
 
 declare module 'node:fs/promises' {
+  export const constants: { F_OK: number; R_OK: number; W_OK: number; X_OK: number }
   export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<string | undefined>
-  export function writeFile(path: string, data: Uint8Array | string, options?: { mode?: number }): Promise<void>
+  export function writeFile(
+    path: string,
+    data: Uint8Array | string,
+    options?: { mode?: number; encoding?: string } | 'utf8'
+  ): Promise<void>
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function chmod(path: string, mode: number): Promise<void>
-  export function access(path: string): Promise<void>
+  export function access(path: string, mode?: number): Promise<void>
   export function readdir(path: string): Promise<string[]>
   export function mkdtemp(prefix: string): Promise<string>
   export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
@@ -128,7 +134,11 @@ declare module 'node:https' {
 declare const __dirname: string | undefined
 
 interface Buffer extends Uint8Array {
-  toString(encoding?: string): string
+  toString(encoding?: string, start?: number, end?: number): string
+  readUInt8(offset?: number): number
+  readUInt16BE(offset?: number): number
+  readUInt32BE(offset?: number): number
+  readBigUInt64BE(offset?: number): bigint
 }
 
 declare const Buffer: {
