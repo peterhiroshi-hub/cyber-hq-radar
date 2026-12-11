@@ -472,6 +472,56 @@ export type OpenRexSessionOutput = {
   detail: string
 }
 
+export type LaunchRexTerminalInput = {
+  host?: HostId | null
+  cwd?: string | null
+  sessionLabel?: string | null
+  attachGui?: boolean
+}
+
+export type LaunchRexTerminalOutput = {
+  launched: boolean
+  mode: 'gui_attached' | 'session_created' | 'app_launch' | 'none'
+  host: HostId
+  sessionId: string | null
+  blockId: string | null
+  detail: string
+}
+
+export type HostProbePreset = 'health-probe' | 'gpu-vram' | 'disk-df' | 'git-status'
+
+export type DispatchCommanderIntentInput = {
+  targetType: 'auto' | 'bot' | 'host'
+  botName?: string | null
+  host?: HostId | null
+  intent: string
+  probePreset?: HostProbePreset | null
+}
+
+export type DispatchCommanderIntentOutput = {
+  dispatched: boolean
+  route: 'orca_bot' | 'rex_probe' | 'none'
+  target: string
+  messageId?: string | null
+  sessionId?: string | null
+  blockId?: string | null
+  detail: string
+}
+
+export type SendRexDecisionInput = {
+  host?: HostId | null
+  blockId: string
+  decision: 'approve' | 'deny' | 'custom'
+  text?: string | null
+}
+
+export type SendRexDecisionOutput = {
+  sent: boolean
+  host: HostId
+  blockId: string
+  detail: string
+}
+
 export type SaveVideoInput = {
   base64: string
   mimeType?: string
@@ -526,6 +576,9 @@ declare module 'orca' {
     'hq.openSession': { input: OpenSessionInput; output: OpenSessionOutput }
     'hq.inspectSession': { input: InspectSessionInput; output: InspectSessionOutput }
     'hq.openRexSession': { input: OpenRexSessionInput; output: OpenRexSessionOutput }
+    'hq.launchRexTerminal': { input: LaunchRexTerminalInput; output: LaunchRexTerminalOutput }
+    'hq.dispatchCommanderIntent': { input: DispatchCommanderIntentInput; output: DispatchCommanderIntentOutput }
+    'hq.sendRexDecision': { input: SendRexDecisionInput; output: SendRexDecisionOutput }
     'hq.openNeedsYou': { input: OpenNeedsYouInput; output: OpenNeedsYouOutput }
     'hq.openTasksView': { output: OpenNeedsYouOutput }
     'hq.saveVideo': { input: SaveVideoInput; output: SaveVideoOutput }

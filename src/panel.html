@@ -3499,6 +3499,295 @@
   body.density-compact .wr-g-ring { width: 28px; height: 28px; }
   body.density-compact .wr-g-val { font-size: 12.5px; }
 
+  /* v0.10.0 Commander Control Loop UI ([+ TERM], [K] INTENT, WAIT ON YOU Inline Decisions) */
+  .wr-corridor-top {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    width: 100%;
+    padding: 0 2px;
+  }
+  .wr-cmd-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    pointer-events: auto;
+  }
+  .wr-cmd-btn {
+    font-family: var(--mono);
+    font-size: 7.2px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    padding: 1.5px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.14s ease;
+  }
+  .wr-cmd-btn.term {
+    color: var(--emerald);
+    border: 1px solid rgba(0, 255, 157, 0.52);
+    background: rgba(0, 255, 157, 0.10);
+  }
+  .wr-cmd-btn.term:hover { background: rgba(0, 255, 157, 0.24); color: #fff; }
+  .wr-cmd-btn.intent {
+    color: #03121b;
+    border: 1px solid #7fffe0;
+    background: linear-gradient(135deg, #00f0ff, #00ff9d);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.26);
+  }
+  .wr-cmd-btn.intent:hover { filter: brightness(1.1); box-shadow: 0 0 14px rgba(0, 255, 157, 0.45); }
+
+  .wr-hn-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .wr-host-term-btn {
+    font-family: var(--mono);
+    font-size: 6.8px;
+    font-weight: 800;
+    padding: 1px 4.5px;
+    border-radius: 3px;
+    border: 1px solid rgba(0, 255, 157, 0.52);
+    background: rgba(0, 255, 157, 0.10);
+    color: var(--emerald);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .wr-host-term-btn:hover { background: rgba(0, 255, 157, 0.24); color: #fff; }
+  .wr-bc-btn.term-launch {
+    color: #7fffe0;
+    border-color: rgba(0, 255, 157, 0.46);
+    background: rgba(0, 255, 157, 0.08);
+  }
+  .wr-bc-btn.term-launch:hover { background: rgba(0, 255, 157, 0.24); color: #fff; }
+
+  .wr-decision-strip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 1px;
+  }
+  body.density-compact .wr-decision-strip { margin-top: 0; gap: 3px; }
+  body.density-compact .wr-dec-btn { padding: 0.5px 5px; font-size: 6.5px; line-height: 1.15; }
+  .wr-dec-btn {
+    font-family: var(--mono);
+    font-size: 7px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 1.5px 6px;
+    border-radius: 3px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.12s ease;
+  }
+  .wr-dec-btn.approve {
+    color: var(--emerald);
+    border: 1px solid rgba(0, 255, 157, 0.52);
+    background: rgba(0, 255, 157, 0.10);
+  }
+  .wr-dec-btn.approve:hover { background: rgba(0, 255, 157, 0.24); color: #fff; }
+  .wr-dec-btn.deny {
+    color: #ff8ca8;
+    border: 1px solid rgba(255, 42, 133, 0.55);
+    background: rgba(255, 42, 133, 0.12);
+  }
+  .wr-dec-btn.deny:hover { background: rgba(255, 42, 133, 0.26); color: #fff; }
+  .wr-dec-btn.reply {
+    color: var(--cyan);
+    border: 1px solid rgba(0, 240, 255, 0.44);
+    background: rgba(0, 240, 255, 0.08);
+  }
+  .wr-dec-btn.reply:hover { background: rgba(0, 240, 255, 0.22); color: #fff; }
+  .wr-dec-btn.custom {
+    color: #04101c;
+    border: 1px solid var(--amber);
+    background: var(--amber);
+  }
+  .wr-dec-btn.armed {
+    color: #081220 !important;
+    background: #ffb800 !important;
+    border-color: #ffe38e !important;
+    box-shadow: 0 0 10px rgba(255, 184, 0, 0.55);
+  }
+  .wr-decision-reply-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .wr-dec-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: rgba(3, 8, 18, 0.96);
+    color: var(--text);
+    border: 1px solid rgba(255, 184, 0, 0.52);
+    border-radius: 3px;
+    padding: 2px 6px;
+    font-family: var(--mono);
+    font-size: 7.6px;
+    outline: none;
+  }
+  .wr-dec-input:focus { border-color: var(--cyan); }
+
+  /* [K] Commander Intent Tactical Palette */
+  .cmd-intent-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 965;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    background: rgba(3, 7, 16, 0.80);
+    backdrop-filter: blur(3px);
+  }
+  .cmd-intent-overlay.open { display: flex; }
+  .cmd-intent-modal {
+    width: min(560px, 95vw);
+    background: linear-gradient(180deg, rgba(8, 17, 36, 0.99), rgba(4, 10, 22, 0.99));
+    border: 1px solid rgba(0, 240, 255, 0.55);
+    border-radius: 8px;
+    box-shadow: 0 0 36px rgba(0, 240, 255, 0.28);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-family: var(--mono);
+  }
+  .cmd-intent-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid rgba(0, 240, 255, 0.22);
+    padding-bottom: 7px;
+  }
+  .cmd-intent-title {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--cyan);
+  }
+  .cmd-intent-tabs {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .cmd-target-tab {
+    font-family: var(--mono);
+    font-size: 8.2px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(120, 144, 178, 0.34);
+    background: rgba(9, 18, 37, 0.90);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .cmd-target-tab.active {
+    color: #03121b;
+    background: var(--cyan);
+    border-color: var(--cyan);
+  }
+  .cmd-intent-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .cmd-intent-label {
+    font-size: 8px;
+    font-weight: 800;
+    color: #9ec0e6;
+    letter-spacing: 0.06em;
+    min-width: 82px;
+  }
+  .cmd-intent-select, .cmd-intent-input, .cmd-intent-textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    background: rgba(2, 7, 16, 0.96);
+    color: var(--text);
+    border: 1px solid rgba(0, 240, 255, 0.36);
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    outline: none;
+  }
+  .cmd-intent-select:focus, .cmd-intent-input:focus, .cmd-intent-textarea:focus {
+    border-color: var(--emerald);
+  }
+  .cmd-intent-textarea {
+    resize: vertical;
+    min-height: 70px;
+    line-height: 1.4;
+  }
+  .cmd-intent-chips {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .cmd-chip-btn {
+    font-family: var(--mono);
+    font-size: 7.6px;
+    font-weight: 700;
+    padding: 2.5px 7px;
+    border-radius: 4px;
+    border: 1px solid rgba(0, 240, 255, 0.30);
+    background: rgba(0, 240, 255, 0.08);
+    color: #b8e4ff;
+    cursor: pointer;
+  }
+  .cmd-chip-btn:hover { background: rgba(0, 240, 255, 0.20); color: #fff; }
+  .cmd-probe-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .cmd-probe-btn {
+    font-family: var(--mono);
+    font-size: 8.4px;
+    font-weight: 800;
+    padding: 6px 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(0, 240, 255, 0.42);
+    background: rgba(0, 240, 255, 0.10);
+    color: var(--cyan);
+    cursor: pointer;
+    text-align: left;
+  }
+  .cmd-probe-btn:hover { background: rgba(0, 240, 255, 0.24); color: #fff; }
+  .cmd-intent-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 4px;
+  }
+  .cmd-intent-status {
+    font-size: 8.2px;
+    color: #9ec0e6;
+    min-height: 14px;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cmd-intent-status.ok { color: var(--emerald); }
+  .cmd-intent-status.err { color: #ff8ca8; }
+
   @media (min-width: 960px) {
     body.war-room-active.density-compact .wr-energy-strip { flex-shrink: 0; }
     body.war-room-active.density-compact .wr-cockpit-grid {
@@ -3668,7 +3957,13 @@
       <div class="wr-cockpit-grid" id="wrCockpitGrid">
         <div class="wr-host-bay" id="wrHostBay"><div class="bay-scale" id="wrHostScale"></div></div>
         <div class="wr-mesh-corridor" id="wrMeshCorridor">
-          <div class="mesh-pill">REX MESH</div>
+          <div class="wr-corridor-top">
+            <div class="mesh-pill">REX MESH</div>
+            <div class="wr-cmd-actions">
+              <button type="button" class="wr-cmd-btn term" id="wrQuickTermBtn" title="Launch interactive Rex terminal on control host">+ TERM</button>
+              <button type="button" class="wr-cmd-btn intent" id="cmdIntentBtn" title="Open Commander AI Intent Bar (K)">[K] INTENT</button>
+            </div>
+          </div>
           <div class="mesh-pill" id="wrMeshStatusPill">SYNCHRO LIVE</div>
         </div>
         <div class="wr-block-bay" id="wrBlockBay"><div class="bay-scale" id="wrBlockScale"></div></div>
@@ -3770,6 +4065,59 @@
   </div>
 </div>
 
+<!-- v0.10.0 COMMANDER AI-NATIVE INTENT BAR ([K]) -->
+<div id="cmdIntentOverlay" class="cmd-intent-overlay" aria-hidden="true">
+  <div id="cmdIntentBackdrop" class="si-backdrop"></div>
+  <div id="cmdIntentModal" class="cmd-intent-modal" role="dialog" aria-modal="true" aria-labelledby="cmdIntentTitle">
+    <div class="cmd-intent-hdr">
+      <span class="cmd-intent-title" id="cmdIntentTitle">COMMANDER INTENT BAR // [K]</span>
+      <button type="button" class="si-close" id="cmdIntentCloseBtn" title="Close Intent Bar (Esc)">×</button>
+    </div>
+    <div class="cmd-intent-tabs" id="cmdTargetTabs" role="tablist" aria-label="Intent Target Mode">
+      <button type="button" class="cmd-target-tab active" data-cmd-target-type="auto">@AUTO COORDINATOR</button>
+      <button type="button" class="cmd-target-tab" data-cmd-target-type="bot">@BOT</button>
+      <button type="button" class="cmd-target-tab" data-cmd-target-type="host">@HOST</button>
+    </div>
+    <div class="cmd-intent-row">
+      <label class="cmd-intent-label" for="cmdTargetSelect">TARGET</label>
+      <select class="cmd-intent-select" id="cmdTargetSelect" aria-label="Commander Intent Target"></select>
+    </div>
+    <div id="cmdBotPane">
+      <div class="cmd-intent-row" style="margin-bottom:8px">
+        <label class="cmd-intent-label" for="cmdHostContextSelect">HOST CTX</label>
+        <select class="cmd-intent-select" id="cmdHostContextSelect" aria-label="Optional Host Context"></select>
+      </div>
+      <div class="cmd-intent-chips" style="margin-bottom:8px">
+        <button type="button" class="cmd-chip-btn" data-cmd-chip="Audit blocked tasks and summarize next actions">Audit blocked tasks</button>
+        <button type="button" class="cmd-chip-btn" data-cmd-chip="Run tests and report any failing checks">Run tests &amp; report</button>
+        <button type="button" class="cmd-chip-btn" data-cmd-chip="Check stalled workers and fleet health">Check stalled workers</button>
+      </div>
+      <textarea class="cmd-intent-textarea" id="cmdIntentInput" maxlength="1200" rows="3" placeholder="Describe commander mission or handoff intent for Orca Bot..."></textarea>
+      <div class="cmd-intent-foot">
+        <span class="cmd-intent-status" id="cmdIntentStatusBot">Routes via orca orchestration send</span>
+        <button type="button" class="si-btn emerald" id="cmdIntentSendBtn">DISPATCH INTENT ↗</button>
+      </div>
+    </div>
+    <div id="cmdHostPane" style="display:none">
+      <div class="cmd-intent-row" style="margin-bottom:8px">
+        <label class="cmd-intent-label" for="cmdHostCwdInput">WORK DIR</label>
+        <input type="text" class="cmd-intent-input" id="cmdHostCwdInput" maxlength="512" placeholder="Optional path (e.g. /path/to/repo)" aria-label="Working directory for Rex terminal" />
+        <button type="button" class="si-btn emerald" id="cmdHostLaunchTermBtn">+ LAUNCH REX TERM</button>
+      </div>
+      <div class="cmd-intent-label" style="margin-bottom:6px">ALLOWLISTED READ-ONLY HOST PROBES (REX RUN --KEEP-OPEN)</div>
+      <div class="cmd-probe-grid">
+        <button type="button" class="cmd-probe-btn" data-cmd-probe="health-probe">HEALTH // UPTIME</button>
+        <button type="button" class="cmd-probe-btn" data-cmd-probe="gpu-vram">GPU VRAM // NVIDIA-SMI</button>
+        <button type="button" class="cmd-probe-btn" data-cmd-probe="disk-df">DISK &amp; LOAD // DF -H</button>
+        <button type="button" class="cmd-probe-btn" data-cmd-probe="git-status">GIT STATUS // -SB</button>
+      </div>
+      <div class="cmd-intent-foot" style="margin-top:8px">
+        <span class="cmd-intent-status" id="cmdIntentStatusHost">Bounded host operations only</span>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 (() => {
   const orca = window.orca;
@@ -3798,6 +4146,9 @@
       'hq.openNeedsYou': '/api/open-needs-you',
       'hq.openTasksView': '/api/open-tasks-view',
       'hq.openRexSession': '/api/open-rex-session',
+      'hq.launchRexTerminal': '/api/launch-rex-terminal',
+      'hq.dispatchCommanderIntent': '/api/commander-intent',
+      'hq.sendRexDecision': '/api/rex-decision',
       'hq.saveVideo': '/api/save-video'
     };
     const ep = routeMap[name];
@@ -3938,6 +4289,22 @@
   const wrBlockBay = document.getElementById('wrBlockBay');
   const wrBlockScale = document.getElementById('wrBlockScale') || wrBlockBay;
   const wrMeshStatusPill = document.getElementById('wrMeshStatusPill');
+  const wrQuickTermBtn = document.getElementById('wrQuickTermBtn');
+  const cmdIntentBtn = document.getElementById('cmdIntentBtn');
+  const cmdIntentOverlay = document.getElementById('cmdIntentOverlay');
+  const cmdIntentBackdrop = document.getElementById('cmdIntentBackdrop');
+  const cmdIntentCloseBtn = document.getElementById('cmdIntentCloseBtn');
+  const cmdTargetTabs = document.getElementById('cmdTargetTabs');
+  const cmdTargetSelect = document.getElementById('cmdTargetSelect');
+  const cmdHostContextSelect = document.getElementById('cmdHostContextSelect');
+  const cmdBotPane = document.getElementById('cmdBotPane');
+  const cmdHostPane = document.getElementById('cmdHostPane');
+  const cmdIntentInput = document.getElementById('cmdIntentInput');
+  const cmdIntentSendBtn = document.getElementById('cmdIntentSendBtn');
+  const cmdHostCwdInput = document.getElementById('cmdHostCwdInput');
+  const cmdHostLaunchTermBtn = document.getElementById('cmdHostLaunchTermBtn');
+  const cmdIntentStatusBot = document.getElementById('cmdIntentStatusBot');
+  const cmdIntentStatusHost = document.getElementById('cmdIntentStatusHost');
   const rexEffBtn = document.getElementById('rexEffBtn');
   const rexEffLabel = document.getElementById('rexEffLabel');
   const rexDrawerOverlay = document.getElementById('rexDrawerOverlay');
@@ -3961,6 +4328,166 @@
   let wrSyncDuration = 1100;
   let wrSyncDoneTimer = 0;
   let wrPrevViewMode = 'command-os';
+  let wrArmedDecision = null; // { key: string, decision: 'approve'|'deny'|'custom', expiresAt: number }
+  let wrArmTimer = 0;
+  let wrOpenReplyKey = null;
+  const wrReplyDraftByKey = new Map();
+  let cmdTargetMode = 'auto'; // 'auto' | 'bot' | 'host'
+
+  function isCmdIntentOpen() {
+    return Boolean(cmdIntentOverlay && cmdIntentOverlay.classList.contains('open'));
+  }
+
+  function setCmdIntentStatus(msg, tone) {
+    for (const el of [cmdIntentStatusBot, cmdIntentStatusHost]) {
+      if (!el) continue;
+      el.textContent = msg;
+      el.classList.remove('ok', 'err');
+      if (tone === 'ok' || tone === 'err') el.classList.add(tone);
+    }
+  }
+
+  function populateCmdTargetSelect(preferredVal) {
+    if (!cmdTargetSelect) return;
+    const bots = Array.isArray(snap?.bots) ? snap.bots : [];
+    const hosts = Array.isArray(snap?.hosts) ? snap.hosts : [];
+    const activeHosts = hosts.filter((h) => h && (h.online || h.rex?.available));
+
+    const opts = [];
+    if (cmdTargetMode === 'auto') {
+      const copilot = bots.find((b) => b.role === 'copilot' && b.botHost === snap?.controlHostId) ||
+        bots.find((b) => b.role === 'copilot') ||
+        bots.find((b) => b.role === 'leader') ||
+        bots[0] || null;
+      opts.push({
+        value: 'auto:',
+        label: copilot ? ('@AUTO COORDINATOR -> bot:' + copilot.name) : '@AUTO COORDINATOR (copilot)'
+      });
+    } else if (cmdTargetMode === 'bot') {
+      for (const b of bots) {
+        opts.push({
+          value: 'bot:' + b.name,
+          label: 'bot:' + b.name + ' (' + (b.role || 'bot') + ' @ ' + (b.botHost || 'local') + ')'
+        });
+      }
+      if (opts.length === 0) {
+        opts.push({ value: 'auto:', label: 'No active Orca Bots available' });
+      }
+    } else {
+      for (const h of activeHosts) {
+        opts.push({
+          value: 'host:' + h.id,
+          label: '@host:' + (h.label || h.id) + ' (' + h.id + ')'
+        });
+      }
+      if (opts.length === 0) {
+        opts.push({ value: 'host:local', label: '@host:local (local)' });
+      }
+    }
+
+    cmdTargetSelect.innerHTML = opts.map((o) =>
+      '<option value="' + escapeHtml(o.value) + '">' + escapeHtml(o.label) + '</option>'
+    ).join('');
+    if (preferredVal && opts.some((o) => o.value === preferredVal)) {
+      cmdTargetSelect.value = preferredVal;
+    }
+
+    if (cmdHostContextSelect) {
+      const ctxOpts = ['<option value="">None (Fleet-wide)</option>'];
+      for (const h of activeHosts) {
+        ctxOpts.push('<option value="' + escapeHtml(h.id) + '">' + escapeHtml(h.label || h.id) + ' (' + escapeHtml(h.id) + ')</option>');
+      }
+      const prevCtx = cmdHostContextSelect.value;
+      cmdHostContextSelect.innerHTML = ctxOpts.join('');
+      if (prevCtx && activeHosts.some((h) => h.id === prevCtx)) {
+        cmdHostContextSelect.value = prevCtx;
+      } else if (wrHostFilter && activeHosts.some((h) => h.id === wrHostFilter)) {
+        cmdHostContextSelect.value = wrHostFilter;
+      }
+    }
+  }
+
+  function syncCmdIntentModeUi(nextMode, preferredVal) {
+    if (nextMode === 'auto' || nextMode === 'bot' || nextMode === 'host') {
+      cmdTargetMode = nextMode;
+    }
+    if (cmdTargetTabs) {
+      cmdTargetTabs.querySelectorAll('[data-cmd-target-type]').forEach((tab) => {
+        tab.classList.toggle('active', tab.getAttribute('data-cmd-target-type') === cmdTargetMode);
+      });
+    }
+    if (cmdBotPane) cmdBotPane.style.display = cmdTargetMode === 'host' ? 'none' : 'block';
+    if (cmdHostPane) cmdHostPane.style.display = cmdTargetMode === 'host' ? 'block' : 'none';
+    populateCmdTargetSelect(preferredVal);
+  }
+
+  function openCmdIntentOverlay(opts) {
+    if (!cmdIntentOverlay || !isRexUiActive(snap)) return;
+    const initMode = (opts && (opts.mode === 'auto' || opts.mode === 'bot' || opts.mode === 'host'))
+      ? opts.mode
+      : (wrHostFilter ? 'host' : 'auto');
+    const prefVal = opts?.targetValue || (initMode === 'host' && wrHostFilter ? ('host:' + wrHostFilter) : null);
+    syncCmdIntentModeUi(initMode, prefVal);
+    setCmdIntentStatus(
+      initMode === 'host' ? 'Bounded host operations only (launch or allowlisted probe)' : 'Routes via orca orchestration send',
+      null
+    );
+    cmdIntentOverlay.classList.add('open');
+    cmdIntentOverlay.setAttribute('aria-hidden', 'false');
+    setTimeout(() => {
+      if (cmdTargetMode === 'host') cmdHostCwdInput?.focus();
+      else cmdIntentInput?.focus();
+    }, 10);
+  }
+
+  function closeCmdIntentOverlay() {
+    if (!cmdIntentOverlay || !cmdIntentOverlay.classList.contains('open')) return;
+    cmdIntentOverlay.classList.remove('open');
+    cmdIntentOverlay.setAttribute('aria-hidden', 'true');
+    if (typeof flushPendingSnapshot === 'function') flushPendingSnapshot();
+  }
+
+  function clearArmedDecision(skipFlush) {
+    if (wrArmTimer) { clearTimeout(wrArmTimer); wrArmTimer = 0; }
+    wrArmedDecision = null;
+    if (wrBlockBay) {
+      wrBlockBay.querySelectorAll('.wr-dec-btn.armed').forEach((btn) => {
+        btn.classList.remove('armed');
+        const dec = btn.getAttribute('data-wr-decision');
+        if (dec === 'approve') btn.textContent = 'APPROVE y';
+        else if (dec === 'deny') btn.textContent = 'DENY n';
+        else if (dec === 'custom') btn.textContent = 'SEND';
+      });
+    }
+    if (!skipFlush && typeof flushPendingSnapshot === 'function') flushPendingSnapshot();
+  }
+
+  async function launchRexTerminalAction(hostId, cwd, sessionLabel) {
+    showToast('LAUNCHING REX TERM...');
+    try {
+      const out = await apiRequest('hq.launchRexTerminal', {
+        host: hostId || 'local',
+        cwd: cwd || null,
+        sessionLabel: sessionLabel || null,
+        attachGui: true
+      });
+      if (out?.launched) {
+        showToast('✓ ' + (out.detail || ('Launched Rex terminal on ' + (hostId || 'local'))));
+        setCmdIntentStatus('✓ ' + (out.detail || 'Launched Rex terminal'), 'ok');
+        void apiRequest('hq.refresh').then((next) => applyIncomingSnapshot(next)).catch(() => null);
+      } else {
+        const msg = out?.detail || 'Failed to launch Rex terminal';
+        showToast('ⓘ ' + msg);
+        setCmdIntentStatus('! ' + msg, 'err');
+      }
+      return out;
+    } catch {
+      const errMsg = wallErrToast('! Failed to launch Rex terminal');
+      showToast(errMsg);
+      setCmdIntentStatus(errMsg, 'err');
+      return null;
+    }
+  }
 
   function isWrCalibrating() {
     return Boolean(isWarRoomActive() && (wrRefreshInFlight || Date.now() < wrSyncUntil));
@@ -4034,6 +4561,9 @@
       wrSyncUntil = 0;
       wrRefreshInFlight = false;
       if (wrSyncDoneTimer) { clearTimeout(wrSyncDoneTimer); wrSyncDoneTimer = 0; }
+      closeCmdIntentOverlay();
+      clearArmedDecision(true);
+      wrOpenReplyKey = null;
     }
     if (snap) {
       lastRenderSig = '';
@@ -4184,13 +4714,17 @@
       };
       const isSelected = wrHostFilter === rh.hostId;
       const isDim = Boolean(wrHostFilter && !isSelected);
+      const isHostOnline = Boolean(rh.available && fullHost?.online !== false);
       const cls = ['wr-host-node', rh.available ? 'live' : 'off', isSelected ? 'selected' : '', isDim ? 'dim' : ''].filter(Boolean).join(' ');
       const restPct = rh.available && rh.restorePct !== null && rh.restorePct !== undefined ? rh.restorePct : null;
+      const hostTermBtnHtml = isHostOnline
+        ? '<button type="button" class="wr-host-term-btn" data-wr-action="launch-term" title="Launch interactive Rex terminal on ' + escapeHtml(rh.label) + '">+ TERM</button>'
+        : '';
       return '<div class="' + cls + '" data-wr-host="' + escapeHtml(rh.hostId) + '" title="Click to filter/highlight ' + escapeHtml(rh.label) + ' conduits">' +
         '<span class="wr-port-out"></span>' +
         '<div class="wr-hn-top">' +
           '<span class="wr-hn-name"><span class="rex-mesh-dot ' + (rh.available ? 'live' : 'off') + '"></span>' + escapeHtml(rh.label) + '</span>' +
-          '<span>' + escapeHtml(rh.available && rh.latencyMs != null ? (rh.latencyMs + ' ms') : 'N/A') + '</span>' +
+          '<span class="wr-hn-right">' + hostTermBtnHtml + '<span>' + escapeHtml(rh.available && rh.latencyMs != null ? (rh.latencyMs + ' ms') : 'N/A') + '</span></span>' +
         '</div>' +
         '<div class="wr-hn-meta">' +
           '<span>' + escapeHtml((rh.sessionCount || 0) + 'S / ' + (rh.blockCount || 0) + 'B') + '</span>' +
@@ -4364,6 +4898,28 @@
       const orcaBtnHtml = hasOrcaLink
         ? '<button type="button" class="wr-bc-btn orca-open" data-wr-action="open-orca" title="Jump to correlated Orca Bot / Needs You / Session">ORCA ↗</button>'
         : '';
+      const blockTermBtnHtml = '<button type="button" class="wr-bc-btn term-launch" data-wr-action="launch-term" title="Launch interactive Rex terminal in this workspace">+ TERM</button>';
+
+      const cardKey = item.hostId + '::' + blk.blockId;
+      const nowArmTs = Date.now();
+      const armedDec = (wrArmedDecision && wrArmedDecision.key === cardKey && nowArmTs < wrArmedDecision.expiresAt)
+        ? wrArmedDecision.decision
+        : null;
+      const isReplyOpen = wrOpenReplyKey === cardKey;
+      const draftReply = wrReplyDraftByKey.get(cardKey) || '';
+      const decisionStripHtml = st === 'blocked'
+        ? ('<div class="wr-decision-strip" data-wr-decision-strip="1">' +
+            '<button type="button" class="wr-dec-btn approve' + (armedDec === 'approve' ? ' armed' : '') + '" data-wr-decision="approve" title="Click once to arm, click again within 4s to send y + Enter">' + (armedDec === 'approve' ? 'CONFIRM SEND?' : 'APPROVE y') + '</button>' +
+            '<button type="button" class="wr-dec-btn deny' + (armedDec === 'deny' ? ' armed' : '') + '" data-wr-decision="deny" title="Click once to arm, click again within 4s to send n + Enter">' + (armedDec === 'deny' ? 'CONFIRM SEND?' : 'DENY n') + '</button>' +
+            '<button type="button" class="wr-dec-btn reply" data-wr-decision-toggle="reply" title="Compose a single-line terminal reply">REPLY...</button>' +
+          '</div>' +
+          (isReplyOpen
+            ? ('<div class="wr-decision-reply-row">' +
+                '<input type="text" class="wr-dec-input" maxlength="240" value="' + escapeHtml(draftReply) + '" placeholder="Single-line reply + Enter..." aria-label="Custom terminal reply" />' +
+                '<button type="button" class="wr-dec-btn custom' + (armedDec === 'custom' ? ' armed' : '') + '" data-wr-decision="custom" title="Click once to arm, click again within 4s to send">' + (armedDec === 'custom' ? 'CONFIRM SEND?' : 'SEND') + '</button>' +
+              '</div>')
+            : ''))
+        : '';
 
       return '<div class="wr-block-card osc-' + escapeHtml(st) + '" data-wr-block="' + escapeHtml(blk.blockId) + '" data-wr-host="' + escapeHtml(item.hostId) + '" data-wr-session="' + escapeHtml(blk.sessionId || '') + '" data-wr-state="' + escapeHtml(st) + '" data-wr-title="' + escapeHtml(titleLabel) + '" data-wr-cwd="' + escapeHtml(blk.cwd || '') + '" data-wr-app="' + escapeHtml(appOrProc) + '"' +
         (workerId ? (' data-wr-worker="' + escapeHtml(workerId) + '"') : '') +
@@ -4383,6 +4939,7 @@
           '<span class="wr-bc-actions">' +
             '<span class="wr-restore-pill ' + trustCls + '" title="' + escapeHtml(trustTitle) + '">' + trustTxt + '</span>' +
             orcaBtnHtml +
+            blockTermBtnHtml +
             '<button type="button" class="wr-bc-btn" data-wr-action="inspect" title="Open Session Inspector">(i) INSPECT</button>' +
             '<button type="button" class="wr-bc-btn rex-open" data-wr-action="open-rex" title="Focus session/block in Rex.app">REX.APP ↗</button>' +
           '</span>' +
@@ -4394,6 +4951,7 @@
         '</div>' +
         progHtml +
         '<div class="wr-tail-box">' + tailHtml + '</div>' +
+        decisionStripHtml +
       '</div>';
     };
 
@@ -5149,6 +5707,10 @@
     return Boolean(isRecording || dragState || inlineEditingSquadId || isSquadModalOpen() || isColorPickerOpen());
   }
 
+  function isCommanderUiLocked() {
+    return isInteractionLocked() || isCmdIntentOpen() || Boolean(wrArmedDecision || wrOpenReplyKey);
+  }
+
   function clientReorderInSquad(layout, squadId, sourceBotKey, targetBotKey, pos) {
     if (!squadId || !sourceBotKey || !targetBotKey || sourceBotKey === targetBotKey) return layout;
     const sameSq = layout.squads.find((s) => s.id === squadId && s.botKeys.includes(sourceBotKey));
@@ -5742,6 +6304,11 @@
       wrSyncUntil = 0;
       wrRefreshInFlight = false;
       if (wrSyncDoneTimer) { clearTimeout(wrSyncDoneTimer); wrSyncDoneTimer = 0; }
+      if (!currentRenderRexActive) {
+        closeCmdIntentOverlay();
+        clearArmedDecision(true);
+        wrOpenReplyKey = null;
+      }
     } else if (enteredWarRoom) {
       triggerWrSync(1100);
     }
@@ -7067,6 +7634,14 @@
 
   if (wrHostBay) {
     wrHostBay.addEventListener('click', (ev) => {
+      const termBtn = ev.target?.closest?.('[data-wr-action="launch-term"]');
+      if (termBtn) {
+        ev.stopPropagation();
+        const node = termBtn.closest('.wr-host-node[data-wr-host]');
+        const hId = node?.getAttribute('data-wr-host') || 'local';
+        void launchRexTerminalAction(hId, null, 'cmd-' + hId);
+        return;
+      }
       const node = ev.target?.closest?.('.wr-host-node[data-wr-host]');
       if (!node || !snap) return;
       ev.stopPropagation();
@@ -7082,7 +7657,142 @@
   }
 
   if (wrBlockBay) {
+    wrBlockBay.addEventListener('input', (ev) => {
+      const inp = ev.target?.closest?.('.wr-dec-input');
+      if (!inp) return;
+      const card = inp.closest('.wr-block-card');
+      const host = card?.getAttribute('data-wr-host') || 'local';
+      const blockId = card?.getAttribute('data-wr-block') || '';
+      if (blockId) wrReplyDraftByKey.set(host + '::' + blockId, inp.value);
+    });
+    wrBlockBay.addEventListener('keydown', (ev) => {
+      const inp = ev.target?.closest?.('.wr-dec-input');
+      if (!inp) return;
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const card = inp.closest('.wr-block-card');
+        const sendBtn = card?.querySelector?.('[data-wr-decision="custom"]');
+        if (sendBtn) sendBtn.click();
+      }
+    });
     wrBlockBay.addEventListener('click', async (ev) => {
+      const decInput = ev.target?.closest?.('.wr-dec-input');
+      if (decInput) {
+        ev.stopPropagation();
+        return;
+      }
+      const replyToggle = ev.target?.closest?.('[data-wr-decision-toggle="reply"]');
+      if (replyToggle) {
+        ev.stopPropagation();
+        const card = replyToggle.closest('.wr-block-card');
+        if (!card) return;
+        const host = card.getAttribute('data-wr-host') || 'local';
+        const blockId = card.getAttribute('data-wr-block') || '';
+        const cardKey = host + '::' + blockId;
+        const nextOpen = wrOpenReplyKey !== cardKey;
+        wrOpenReplyKey = nextOpen ? cardKey : null;
+        wrBlockBay.querySelectorAll('.wr-decision-reply-row').forEach((el) => el.remove());
+        if (nextOpen) {
+          const row = document.createElement('div');
+          row.className = 'wr-decision-reply-row';
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.className = 'wr-dec-input';
+          inp.maxLength = 240;
+          inp.value = wrReplyDraftByKey.get(cardKey) || '';
+          inp.placeholder = 'Single-line reply + Enter...';
+          inp.setAttribute('aria-label', 'Custom terminal reply');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wr-dec-btn custom';
+          btn.setAttribute('data-wr-decision', 'custom');
+          btn.title = 'Click once to arm, click again within 4s to send';
+          btn.textContent = 'SEND';
+          row.appendChild(inp);
+          row.appendChild(btn);
+          card.appendChild(row);
+          inp.focus();
+        } else {
+          flushPendingSnapshot();
+        }
+        return;
+      }
+      const decBtn = ev.target?.closest?.('[data-wr-decision]');
+      if (decBtn) {
+        ev.stopPropagation();
+        const card = decBtn.closest('.wr-block-card');
+        if (!card) return;
+        const host = card.getAttribute('data-wr-host') || 'local';
+        const blockId = card.getAttribute('data-wr-block') || '';
+        const decision = decBtn.getAttribute('data-wr-decision');
+        if (!blockId || (decision !== 'approve' && decision !== 'deny' && decision !== 'custom')) return;
+        const cardKey = host + '::' + blockId;
+        const inputEl = card.querySelector('.wr-dec-input');
+        const customText = decision === 'custom' ? String(inputEl?.value || '').trim() : null;
+        if (decision === 'custom' && !customText) {
+          if (inputEl) inputEl.focus();
+          showToast('Enter a single-line reply before arming');
+          return;
+        }
+        const nowTs = Date.now();
+        const isArmedMatch = Boolean(
+          wrArmedDecision &&
+          wrArmedDecision.key === cardKey &&
+          wrArmedDecision.decision === decision &&
+          nowTs < wrArmedDecision.expiresAt
+        );
+        if (!isArmedMatch) {
+          clearArmedDecision(true);
+          wrArmedDecision = { key: cardKey, decision, expiresAt: nowTs + 4000 };
+          decBtn.classList.add('armed');
+          decBtn.textContent = 'CONFIRM SEND?';
+          wrArmTimer = setTimeout(() => {
+            clearArmedDecision(false);
+          }, 4050);
+          showToast('ARMED (' + decision.toUpperCase() + ') · Click again within 4s to send');
+          return;
+        }
+        clearArmedDecision(true);
+        decBtn.disabled = true;
+        showToast('SENDING DECISION...');
+        try {
+          const out = await apiRequest('hq.sendRexDecision', {
+            host,
+            blockId,
+            decision,
+            text: customText
+          });
+          if (out?.sent) {
+            wrReplyDraftByKey.delete(cardKey);
+            if (wrOpenReplyKey === cardKey) wrOpenReplyKey = null;
+            card.querySelectorAll('.wr-decision-reply-row').forEach((el) => el.remove());
+            showToast('✓ ' + (out.detail || ('Sent ' + decision + ' to ' + blockId)));
+            void apiRequest('hq.refresh').then((next) => applyIncomingSnapshot(next)).catch(() => null);
+          } else {
+            showToast('! ' + (out?.detail || 'Decision send failed'));
+            flushPendingSnapshot();
+          }
+        } catch {
+          showToast(wallErrToast('! Failed to send Rex decision'));
+          flushPendingSnapshot();
+        } finally {
+          decBtn.disabled = false;
+        }
+        return;
+      }
+      const launchBtn = ev.target?.closest?.('[data-wr-action="launch-term"]');
+      if (launchBtn) {
+        ev.stopPropagation();
+        const card = launchBtn.closest('.wr-block-card');
+        if (!card) return;
+        const host = card.getAttribute('data-wr-host') || 'local';
+        const cwd = card.getAttribute('data-wr-cwd') || null;
+        const title = card.getAttribute('data-wr-title') || '';
+        const slug = title ? ('term-' + title.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 24)) : null;
+        void launchRexTerminalAction(host, cwd, slug);
+        return;
+      }
       const orcaBtn = ev.target?.closest?.('[data-wr-action="open-orca"]');
       if (orcaBtn) {
         ev.stopPropagation();
@@ -7226,6 +7936,131 @@
         sessionId: w?.sessionId || sessionId || null,
         fallbackWorkspaceId: w?.parentBotWorkspaceId || null
       } : null);
+    });
+  }
+
+  if (wrQuickTermBtn) {
+    wrQuickTermBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!isRexUiActive(snap)) return;
+      const targetHost = wrHostFilter || snap?.controlHostId || 'local';
+      void launchRexTerminalAction(targetHost, null, 'cmd-' + targetHost);
+    });
+  }
+
+  if (cmdIntentBtn) {
+    cmdIntentBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      openCmdIntentOverlay();
+    });
+  }
+  if (cmdIntentBackdrop) cmdIntentBackdrop.addEventListener('click', closeCmdIntentOverlay);
+  if (cmdIntentCloseBtn) cmdIntentCloseBtn.addEventListener('click', closeCmdIntentOverlay);
+  if (cmdTargetTabs) {
+    cmdTargetTabs.addEventListener('click', (ev) => {
+      const tab = ev.target?.closest?.('[data-cmd-target-type]');
+      if (!tab) return;
+      const mode = tab.getAttribute('data-cmd-target-type');
+      if (mode === 'auto' || mode === 'bot' || mode === 'host') {
+        syncCmdIntentModeUi(mode);
+      }
+    });
+  }
+  if (cmdIntentOverlay) {
+    cmdIntentOverlay.addEventListener('click', (ev) => {
+      const chip = ev.target?.closest?.('[data-cmd-chip]');
+      if (chip && cmdIntentInput) {
+        cmdIntentInput.value = chip.getAttribute('data-cmd-chip') || '';
+        cmdIntentInput.focus();
+        return;
+      }
+      const probeBtn = ev.target?.closest?.('[data-cmd-probe]');
+      if (probeBtn) {
+        const preset = probeBtn.getAttribute('data-cmd-probe');
+        const selVal = String(cmdTargetSelect?.value || '');
+        const host = selVal.startsWith('host:') ? selVal.slice(5) : (wrHostFilter || snap?.controlHostId || 'local');
+        if (!preset) return;
+        probeBtn.disabled = true;
+        setCmdIntentStatus('Running ' + preset + ' on ' + host + '...', null);
+        void apiRequest('hq.dispatchCommanderIntent', {
+          targetType: 'host',
+          host,
+          intent: preset,
+          probePreset: preset
+        }).then((out) => {
+          if (out?.dispatched) {
+            setCmdIntentStatus('✓ ' + (out.detail || ('Probe ' + preset + ' dispatched')), 'ok');
+            showToast('✓ ' + (out.detail || ('Probe ' + preset + ' launched on ' + host)));
+            void apiRequest('hq.refresh').then((next) => applyIncomingSnapshot(next)).catch(() => null);
+          } else {
+            const msg = out?.detail || 'Probe failed';
+            setCmdIntentStatus('! ' + msg, 'err');
+            showToast('! ' + msg);
+          }
+        }).catch(() => {
+          const msg = wallErrToast('! Failed to dispatch host probe');
+          setCmdIntentStatus(msg, 'err');
+          showToast(msg);
+        }).finally(() => {
+          probeBtn.disabled = false;
+        });
+      }
+    });
+  }
+  if (cmdIntentSendBtn) {
+    cmdIntentSendBtn.addEventListener('click', async () => {
+      const rawIntent = String(cmdIntentInput?.value || '').trim();
+      if (!rawIntent) {
+        setCmdIntentStatus('! Enter an intent message first', 'err');
+        cmdIntentInput?.focus();
+        return;
+      }
+      const selVal = String(cmdTargetSelect?.value || 'auto:');
+      const targetType = selVal.startsWith('bot:') ? 'bot' : 'auto';
+      const botName = targetType === 'bot' ? selVal.slice(4) : null;
+      const hostCtx = String(cmdHostContextSelect?.value || '').trim() || null;
+      cmdIntentSendBtn.disabled = true;
+      setCmdIntentStatus('Dispatching intent via Orca...', null);
+      try {
+        const out = await apiRequest('hq.dispatchCommanderIntent', {
+          targetType,
+          botName,
+          host: hostCtx,
+          intent: rawIntent
+        });
+        if (out?.dispatched) {
+          if (cmdIntentInput) cmdIntentInput.value = '';
+          showToast('✓ ' + (out.detail || ('Dispatched to ' + (out.target || 'Orca'))));
+          closeCmdIntentOverlay();
+          void apiRequest('hq.refresh').then((next) => applyIncomingSnapshot(next)).catch(() => null);
+        } else {
+          const msg = out?.detail || 'Failed to dispatch intent';
+          setCmdIntentStatus('! ' + msg, 'err');
+          showToast('! ' + msg);
+        }
+      } catch {
+        const msg = wallErrToast('! Failed to dispatch commander intent');
+        setCmdIntentStatus(msg, 'err');
+        showToast(msg);
+      } finally {
+        cmdIntentSendBtn.disabled = false;
+      }
+    });
+  }
+  if (cmdHostLaunchTermBtn) {
+    cmdHostLaunchTermBtn.addEventListener('click', async () => {
+      const selVal = String(cmdTargetSelect?.value || '');
+      const host = selVal.startsWith('host:') ? selVal.slice(5) : (wrHostFilter || snap?.controlHostId || 'local');
+      const cwd = String(cmdHostCwdInput?.value || '').trim() || null;
+      cmdHostLaunchTermBtn.disabled = true;
+      try {
+        const out = await launchRexTerminalAction(host, cwd, 'cmd-' + host);
+        if (out?.launched) {
+          closeCmdIntentOverlay();
+        }
+      } finally {
+        cmdHostLaunchTermBtn.disabled = false;
+      }
     });
   }
 
@@ -7681,7 +8516,7 @@
   }
 
   function flushPendingSnapshot() {
-    if (isInteractionLocked() || !pendingSnapshot) return;
+    if (isCommanderUiLocked() || !pendingSnapshot) return;
     const queued = pendingSnapshot;
     pendingSnapshot = null;
     checkSfxAlerts(queued);
@@ -7692,7 +8527,7 @@
 
   function applyIncomingSnapshot(next) {
     if (!next || typeof next !== 'object' || next.error) return;
-    if (isInteractionLocked()) {
+    if (isCommanderUiLocked()) {
       pendingSnapshot = next;
       return;
     }
@@ -8254,10 +9089,18 @@
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(ev.target && ev.target.isContentEditable);
 
     if (ev.key === 'Escape') {
+      if (isCmdIntentOpen()) { closeCmdIntentOverlay(); return; }
       if (isColorPickerOpen()) { closeSquadColorPopover(); return; }
       if (isSquadModalOpen()) { closeSquadModal(); return; }
       if (isRexDrawerOpen()) { closeRexDrawer(); return; }
       if (isInspectorOpen()) { closeSessionInspector(); return; }
+      if (wrArmedDecision || wrOpenReplyKey) {
+        clearArmedDecision(true);
+        wrOpenReplyKey = null;
+        if (snap) { lastRenderSig = ''; renderDom(snap); }
+        flushPendingSnapshot();
+        return;
+      }
       if (isTyping && hqSearchInput && ev.target === hqSearchInput) hqSearchInput.blur();
       let changed = false;
       if (searchQuery) {
@@ -8286,7 +9129,7 @@
 
     if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (isColorPickerOpen() || isSquadModalOpen() || isInspectorOpen()) return;
-    if (isRexDrawerOpen()) return;
+    if (isRexDrawerOpen() || isCmdIntentOpen()) return;
     if (ev.key === '/') {
       ev.preventDefault();
       if (hqSearchInput) hqSearchInput.focus();
@@ -8323,6 +9166,11 @@
       } else if (k === 'w') {
         if (isRexUiActive(snap)) {
           setViewMode(currentViewMode === 'war-room' ? 'command-os' : 'war-room', true, true);
+        }
+      } else if (k === 'k') {
+        if (isRexUiActive(snap)) {
+          ev.preventDefault();
+          openCmdIntentOverlay();
         }
       } else if (k === 'r') {
         if (scanBtn) scanBtn.click();
